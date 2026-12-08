@@ -27,9 +27,9 @@ function canvasTex(w, h, draw, srgb = true) {
 
 export function createCampfire(canvas, { data, low = matchMedia('(pointer:coarse)').matches } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: low, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, low ? 1 : 1.25));
+  renderer.setPixelRatio(1);   // a soft, bloomed backdrop: native pixels are wasted on it (2026-12-08, "extremely laggy")
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.3;
-  renderer.shadowMap.enabled = !low; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = !low; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false;   // the fire's cube shadow (6 scene draws) is redrawn at SHADOW_HZ, not every frame
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0x0a0f18, .0016);
   const R = rng(7);
@@ -134,7 +134,9 @@ export function createCampfire(canvas, { data, low = matchMedia('(pointer:coarse
   let composer = null;
   if (!low) {
     composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera));
-    composer.addPass(new UnrealBloomPass(new THREE.Vector2(512, 512), .55, .6, .85)); composer.addPass(new OutputPass());
+    const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), .55, .6, .85), bs = bloom.setSize.bind(bloom);
+    bloom.setSize = (w, h) => bs(Math.ceil(w / 2), Math.ceil(h / 2));   // half-size bloom: it is a blur anyway
+    composer.addPass(bloom); composer.addPass(new OutputPass());
   }
 
   // ---- characters ------------------------------------------------------------------------------------------------------
@@ -152,7 +154,7 @@ export function createCampfire(canvas, { data, low = matchMedia('(pointer:coarse
     else c.root.position.set(0, 0, -22);   // a rig the seat can't pose (Zoroark's block bones) stands behind its log
     c.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
     S.holder.add(c.root); S.c = c; S.pose = pose;
-    compile();
+    renderer.shadowMap.needsUpdate = true; compile();
   }
   function drop(S) { if (!S.c) return; S.c.root.removeFromParent(); S.c.dispose?.(); S.c = null; S.pose = null; }
   const clear = i => seat(i, null);
@@ -160,7 +162,8 @@ export function createCampfire(canvas, { data, low = matchMedia('(pointer:coarse
   function compile() { renderer.compileAsync?.(scene, camera).catch(() => {}); }
 
   // ---- the loop ----------------------------------------------------------------------------------------------------------
-  let active = false, raf = 0, last = 0, t = 0;
+  const FPS = 30, SHADOW_HZ = 10;   // a slow backdrop: 30 fps is plenty, and leaves the GPU to the rest of the page
+  let active = false, raf = 0, last = 0, t = 0, shadowT = 0;
   const size = new THREE.Vector2();
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return;
@@ -171,8 +174,9 @@ export function createCampfire(canvas, { data, low = matchMedia('(pointer:coarse
     const narrow = w / h < 1.1; camera.fov = narrow ? 52 : 36; camLook.x = narrow ? 0 : -4; camera.updateProjectionMatrix();
   }
   function frame(now) {
-    raf = 0; if (!active) return;
-    const dt = Math.min(.05, (now - last) / 1000 || 0); last = now; t += dt;
+    raf = requestAnimationFrame(frame); if (!active) { cancelAnimationFrame(raf); raf = 0; return; }
+    if (now - last < 1000 / FPS - 2) return;   // frame cap
+    const dt = Math.min(.1, (now - last) / 1000 || 0); last = now; t += dt;
     resize();
     const fl = flames.flicker(fire, t), f2 = .5 + .5 * Math.sin(t * 1.7) * Math.sin(t * .63);
     light.intensity = 7000 * fl * (.92 + .08 * f2); light.position.x = Math.sin(t * 2.3) * 1.5; light.position.z = Math.cos(t * 1.9) * 1.5;
@@ -188,19 +192,26 @@ export function createCampfire(canvas, { data, low = matchMedia('(pointer:coarse
         S.pose.update(dt, { look: S.look, breathe: Math.sin(t * 1.6 + S.phase) });
       } else S.c.update(dt, 0);
     }
-    if (composer) composer.render(dt); else renderer.render(scene, camera);
-    raf = requestAnimationFrame(frame);
+    if ((shadowT += dt) >= 1 / SHADOW_HZ) { shadowT = 0; renderer.shadowMap.needsUpdate = true; }
+    draw(dt);
+  }
+  const draw = dt => composer ? composer.render(dt) : renderer.render(scene, camera);
+  // ms per frame of the GPU work, for tests: draws n frames back to back and waits for each (a 1-pixel read)
+  function bench(n = 30, { shadows = 'hz' } = {}) {
+    resize(); const gl = renderer.getContext(), px = new Uint8Array(4), t0 = performance.now();
+    for (let i = 0; i < n; i++) { if (shadows === 'every' || (shadows === 'hz' && i % (FPS / SHADOW_HZ) === 0)) renderer.shadowMap.needsUpdate = true; draw(1 / FPS); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
+    return (performance.now() - t0) / n;
   }
   function setActive(on) {
     active = !!on && !document.hidden;
-    if (active && !raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
+    if (active && !raf) { last = 0; renderer.shadowMap.needsUpdate = true; raf = requestAnimationFrame(frame); }
   }
   let wanted = false;
   document.addEventListener('visibilitychange', () => setActive(wanted));
   compile();
   return {
     scene, renderer, camera, seats, flames, light,
-    seat, clear,
+    seat, clear, bench,
     setActive(on) { wanted = !!on; setActive(on); },
     get active() { return active; },
   };

@@ -115,7 +115,8 @@ const PANES={presets:'presets',barracks:'barracks',loadout:'loadout',weapons:'we
 let pane=PANES[location.hash.slice(1)]??'presets';   // the ARMORY tab opens on the presets (2026-11-13)
 function showTab(name){
   if(PANES[name]){pane=PANES[name];name='armory';}else if(name==='armory')pane='presets';
-  for(const b of tabs)b.classList.toggle('active',b.dataset.tab===name);
+  if(name==='mods')name='credits';   // the old MODS tab lives under CREDITS now (2026-12-08)
+  for(const b of tabs)b.classList.toggle('active',b.dataset.tab===name);$('credits-link').classList.toggle('active',name==='credits');
   for(const s of document.querySelectorAll('.tab'))s.classList.toggle('active',s.id==='tab-'+name);
   for(const b of panes)b.classList.toggle('active',b.dataset.pane===pane);
   for(const s of document.querySelectorAll('.pane'))s.classList.toggle('active',s.id==='pane-'+pane);
@@ -325,11 +326,12 @@ function launch(act){
   if(act==='explore'||!z)location.href=exploreUrl(m);
   else location.href=act==='host'?withQ(zombiesUrl(m),'mp=host'):zombiesUrl(m);
 }
-function openPicker(){const mp=$('map-picker');mp.hidden=false;mp.scrollTop=0;($('map-grid').querySelector('.map-card.active')??$('map-grid').querySelector('.map-card'))?.focus({preventScroll:true});}
-function closePicker(){if($('map-picker').hidden)return false;$('map-picker').hidden=true;$('play-start').focus();return true;}
+function openPicker(){const mp=$('map-picker');mp.hidden=false;camp?.setActive(false);mp.scrollTop=0;($('map-grid').querySelector('.map-card.active')??$('map-grid').querySelector('.map-card'))?.focus({preventScroll:true});}
+function closePicker(){if($('map-picker').hidden)return false;$('map-picker').hidden=true;camp?.setActive($('tab-play').classList.contains('active'));$('play-start').focus();return true;}
 $('play-start').addEventListener('click',()=>launch('start'));
 for(const b of document.querySelectorAll('#tab-play [data-act]'))b.addEventListener('click',()=>b.dataset.act==='map'?openPicker():launch(b.dataset.act));
 $('mp-back').addEventListener('click',closePicker);
+$('credits-link').addEventListener('click',()=>showTab('credits'));
 addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('map-picker').hidden&&!document.getElementById('gsv')){e.preventDefault();closePicker();}});
 // Party (phase 1: you plus open seats that open a co-op lobby; a real party with invites is phase 2) and friends online.
 function renderParty(){
@@ -945,7 +947,7 @@ function seatMe(){const c=equippedChar();if(!camp||!c)return null;c.choice??=pro
 let campSeated=null;
 try{camp=createCampfire($('camp-canvas'),{data:baseData});campSeated=BOOT.track('camp','Lighting the campfire',seatMe());}catch(e){console.warn('[campfire]',e);}
 renderProfile();renderMaps();renderHero();renderLoadout();renderCharacters();renderMods();renderCredits();
-showTab(['play','armory','shop','pass','career','social','mods','settings',...Object.keys(PANES)].includes(location.hash.slice(1))?location.hash.slice(1):'play');
+showTab(['play','armory','shop','pass','career','social','mods','credits','settings',...Object.keys(PANES)].includes(location.hash.slice(1))?location.hash.slice(1):'play');
 window.menu={profile:()=>profile,thumb,showTab,stage,camp:()=>camp};
 
 // ---- Classes (mods/classes): skill trees; progress in its own storage key ------------------
@@ -962,7 +964,7 @@ try{
 // B inside a preset's panes goes back to the presets page first.
 const padNav=installGamepadNav({glyphs:{identify:identifyPad,glyphUrl:padGlyph},startLabel:'PLAY',
   scope:()=>document.getElementById('gsv')??document.body,initial:()=>document.querySelector('#tabs button.active'),
-  onBack:()=>{if(bootUp())return true;if(document.getElementById('gsv'))return false;if(closePicker())return true;if(!$('armory-back').hidden){showTab('armory');const c=document.querySelector('.pr-card.on');if(c)padNav.focus(c);return true;}const t=document.querySelector('#tabs button.active');if(t)padNav.focus(t);return true;},
+  onBack:()=>{if(bootUp())return true;if(document.getElementById('gsv'))return false;if(closePicker())return true;if($('tab-credits').classList.contains('active')){showTab('play');$('play-start').focus();return true;}if(!$('armory-back').hidden){showTab('armory');const c=document.querySelector('.pr-card.on');if(c)padNav.focus(c);return true;}const t=document.querySelector('#tabs button.active');if(t)padNav.focus(t);return true;},
   onStart:()=>{if(bootUp())return finishBoot(true);if(!$('map-picker').hidden)return closePicker();if(!$('tab-play').classList.contains('active'))return showTab('play');$('play-start').click();}});
 
 // ---- Boot screen: once everything above is in, PRESS START (skipped when Start was pressed earlier in this tab session) ----
