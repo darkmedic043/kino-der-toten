@@ -573,18 +573,22 @@ export class ThirdPersonCamera {
 // shape, like the procedural rig). hipHeight: the hips above the feet standing, so the seat can place the hips.
 // seatCharacter(character) -> {hipHeight, update(dt, {pitch, kick:{left,right}, jolt})} or null
 // {fire:true} (the main menu's campfire, 2026-12-08): elbows on the knees, hands out to the fire; update then also takes
-// look (head yaw, radians, + = its left) and breathe (-1..1, the chest rising)
+// look (head yaw, radians, + = its left) and breathe (-1..1, the chest rising). By the fire the right hand holds a
+// roasting stick out to the flames (a fist, wrist turned in) and the left rests over the knee; fist(out) gives the
+// right fist's centre in world space for the stick, or null when the rig has no hand to hold it (2026-12-08)
 export function seatCharacter(character,{fire=false}={}){
   const holder=character.root;holder.updateMatrixWorld(true);
   if(character.joints){
     const J=character.joints,hipHeight=J.pelvisRoot.position.y;
-    return {hipHeight,update(dt,{pitch=0,kick={},jolt=0,look=0,breathe=0}={}){
-      J.pelvisRoot.position.set(0,hipHeight-jolt*2,0);J.hips.rotation.set(0,0,0);
+    let T=0;const wrist=J.limbs[-1].wrist;
+    return {hipHeight,fist:out=>wrist.localToWorld(out.set(0,-2.4,.4)),update(dt,{pitch=0,kick={},jolt=0,look=0,breathe=0}={}){
+      T+=dt;J.pelvisRoot.position.set(0,hipHeight-jolt*2,0);J.hips.rotation.set(0,0,0);
       J.spine.rotation.set((fire?.32:.12)+jolt*.15,0,0);J.chest.rotation.set(.05-breathe*.03,0,0);J.neck.rotation.set(0,look*.4,0);J.head.rotation.set(-pitch*.7-(fire?.2:0),look*.6,0);
       for(const side of [-1,1]){
         const l=J.limbs[side],k=(side<0?kick.right:kick.left)??0;
         l.hip.rotation.set(-1.5,0,side*(fire?.18:.08));l.knee.rotation.x=1.45;l.ankle.rotation.x=.1;
-        if(fire){l.shoulder.rotation.set(-.55,0,side*.05);l.elbow.rotation.x=-1.1;}
+        if(fire&&side<0){l.shoulder.rotation.set(-1.05+.04*Math.sin(T*.7),0,-.12);l.elbow.rotation.x=-.45;l.wrist.rotation.set(.35,.5,0);}   // the stick hand, out to the fire
+        else if(fire){l.shoulder.rotation.set(-.55,0,side*.05);l.elbow.rotation.x=-1.1;l.wrist.rotation.set(-.5,0,0);}
         else{l.shoulder.rotation.set(-.85-pitch*.3+k*.2,0,side*.12);l.elbow.rotation.x=-1+k*.3;}
       }
     }};
@@ -604,12 +608,19 @@ export function seatCharacter(character,{fire=false}={}){
   const arms=bones.filter(b=>/arm/i.test(b.name)&&!/fore|lower|armature/i.test(b.name)&&!/arm/i.test(b.parent?.name??'')&&firstChild(b)&&firstChild(firstChild(b)));
   const side=b=>local(b).x>0?1:-1;
   const limb=(list,s)=>list.filter(b=>side(b)===s).sort((a,b)=>Math.abs(local(b).x)-Math.abs(local(a).x))[0];
+  // BO1 rigs (the Honor Guard) name their arms j_shoulder/j_elbow/j_wrist, with twist and bulge bones beside them
+  const j5=s=>{const t=s>0?'le':'ri',a=bones.find(b=>b.name==='j_shoulder_'+t);return a&&{arm:a,fore:bones.find(b=>b.name==='j_elbow_'+t),hand:bones.find(b=>b.name==='j_wrist_'+t)};};
   const L={arm:limb(arms,1),leg:limb(legs,1),s:1},R={arm:limb(arms,-1),leg:limb(legs,-1),s:-1};
   if(!L.leg||!R.leg)return null;
-  for(const S of [L,R]){S.shin=firstChild(S.leg);S.foot=firstChild(S.shin);if(S.arm){S.fore=firstChild(S.arm);S.hand=firstChild(S.fore);}}
+  for(const S of [L,R])if(fire&&!S.arm){const j=j5(S.s);if(j?.fore&&j.hand)Object.assign(S,j,{bo1:true});}
+  const FING=[['thumb',/thumb/i],['index',/index|point/i],['mid',/mid/i],['ring',/ring/i],['pinky',/little|pinky/i]];
+  for(const S of [L,R]){S.shin=firstChild(S.leg);S.foot=firstChild(S.shin);if(S.arm&&!S.bo1){S.fore=firstChild(S.arm);S.hand=firstChild(S.fore);}
+    S.fingers={};for(const base of S.hand?.children.filter(c=>c.isBone&&(!skin.size||skin.has(c)))??[]){const k=FING.find(([,re])=>re.test(base.name));if(!k||S.fingers[k[0]])continue;
+      const chain=[base];while(chain.length<3&&firstChild(chain.at(-1)))chain.push(firstChild(chain.at(-1)));S.fingers[k[0]]=chain;}
+    S.tip=S.fingers.mid?.[0]??S.fingers.index?.[0]??S.fingers.ring?.[0]??(S.hand&&firstChild(S.hand));}
   const head=bones.find(b=>/^head/i.test(b.name))??bones.find(b=>/head/i.test(b.name)&&!/end|top/i.test(b.name));
   const spine=hips.children.find(c=>c.isBone&&/spine|chest|torso/i.test(c.name));
-  const used=[hips,spine,head,...[L,R].flatMap(S=>[S.leg,S.shin,S.foot,S.arm,S.fore])].filter(Boolean);
+  const used=[hips,spine,head,...[L,R].flatMap(S=>[S.leg,S.shin,S.foot,S.arm,S.fore,...(fire?[S.hand,...Object.values(S.fingers).flat()]:[])])].filter(Boolean);
   const rest=new Map(used.map(b=>[b,b.quaternion.clone()]));
   const hq=new THREE.Quaternion(),pq=new THREE.Quaternion(),q=new THREE.Quaternion(),v=new THREE.Vector3(),w=new THREE.Vector3(),X=new THREE.Vector3(1,0,0);
   const parentQ=b=>{holder.getWorldQuaternion(hq).invert();b.parent.getWorldQuaternion(pq);return hq.multiply(pq);};
@@ -621,15 +632,61 @@ export function seatCharacter(character,{fire=false}={}){
   function turn(bone,axis,angle){if(!bone||!angle)return;bone.updateWorldMatrix(true,false);const P=parentQ(bone);q.setFromAxisAngle(axis,angle);bone.quaternion.premultiply(P.clone().invert().multiply(q).multiply(P));}
   const D=(x,y,z)=>new THREE.Vector3(x,y,z);
   const Y=new THREE.Vector3(0,1,0),neck=head?.parent!==spine&&head?.parent?.isBone?head.parent:null;if(neck&&!rest.has(neck))rest.set(neck,neck.quaternion.clone());
-  return {hipHeight:hipY,update(dt,{pitch=0,kick={},jolt=0,look=0,breathe=0}={}){
+  // the hand's frame in holder space: F along the fingers, n out of the palm (index to pinky gives the side; +X is the
+  // character's left, so for a right hand F x (index-pinky) points out of the back of the hand)
+  const fresh=b=>b.updateWorldMatrix(true,true);
+  // Knuckles (each finger's second bone) give the side: some rigs (Bondrewd) start every finger at the wrist. The thumb,
+  // which sits on the palm side, settles the sign when it is clear (a mirrored rig flips the cross product).
+  function palm(S){
+    const f=S.fingers,a=f.index??f.mid,b=f.pinky??f.ring;if(!S.hand||!S.tip||!a||!b||a===b)return null;
+    const ka=a[1]??a[0],kb=b[1]??b[0];
+    fresh(S.hand);const h=local(S.hand),F=local(S.tip).sub(h),len=F.length();F.normalize();
+    const n=F.clone().cross(local(ka).sub(local(kb))).multiplyScalar(S.s);if(n.lengthSq()<1e-8)return null;n.normalize();
+    const th=f.thumb?.at(-1);if(th){const d=local(th).sub(h).dot(n);if(Math.abs(d)>len*.12&&d<0)n.negate();}
+    return {F,n,len};
+  }
+  // turn the forearm about its own line so the palm faces want (pronation), the hand following
+  function twist(S,want){
+    const p=palm(S);if(!p)return;const A=local(S.hand).sub(local(S.fore)).normalize();
+    const a=p.n.projectOnPlane(A),b=want.clone().projectOnPlane(A);if(a.lengthSq()<1e-6||b.lengthSq()<1e-6)return;a.normalize();b.normalize();
+    turn(S.fore,A,Math.atan2(A.dot(a.clone().cross(b)),a.dot(b)));
+  }
+  // Set the fingers' bend from the palm (absolute: many rest poses already hold a gun grip, so a relative curl overshot).
+  // cum = each joint's total bend from the back of the hand; a finger whose first bone starts at the wrist (a metacarpal,
+  // Bondrewd) keeps that bone straight. Sideways spread is kept from the rest pose.
+  function curl(S,cum){
+    const p=palm(S);if(!p)return;const lat=p.F.clone().cross(p.n).normalize(),h=local(S.hand);
+    for(const [k,chain] of Object.entries(S.fingers)){
+      if(k==='thumb')continue;const meta=local(chain[0]).distanceTo(h)<p.len*.35?1:0;
+      chain.forEach((b,i)=>{
+        const c=chain[i+1]??firstChild(b);if(!c)return;fresh(b);
+        const r=local(c).sub(local(b)).normalize().dot(lat),a=i<meta?0:cum[Math.min(i-meta,cum.length-1)];
+        aim(b,c,p.F.clone().multiplyScalar(Math.cos(a)).addScaledVector(p.n,Math.sin(a)).multiplyScalar(Math.sqrt(Math.max(0,1-r*r))).addScaledVector(lat,r));
+      });
+    }
+  }
+  const fw=new THREE.Vector3();let T=0;
+  return {hipHeight:hipY,fist(out){
+    if(!fire||!R.hand)return null;const p=palm(R);if(!p)return holder.localToWorld(out.copy(local(R.hand)));
+    return holder.localToWorld(out.copy(local(R.hand)).addScaledVector(p.F,p.len*.6).addScaledVector(p.n,p.len*.3));
+  },update(dt,{pitch=0,kick={},jolt=0,look=0,breathe=0}={}){
+    T+=dt;
     for(const [b,r] of rest)b.quaternion.copy(r);
     turn(spine??hips,X,(fire?.34:.1)+jolt*.15-breathe*.025);
     for(const S of [L,R]){
       const k=(S.s>0?kick.left:kick.right)??0;
       aim(S.leg,S.shin,D(S.s*(fire?.3:.12),-.12,1));aim(S.shin,S.foot,D(fire?-S.s*.08:0,-1,fire?.2:.12));
       if(!S.arm)continue;
-      if(fire){aim(S.arm,S.fore,D(S.s*.18,-.9,.4));aim(S.fore,S.hand,D(-S.s*.3,.2,1));}   // elbows on the knees, palms to the fire
+      if(fire&&S.s<0){aim(S.arm,S.fore,D(-.1,-.62,.78));aim(S.fore,S.hand,D(.14,.1+.05*Math.sin(T*.7),1));}   // the stick arm, out to the fire (bobs a little)
+      else if(fire){aim(S.arm,S.fore,D(.18,-.9,.4));aim(S.fore,S.hand,D(-.35,-.28,1));}   // the other elbow on its knee, the forearm across it
       else{aim(S.arm,S.fore,D(S.s*.32,-.78,.55-k*.2));aim(S.fore,S.hand,D(-S.s*.12,.05-k*.3,1));}
+    }
+    if(fire)for(const S of [L,R]){
+      if(!S.hand||!S.tip)continue;const stick=S.s<0;
+      twist(S,stick?D(0,-1,0):D(0,-.8,-.6));   // palms down
+      fresh(S.hand);fw.copy(local(S.hand)).sub(local(S.fore)).normalize();
+      aim(S.hand,S.tip,stick?fw.clone().add(D(1.1,-.1,0)):fw.clone().add(D(0,-.9,0)));   // stick hand: wrist turned in, so the stick leaves the fist forwards; the other droops over the knee
+      curl(S,stick?[1.4,2.9,3.7]:[.35,.8,1.2]);   // a fist round the stick; the resting hand loose
     }
     if(fire&&neck)turn(neck,Y,look*.4);
     if(head){turn(head,X,-pitch*.7-(fire?.28:0));if(fire)turn(head,Y,look*(neck?.6:1));}

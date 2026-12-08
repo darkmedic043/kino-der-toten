@@ -139,6 +139,33 @@ export function createCampfire(canvas, { data, low = matchMedia('(pointer:coarse
     composer.addPass(bloom); composer.addPass(new OutputPass());
   }
 
+  // ---- roasting sticks: everyone seated holds one out to the fire, a marshmallow or a hot dog on the end (2026-12-08) -----
+  const stickMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2e, roughness: .9 });
+  const stickGeo = new THREE.CylinderGeometry(.32, .45, 1, 5).translate(0, .5, 0);   // grows from its base along +Y
+  const mallowGeo = new THREE.CylinderGeometry(1.6, 1.6, 2.6, 10).rotateX(Math.PI / 2);   // along +Z (the stick's line)
+  const dogGeo = new THREE.CapsuleGeometry(1.1, 6.5, 4, 10).rotateX(Math.PI / 2);
+  const MALLOW = [new THREE.Color(0x9a958c), new THREE.Color(0x7a4a22)], DOG = [new THREE.Color(0x8a3020), new THREE.Color(0x4a1a0c)];   // dark albedos: a foot from the flames the fire light alone takes them to white/red without blooming
+  function makeStick() {
+    const dog = R2() < .5, root = new THREE.Group(), stick = new THREE.Mesh(stickGeo, stickMat);
+    const food = new THREE.Mesh(dog ? dogGeo : mallowGeo, new THREE.MeshStandardMaterial({ color: (dog ? DOG : MALLOW)[0].clone(), roughness: dog ? .6 : 1 }));
+    stick.castShadow = food.castShadow = true; root.add(stick, food);
+    return { root, stick, food, dog, cook: R2() * .3, spin: R2() * 6 };
+  }
+  const R2 = Math.random;   // a fresh pick each visit (R is the scene's fixed seed)
+  const fist = new THREE.Vector3(), tip = new THREE.Vector3(), dir = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+  function updateStick(S, dt) {
+    const k = S.stick; if (!k || !S.pose.fist?.(fist)) { if (k) k.root.visible = false; return; }
+    k.root.visible = true;
+    // the end sits in the heat beside the flames, on this seat's side, a little to its right
+    const out = S.p.clone().setY(0).normalize(), side = new THREE.Vector3(out.z, 0, -out.x);
+    tip.copy(out).multiplyScalar(19).addScaledVector(side, -4).setY(22 + Math.sin(t * .7 + S.phase) * 1.2);
+    dir.subVectors(tip, fist); const len = dir.length(); dir.normalize();
+    k.stick.position.copy(fist).addScaledVector(dir, -3); k.stick.quaternion.setFromUnitVectors(UP, dir); k.stick.scale.set(1, len + 3, 1);
+    k.spin += dt * .9; k.food.position.copy(tip).addScaledVector(dir, k.dog ? -4.5 : -1.6);
+    k.food.quaternion.setFromUnitVectors(Z, dir); k.food.rotateZ(k.spin);   // turned slowly on the stick
+    k.cook = Math.min(1, k.cook + dt / 90); const C = k.dog ? DOG : MALLOW; k.food.material.color.copy(C[0]).lerp(C[1], k.cook);   // browns over a minute and a half
+  }
+
   // ---- characters ------------------------------------------------------------------------------------------------------
   async function seat(i, entry) {
     const S = seats[i]; if (!S) return; if (S.entry === entry && S.c) return;
@@ -154,9 +181,13 @@ export function createCampfire(canvas, { data, low = matchMedia('(pointer:coarse
     else c.root.position.set(0, 0, -22);   // a rig the seat can't pose (Zoroark's block bones) stands behind its log
     c.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
     S.holder.add(c.root); S.c = c; S.pose = pose;
+    if (pose) { S.stick = makeStick(); scene.add(S.stick.root); pose.update(0, {}); S.c.root.updateMatrixWorld(true); updateStick(S, 0); }
     renderer.shadowMap.needsUpdate = true; compile();
   }
-  function drop(S) { if (!S.c) return; S.c.root.removeFromParent(); S.c.dispose?.(); S.c = null; S.pose = null; }
+  function drop(S) {
+    if (S.stick) { S.stick.root.removeFromParent(); S.stick.food.material.dispose(); S.stick = null; }
+    if (!S.c) return; S.c.root.removeFromParent(); S.c.dispose?.(); S.c = null; S.pose = null;
+  }
   const clear = i => seat(i, null);
   // a new character's programs link before its first drawn frame (compileAsync where the browser can do it off-thread)
   function compile() { renderer.compileAsync?.(scene, camera).catch(() => {}); }
@@ -190,6 +221,7 @@ export function createCampfire(canvas, { data, low = matchMedia('(pointer:coarse
         if (t > S.lookAt) { S.lookTo = R() < .4 ? 0 : (R() - .5) * 1.4; S.lookAt = t + 3 + R() * 5; }   // glances around now and then
         S.look += (S.lookTo - S.look) * Math.min(1, dt * 2.2);
         S.pose.update(dt, { look: S.look, breathe: Math.sin(t * 1.6 + S.phase) });
+        S.c.root.updateMatrixWorld(true); updateStick(S, dt);
       } else S.c.update(dt, 0);
     }
     if ((shadowT += dt) >= 1 / SHADOW_HZ) { shadowT = 0; renderer.shadowMap.needsUpdate = true; }
