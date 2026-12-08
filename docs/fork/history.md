@@ -669,3 +669,4 @@
 - 2026-11-26: Nuketown's scientist gets subtitles (`SUBS` in `mods/nuketown/easter-egg.js`, transcribed with whisper.cpp; user: "add subtitles for the scientist in nuketown"; waw-ports.md).
 - 2026-11-26: operator voice lines less often (GAP 20/12/6 s, CHANCE .3/.6/1.1, longer cooldowns, fewer conversations; user: "seems to happen way too often"). gameplay.md Operator voice lines.
 - 2026-11-26: Bloodstreaks above the gun beside the gobblegums in the BO7 HUD (a row), the rakes in hand as a chip there; the centre-screen rake reminder removed; map-test `SHOT=`. bloodstreaks.md.
+- 2026-12-08: main menu revamp phase 1: boot screen with a load checklist and PRESS START, BO7-style top bar, a new Play screen (actions left, party + friends online top right, map picker overlay) over a campfire scene with your operator seated (`menu-campfire.js`, `menu-v2.css`, `seatCharacter(c,{fire:true})`). core.md Main menu revamp.

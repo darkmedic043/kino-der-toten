@@ -48,6 +48,7 @@ import { renderCareer } from './career-view.js';
 import { loadGums, loadGumProfile, saveGumProfile, activePack, packTiers, canAdd, canRemove, gumById, passGums, unlockedGums } from './mods/gobblegums/gums.js';
 import { loadCharacterRegistry, createCharacter, armsUrl, tintArms, loadCharacterGltf, applyVariants, renderPortrait, renderHeroShot } from './characters.js';
 import { FirstPersonArms } from './fp-arms.js';
+import { createCampfire } from './menu-campfire.js';   // the Play screen's backdrop: your operator at a campfire (menu revamp 2026-12-08)
 import { loadClasses, loadClassProfile, saveClassProfile } from './mods/classes/classes.js';
 import { renderClasses, CLASS_CSS } from './mods/classes/tree-view.js';
 
@@ -71,10 +72,12 @@ mapsReady.then(list=>{
   const ht=document.getElementById('hero-title');if(ht)ht.textContent=pick.title;
   const hd=document.getElementById('hero-desc');if(hd)hd.textContent=pick.description??'';
 });
+const BOOT=window.kinoBoot??{track:(i,l,p)=>p,step(){},done(){}};BOOT.done('engine');   // the boot screen's checklist (home.html)
+let lastSoc=null,camp=null;   // the party panel's last social state; the campfire backdrop (made once the profile is in)
 const [mapList,modList,config,characters,baseData]=await Promise.all([
-  mapsReady,
-  fetchJson('mods/mods.json').then(d=>withCore(d.enabled??[])).catch(()=>withCore([])),
-  loadProgression(),loadCharacterRegistry({all:true}),fetchJson('game-data.json'),   // all: unowned operators listed greyed out, for a preview
+  BOOT.track('maps','Reading the map list',mapsReady),
+  BOOT.track('mods','Loading mods',fetchJson('mods/mods.json').then(d=>withCore(d.enabled??[])).catch(()=>withCore([]))),
+  BOOT.track('prog','Loading your progression',loadProgression()),BOOT.track('ops','Loading operators',loadCharacterRegistry({all:true})),BOOT.track('data','Loading weapons',fetchJson('game-data.json')),   // all: unowned operators listed greyed out, for a preview
 ]);
 // Mod data patches are applied so custom weapons show up in the loadout.
 const mods=await Promise.all(modList.map(async id=>{
@@ -93,7 +96,7 @@ try{resolveWeapons(data);}catch{}
 const weapons=data.weapons,bonusById=Object.fromEntries(config.bonuses.map(b=>[b.id,b]));
 const weaponLevel=Object.fromEntries(config.weapons.map(w=>[w.id,unlockLevel(w)]));
 const rarityById=Object.fromEntries((config.rarities??[]).map(r=>[r.id,r]));
-await cloudReady;
+await BOOT.track('cloud','Syncing your save',cloudReady);
 await loadPrestigeRules();
 let profile=loadProfile();
 // Weapon XP is earned in game (maybe in another tab): keep the stored value.
@@ -120,6 +123,7 @@ function showTab(name){
   $('tab-armory').classList.toggle('at-presets',pane==='presets');
   const back=$('armory-back');back.hidden=!(name==='armory'&&pane!=='presets');if(!back.hidden)$('armory-back-name').textContent=activePresetName();
   stage.active=name==='armory'&&pane==='operator';if(stage.active)stage.start();
+  document.body.classList.toggle('on-play',name==='play');camp?.setActive(name==='play');   // the campfire draws only behind the Play screen
   if(name==='armory'&&pane==='research')drawResearch();
   if(name==='armory'&&pane==='presets')drawPresets().catch(e=>console.warn('[presets]',e));
   if(name==='armory'&&pane==='barracks')mountBarracks($('barracks-root'),{toast,onChange:()=>{applyMenuTheme();renderProfile();}}).catch(e=>console.warn('[barracks]',e));
@@ -138,6 +142,7 @@ function renderProfile(){
   const need=levelNeed(config,profile.level),c=equippedChar();
   $('p-level').textContent='LEVEL '+profile.level;$('p-bar').style.width=(need===Infinity?100:100*profile.xp/need).toFixed(1)+'%';
   $('p-xp').textContent=need===Infinity?'MAX LEVEL':`${profile.xp.toLocaleString()} / ${need.toLocaleString()} XP`;$('p-char').textContent=c?.name??'';
+  renderParty();
   $('p-stats').textContent=`${profile.kills.toLocaleString()} kills · best round ${profile.bestRound||'—'} · ${profile.games} games`;
   // Phase 4: player prestige (badge, tokens, the button from PRESTIGE.playerLevel)
   applyMenuTheme();
@@ -253,7 +258,7 @@ $('social-root')?.addEventListener('click',async e=>{
     else if(d.copy){await navigator.clipboard.writeText(d.copy).catch(()=>prompt('Your friend name',d.copy));b.textContent='COPIED';}
   }catch(err){toast(err.message);}
 });
-onSocial(renderSocial);
+onSocial(renderSocial);onSocial(st=>{lastSoc=st;renderParty();});
 
 // ---- Play: map browser --------------------------------------------------------
 const modesOf=m=>m.modes??[(m.mode??'explore').toLowerCase()];
@@ -278,7 +283,9 @@ function renderHero(){
   const actions=[];
   if(modesOf(m).includes('zombies')){const u=zombiesUrl(m);actions.push(`<a class="play-btn" href="${esc(u)}">PLAY ZOMBIES <span>→</span></a>`,`<a class="play-btn secondary" href="${esc(u+(u.includes('?')?'&':'?')+'mp=host')}">HOST CO-OP GAME <span>+</span></a>`);}
   if(modesOf(m).includes('explore'))actions.push(`<a class="play-btn ${actions.length?'secondary':''}" href="${esc(exploreUrl(m))}">EXPLORE THE MAP <span>→</span></a>`);
-  $('hero-actions').innerHTML=actions.join('');
+  actions.unshift(`<button type="button" class="play-btn" data-pick>USE THIS MAP <span>✓</span></button>`);   // the picker: back to the Play screen with this map
+  $('hero-actions').innerHTML=actions.join('');$('hero-actions').querySelector('[data-pick]').onclick=()=>closePicker();
+  renderPlay(m);
   // timed double XP tokens (Melon Pass rewards): use one before the match; the clock only runs in play
   if(modesOf(m).includes('zombies'))drawXp=mountXpTokens($('hero-xp'),{onUse:k=>toast(`Double ${XP_TOKEN_NAMES[k].toLowerCase()} on · ${fmtLeft(xpLeft(loadPass(),k))} of play`)});else{drawXp=null;$('hero-xp').innerHTML='';}
 }
@@ -288,7 +295,7 @@ function renderMaps(){
     const card=document.createElement('button');card.className='map-card'+(m.id===selectedMap?' active':'');
     card.innerHTML=`<div class="art"></div><div class="meta"><div class="badges">${modesOf(m).map(x=>`<span class="badge ${x}">${x.toUpperCase()}</span>`).join('')}</div><strong>${esc(m.title)}</strong></div>`;
     art(card.querySelector('.art'),m);
-    card.addEventListener('click',()=>{selectedMap=m.id;store.set('kino.menu.map',m.id);renderMaps();renderHero();});
+    card.addEventListener('click',()=>{selectedMap=m.id;store.set('kino.menu.map',m.id);renderMaps();renderHero();$('map-grid').querySelector('.map-card.active')?.focus();});
     card.addEventListener('dblclick',()=>{location.href=modesOf(m).includes('zombies')?zombiesUrl(m):exploreUrl(m);});
     grid.append(card);
   }
@@ -301,6 +308,45 @@ $('join-form').addEventListener('submit',async e=>{
     location.href=room.page+(room.page.includes('?')?'&':'?')+'room='+code;}catch(error){toast(error.message||'Could not join');}
 });
 for(const b of document.querySelectorAll('#map-filter button'))b.addEventListener('click',()=>{filter=b.dataset.filter;for(const x of document.querySelectorAll('#map-filter button'))x.classList.toggle('active',x===b);renderMaps();});
+
+// ---- Play screen (menu revamp 2026-12-08): actions on the left, the party top right, the map picker as an overlay ----
+const curMap=()=>mapList.find(m=>m.id===selectedMap)??mapList[0];
+const withQ=(u,q)=>u+(u.includes('?')?'&':'?')+q;
+function renderPlay(m=curMap()){
+  if(!m)return;const z=modesOf(m).includes('zombies'),ex=modesOf(m).includes('explore');
+  art($('pm-art'),m);$('pm-art').className='pm-art'+(m.image?'':' generated');
+  $('pm-title').textContent=m.title;$('pm-best').textContent=z?(best(m)?`BEST · ROUND ${best(m)}`:'NOT PLAYED YET'):'EXPLORE ONLY';
+  $('play-start').firstChild.textContent=z?'START MATCH ':'EXPLORE ';
+  for(const b of document.querySelectorAll('#play-actions [data-act=host]'))b.hidden=!z;
+  $('pa-explore').hidden=!z||!ex;
+}
+function launch(act){
+  const m=curMap();if(!m)return;const z=modesOf(m).includes('zombies');
+  if(act==='explore'||!z)location.href=exploreUrl(m);
+  else location.href=act==='host'?withQ(zombiesUrl(m),'mp=host'):zombiesUrl(m);
+}
+function openPicker(){const mp=$('map-picker');mp.hidden=false;mp.scrollTop=0;($('map-grid').querySelector('.map-card.active')??$('map-grid').querySelector('.map-card'))?.focus({preventScroll:true});}
+function closePicker(){if($('map-picker').hidden)return false;$('map-picker').hidden=true;$('play-start').focus();return true;}
+$('play-start').addEventListener('click',()=>launch('start'));
+for(const b of document.querySelectorAll('#tab-play [data-act]'))b.addEventListener('click',()=>b.dataset.act==='map'?openPicker():launch(b.dataset.act));
+$('mp-back').addEventListener('click',closePicker);
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('map-picker').hidden&&!document.getElementById('gsv')){e.preventDefault();closePicker();}});
+// Party (phase 1: you plus open seats that open a co-op lobby; a real party with invites is phase 2) and friends online.
+function renderParty(){
+  const ol=$('party-slots');if(!ol||!profile)return;
+  const a=getAccount(),c=equippedChar(),me=lastSoc?.me,pic=me?.picture??a.picture,name=me?.name??(a.signedIn?a.name:'You');
+  ol.innerHTML=`<li class="pslot me">${pic?`<img src="${esc(pic)}" alt="" referrerpolicy="no-referrer">`:`<span class="pav">${esc((name||'?')[0].toUpperCase())}</span>`}<span class="pn"><strong>${esc(name)}</strong><small>${esc(c?.name??'')}</small></span><span class="plv">${profile.level}</span></li>`
+    +[1,2,3].map(()=>`<li><button type="button" class="pslot open" data-act="host" title="Open a co-op lobby and invite friends"><span class="pav">+</span>INVITE</button></li>`).join('');
+  for(const b of ol.querySelectorAll('[data-act=host]'))b.onclick=()=>launch('host');
+  const box=$('party-friends'),st=lastSoc;
+  if(!st?.signedIn){$('party-online').textContent='';box.innerHTML='<p class="party-note">Sign in with Discord to see your friends here.</p>';return;}
+  const on=(st.friends??[]).filter(f=>f.status&&f.status!=='offline').sort((x,y)=>(x.status==='game'?0:1)-(y.status==='game'?0:1)||x.name.localeCompare(y.name));
+  $('party-online').textContent=on.length+' / '+(st.friends?.length??0);
+  box.innerHTML=on.length?on.map(f=>`<div class="pfriend ${esc(f.status)}"><i></i>${f.picture?`<img src="${esc(f.picture)}" alt="" referrerpolicy="no-referrer">`:'<span class="pav"></span>'}<span class="pn">${esc(f.name)}<small>${esc(statusText(f))}</small></span>${f.status==='game'&&f.joinable?`<button type="button" data-join="${esc(f.room)}" data-page="${esc(f.page)}">JOIN</button>`:''}</div>`).join('')
+    :'<p class="party-note">No friends online. <button type="button" data-soc>Add friends</button></p>';
+  for(const b of box.querySelectorAll('[data-join]'))b.onclick=()=>{location.href=withQ(b.dataset.page,'room='+b.dataset.join);};
+  box.querySelector('[data-soc]')?.addEventListener('click',()=>showTab('social'));
+}
 
 // ---- Weapon thumbnails ---------------------------------------------------------
 // One offscreen renderer draws each weapon's world model once; results are cached.
@@ -739,7 +785,7 @@ function renderVariants(entry){
         renderVariants(entry);
         // Bone poses (a tail, an eye) change the rest pose the rig and spring bones captured: rebuild.
         if(g.options.some(x=>x.bones))showCharacter(entry);else if(stage.character)applyVariants(stage.character.root,entry);
-        portraits.delete(entry.id);renderCharacters();
+        portraits.delete(entry.id);renderCharacters();if(entry===equippedChar())seatMe();
         if(stage.mode==='fp')showArms(entry);
       });
       row.querySelector('.chips').append(b);
@@ -778,7 +824,7 @@ const lockOf=c=>LOCK[c.locked??operatorOf(c).locked]??LOCK.shop;
 let preview=null;   // the locked operator/skin on the stage, or null for the equipped one
 function equip(c){
   if(isLocked(c))return;preview=null;
-  const op=operatorOf(c);profile.character=c.id;profile.skins={...profile.skins,[op.id]:c.id};save();renderCharacters();showCharacter(c);
+  const op=operatorOf(c);profile.character=c.id;profile.skins={...profile.skins,[op.id]:c.id};save();renderCharacters();showCharacter(c);seatMe();
   toast(op.name+(c.skinOf||skinsOf(op).length>1?' · '+(c.skinName??'Default'):'')+' equipped');
 }
 function card(c,label,sub,active,onClick,cls){
@@ -894,9 +940,13 @@ async function drawPresets(){
     onOpen:()=>showTab('loadout')});   // any pick opens the preset's panes (armory-presets.js pick)
 }
 
+// The campfire: your operator seated (seat 0); party members take seats 1-3 (phase 2).
+function seatMe(){const c=equippedChar();if(!camp||!c)return null;c.choice??=profile.variants?.[c.id];return camp.seat(0,c).catch(e=>console.warn('[campfire]',e));}
+let campSeated=null;
+try{camp=createCampfire($('camp-canvas'),{data:baseData});campSeated=BOOT.track('camp','Lighting the campfire',seatMe());}catch(e){console.warn('[campfire]',e);}
 renderProfile();renderMaps();renderHero();renderLoadout();renderCharacters();renderMods();renderCredits();
 showTab(['play','armory','shop','pass','career','social','mods','settings',...Object.keys(PANES)].includes(location.hash.slice(1))?location.hash.slice(1):'play');
-window.menu={profile:()=>profile,thumb,showTab,stage};
+window.menu={profile:()=>profile,thumb,showTab,stage,camp:()=>camp};
 
 // ---- Classes (mods/classes): skill trees; progress in its own storage key ------------------
 try{
@@ -912,5 +962,25 @@ try{
 // B inside a preset's panes goes back to the presets page first.
 const padNav=installGamepadNav({glyphs:{identify:identifyPad,glyphUrl:padGlyph},startLabel:'PLAY',
   scope:()=>document.getElementById('gsv')??document.body,initial:()=>document.querySelector('#tabs button.active'),
-  onBack:()=>{if(document.getElementById('gsv'))return false;if(!$('armory-back').hidden){showTab('armory');const c=document.querySelector('.pr-card.on');if(c)padNav.focus(c);return true;}const t=document.querySelector('#tabs button.active');if(t)padNav.focus(t);return true;},
-  onStart:()=>document.querySelector('#hero-actions a,#hero-actions button')?.click()});
+  onBack:()=>{if(bootUp())return true;if(document.getElementById('gsv'))return false;if(closePicker())return true;if(!$('armory-back').hidden){showTab('armory');const c=document.querySelector('.pr-card.on');if(c)padNav.focus(c);return true;}const t=document.querySelector('#tabs button.active');if(t)padNav.focus(t);return true;},
+  onStart:()=>{if(bootUp())return finishBoot(true);if(!$('map-picker').hidden)return closePicker();if(!$('tab-play').classList.contains('active'))return showTab('play');$('play-start').click();}});
+
+// ---- Boot screen: once everything above is in, PRESS START (skipped when Start was pressed earlier in this tab session) ----
+function bootUp(){const b=$('boot');return !!b&&!b.classList.contains('gone');}
+function finishBoot(){
+  const b=$('boot');if(!b||b.classList.contains('gone'))return;
+  b.classList.add('gone');sessionStorage.setItem('kino.started','1');removeEventListener('keydown',bootKey,true);
+  setTimeout(()=>b.remove(),700);
+  const s=$('tab-play').classList.contains('active')?$('play-start'):document.querySelector('#tabs button.active');s?.focus();
+}
+function bootKey(e){if(['Shift','Control','Alt','Meta','Tab'].includes(e.key))return;e.preventDefault();e.stopPropagation();finishBoot();}
+await Promise.race([campSeated,new Promise(r=>setTimeout(r,6000))]);   // the operator is at the fire before the screen opens (or 6 s, whichever first)
+for(const s of document.querySelectorAll('#boot-steps li.on'))BOOT.done(s.dataset.step);
+if(sessionStorage.getItem('kino.started'))finishBoot();
+else{
+  const b=$('boot'),btn=$('boot-start');b.classList.add('ready');btn.hidden=false;btn.focus();
+  btn.addEventListener('click',()=>finishBoot());b.addEventListener('pointerdown',e=>{if(e.target!==btn)finishBoot();});
+  addEventListener('keydown',bootKey,true);
+  const poll=()=>{if(!bootUp())return;for(const p of navigator.getGamepads?.()??[])if(p?.buttons.some(x=>x.pressed))return finishBoot();requestAnimationFrame(poll);};   // any pad button
+  requestAnimationFrame(poll);
+}

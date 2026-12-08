@@ -1,0 +1,131 @@
+/* Menu revamp (2026-12-08): BO7-style top bar, a boot screen with PRESS START, and the Play screen over the campfire (menu-campfire.js). Loaded after home.css and overrides its sidebar layout. */
+
+/* ---- Boot screen ---- */
+#boot{position:fixed;inset:0;z-index:200;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 70%,#2a140a 0%,#0b0806 45%,#030303 100%);transition:opacity .6s ease,visibility .6s}
+#boot.gone{opacity:0;visibility:hidden;pointer-events:none}
+.boot-inner{width:min(440px,86vw);display:flex;flex-direction:column;align-items:stretch}
+.boot-logo{font-family:Impact,'Arial Narrow',Arial,sans-serif;font-size:78px;line-height:.88;letter-spacing:-1px;text-align:center;margin-bottom:36px;text-shadow:0 0 40px #ff6a2a33}.boot-logo span{color:#b82f27}
+#boot-steps{list-style:none;margin:0 0 14px;padding:0;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:var(--dim);min-height:126px;display:flex;flex-direction:column;justify-content:flex-end}
+#boot-steps li{padding:3px 0 3px 22px;position:relative}
+#boot-steps li::before{content:'';position:absolute;left:4px;top:7px;width:7px;height:7px;border:1px solid var(--muted)}
+#boot-steps li.on{color:var(--text)}#boot-steps li.on::before{border-color:#f3a33a;animation:bootspin .8s linear infinite}
+#boot-steps li.ok{color:var(--muted)}#boot-steps li.ok::before{background:#7fb069;border-color:#7fb069}
+@keyframes bootspin{to{transform:rotate(360deg)}}
+.boot-bar{height:2px;background:#ffffff14;overflow:hidden}.boot-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--red-hi),#f3a33a);transition:width .3s}
+#boot-start{margin:34px auto 0;background:none;border:0;font-size:15px;font-weight:700;letter-spacing:8px;padding:12px 26px;color:var(--text);animation:bootpulse 1.6s ease-in-out infinite}
+#boot-start:hover,#boot-start:focus-visible{color:#fff;outline:0;text-shadow:0 0 12px #f3a33a}
+@keyframes bootpulse{50%{opacity:.35}}
+.boot-tip{margin:26px 0 0;text-align:center;font-size:11px;letter-spacing:1px;color:var(--dim);min-height:2.6em}
+#boot.ready .boot-bar,#boot.ready #boot-steps{opacity:.35;transition:opacity .4s}
+
+/* ---- Page frame: top bar over a full-width main ---- */
+body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+#camp-canvas{position:fixed;inset:0;width:100vw;height:100vh;display:none;z-index:0}
+body.on-play #camp-canvas{display:block}
+body.on-play::before{content:'';position:fixed;inset:0;z-index:1;pointer-events:none;background:linear-gradient(90deg,#000c 0%,#0006 30%,transparent 55%),linear-gradient(0deg,#000a 0%,transparent 35%),linear-gradient(180deg,#000a 0%,transparent 14%)}
+#rail,main{position:relative;z-index:2}
+
+/* ---- BO7 top bar ---- */
+#rail{flex-direction:row;align-items:center;gap:18px;padding:0 24px;height:64px;border-right:0;border-bottom:1px solid #ffffff12;background:linear-gradient(180deg,#050606f0,#050606c8);backdrop-filter:blur(6px)}
+body.on-play #rail{background:linear-gradient(180deg,#000000b0,#0000)}body.on-play #rail{border-bottom-color:transparent}
+#rail .brand{flex:none}#rail .brand .kicker{display:none}
+#rail .brand strong{font-size:24px;margin:0;line-height:1;white-space:nowrap;letter-spacing:0}#rail .brand strong br{display:none}
+#tabs{flex-direction:row;margin:0;gap:0;align-self:stretch;flex:0 0 auto;min-width:0;overflow-x:auto;scrollbar-width:none}
+#tabs::-webkit-scrollbar{display:none}
+#tabs button{border-left:0;border-bottom:2px solid transparent;padding:0 13px;font-size:12px;letter-spacing:2px;white-space:nowrap;background:none}
+#tabs button:hover{background:linear-gradient(0deg,#ffffff0c,transparent)}
+#tabs button.active{border-left-color:transparent;border-bottom-color:var(--red-hi);background:linear-gradient(0deg,#b5372c30,transparent 80%)}
+#wiki-link{border:0;margin:0;padding:8px 10px;flex:none}
+#account{margin:0;padding:0;border:0;background:none;min-height:0;flex:none;position:relative;display:flex;align-items:center;gap:10px}
+#account .acct img{width:30px;height:30px}#account small{display:none}#account strong{max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#account #sign-out{position:absolute;top:100%;right:0;margin-top:6px;display:none;z-index:5;white-space:nowrap}
+#account:hover #sign-out,#account:focus-within #sign-out{display:block}
+#account>p{display:none}
+#account{min-width:0;flex:0 1 auto}#signin{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px;color:var(--muted)}
+#signin .discord-btn{padding:7px 12px;font-size:11px;letter-spacing:1px}#signin .discord-btn svg{width:15px;height:15px}
+#profile-card{flex:none;position:relative;padding:8px 12px;min-width:150px;outline:0}
+#profile-card .pc-top{display:flex;align-items:center;gap:10px}#profile-card .pc-lv{flex:1}
+#profile-card .pc-top .eyebrow{font-size:9px}#profile-card .pc-top strong{font-size:12px}
+#profile-card .pc-top .bar{margin-top:4px}
+#pc-mini:empty{display:none}
+#profile-card .pc-more{display:none;position:absolute;top:100%;right:0;width:280px;margin-top:6px;padding:14px 16px;border:1px solid var(--line-strong);background:#070808f4;z-index:20;box-shadow:0 18px 40px #000a}
+#profile-card:hover .pc-more,#profile-card:focus-within .pc-more{display:block}
+@media (max-width:1280px){#account strong{display:none}#rail .brand strong{font-size:20px}#tabs button{padding:0 10px;letter-spacing:1.5px}}
+
+/* ---- Other tabs keep their layout, now under the bar ---- */
+main{padding:34px 48px 60px}
+.tab{margin:0 auto}
+.armory-back{left:24px}
+
+/* ---- Play screen ---- */
+body.on-play main{padding:0;overflow:hidden}
+#tab-play.active{position:relative;max-width:none;height:100%;animation:none}
+.play-col{position:absolute;left:48px;bottom:44px;width:min(380px,40vw);display:flex;flex-direction:column;gap:12px}
+.play-kicker{display:flex;align-items:baseline;gap:12px;font-size:11px;letter-spacing:5px;color:var(--muted)}.play-kicker b{color:#f3a33a;font-weight:700;letter-spacing:3px}
+.play-map{position:relative;display:flex;align-items:stretch;gap:0;padding:0;border:1px solid #ffffff22;background:#050606b0;text-align:left;overflow:hidden;height:96px;transition:border-color .15s}
+.play-map:hover,.play-map:focus-visible{border-color:var(--red-hi);outline:0}
+.pm-art{flex:none;width:150px;background-size:cover;background-position:center;background-color:#111;display:grid;place-items:center;font-family:Impact,'Arial Narrow',sans-serif;font-size:30px;color:#ffffff40}
+.pm-info{display:flex;flex-direction:column;justify-content:center;gap:3px;padding:0 16px;min-width:0}
+.pm-info strong{font-family:Impact,'Arial Narrow',Arial,sans-serif;font-size:26px;font-weight:400;letter-spacing:.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pm-info small{font-size:10px;color:var(--muted);letter-spacing:1px}
+.play-map>i{position:absolute;right:10px;top:8px;font-style:normal;font-size:9px;letter-spacing:2px;color:var(--dim)}
+.play-actions{display:flex;flex-direction:column;gap:2px}
+.play-actions>button{display:flex;align-items:baseline;gap:10px;background:linear-gradient(90deg,#00000080,#0000);border:0;border-left:2px solid transparent;text-align:left;padding:11px 16px;font-size:14px;font-weight:700;letter-spacing:3px;color:#d8d2c4;transition:background .15s,border-color .15s,color .15s}
+.play-actions>button small{font-size:9px;letter-spacing:1.5px;color:var(--dim);font-weight:400}
+.play-actions>button:hover,.play-actions>button:focus-visible{outline:0;color:#fff;border-left-color:var(--red-hi);background:linear-gradient(90deg,#b5372c40,#0000)}
+.play-actions>button[hidden]{display:none}
+.play-actions .pa-start{font-family:Impact,'Arial Narrow',Arial,sans-serif;font-size:30px;font-weight:400;letter-spacing:1px;padding:12px 18px;margin-bottom:6px;color:#fff;background:linear-gradient(90deg,#b5372ccc,#b5372c33 70%,#0000);border-left-color:#f3a33a}
+.play-actions .pa-start span{margin-left:auto;font-family:Arial,sans-serif;font-size:20px;transition:transform .15s}
+.play-actions .pa-start:hover,.play-actions .pa-start:focus-visible{background:linear-gradient(90deg,#d0402fe0,#b5372c55 70%,#0000);border-left-color:#ffd27a}
+.play-actions .pa-start:hover span,.play-actions .pa-start:focus-visible span{transform:translateX(4px)}
+.pa-join{display:flex;align-items:center;gap:8px;margin:6px 0 0;padding:6px 0 0 16px}
+.pa-join span{font-size:10px;letter-spacing:3px;color:var(--dim);margin-right:auto}
+.pa-join input{width:76px}
+#tab-play #hero-xp:empty{display:none}
+#tab-play #hero-xp{background:#050606b0;border:1px solid #ffffff14;padding:10px 12px}
+
+/* party panel, top right */
+.party{position:absolute;right:24px;top:18px;width:290px;display:flex;flex-direction:column;gap:6px}
+.party>header{display:flex;justify-content:space-between;align-items:baseline;font-size:10px;letter-spacing:4px;color:#c2b5a0;padding:6px 2px 2px}.party>header b{font-weight:400;color:var(--muted);letter-spacing:2px}
+#party-slots{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.pslot{display:flex;align-items:center;gap:10px;padding:8px 10px;background:#050606c0;border:1px solid #ffffff14;min-height:50px}
+.pslot img,.pslot .pav{width:32px;height:32px;border-radius:50%;flex:none;background:#222;display:grid;place-items:center;font-size:13px;font-weight:700;color:var(--muted)}
+.pslot .pn{min-width:0;flex:1}.pslot strong{display:block;font-size:12px;letter-spacing:.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pslot small{display:block;font-size:10px;color:var(--muted);margin-top:2px}
+.pslot .plv{font-size:11px;font-weight:700;color:#f3a33a;letter-spacing:1px}
+.pslot.me{border-left:2px solid #f3a33a}
+button.pslot.open{width:100%;text-align:left;border-style:dashed;background:#05060670;color:var(--dim);font-size:11px;letter-spacing:3px;cursor:pointer}
+button.pslot.open .pav{background:none;border:1px dashed #ffffff30;font-size:18px;font-weight:400}
+button.pslot.open:hover,button.pslot.open:focus-visible{outline:0;color:var(--text);border-color:var(--red-hi)}
+#party-friends{display:flex;flex-direction:column;gap:3px;max-height:38vh;overflow-y:auto}
+.pfriend{display:flex;align-items:center;gap:9px;padding:6px 10px;background:#05060690;font-size:12px}
+.pfriend img,.pfriend .pav{width:24px;height:24px;border-radius:50%;flex:none;background:#222}
+.pfriend .pn{flex:1;min-width:0}.pfriend .pn small{display:block;font-size:9px;color:var(--muted);letter-spacing:.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pfriend i{width:7px;height:7px;border-radius:50%;flex:none;background:#7fb069}.pfriend.game i{background:#f3a33a}
+.pfriend button{background:none;border:1px solid #f3a33a88;color:#f3c27a;font-size:9px;letter-spacing:2px;padding:4px 8px}
+.pfriend button:hover,.pfriend button:focus-visible{background:#f3a33a22;outline:0}
+.party-note{font-size:11px;color:var(--dim);padding:6px 2px;line-height:1.5}
+.party-note a,.party-note button{background:none;border:0;padding:0;color:#f3c27a;text-decoration:underline;font-size:inherit;cursor:pointer}
+
+/* map picker: a full overlay over the campfire */
+.map-picker{position:absolute;inset:0;z-index:5;overflow-y:auto;padding:26px 48px 48px;background:linear-gradient(180deg,#040505f0,#040505e8);backdrop-filter:blur(4px);animation:fade .2s ease}
+.map-picker[hidden]{display:none}
+.map-picker .tab-head{justify-content:flex-start;position:sticky;top:-26px;z-index:3;margin:-26px -48px 18px;padding:18px 48px 14px;background:#040505f4;border-bottom:1px solid #ffffff10}
+.map-picker #map-hero{min-height:0}.map-picker .hero-art{min-height:240px}.map-picker #map-filter{margin-left:auto}
+.mp-back{background:none;border:1px solid var(--line-strong);padding:8px 14px;font-size:11px;font-weight:700;letter-spacing:3px;color:var(--muted)}
+.mp-back:hover,.mp-back:focus-visible{color:var(--text);border-color:var(--red-hi);outline:0}
+.mp-body{max-width:1280px;margin:0 auto}
+
+/* ---- Small screens and phones ---- */
+@media (max-width:860px){
+  body{overflow:auto}
+  #rail{height:auto;flex-wrap:wrap;padding:10px 14px;gap:8px}
+  #tabs{order:5;width:100%;flex:none;height:42px}
+  #wiki-link{margin-left:auto}
+  main{padding:20px 16px 40px}
+  body.on-play main{overflow:visible}
+  #tab-play.active{height:auto;display:flex;flex-direction:column;gap:16px;padding:16px;padding-top:44vh}   /* the campfire shows above; the party scrolls in below */
+  body.on-play::before{background:linear-gradient(0deg,#000d 0%,#0008 45%,transparent 70%)}
+  .play-col,.party{position:static;width:auto}
+  .party{order:2}
+  .map-picker{position:fixed;inset:0;z-index:30;padding:16px}
+}

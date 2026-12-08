@@ -11,12 +11,32 @@
 <link rel="stylesheet" href="game-menu.css">
 <link rel="stylesheet" href="home.css">
 <link rel="stylesheet" href="shop.css">
+<link rel="stylesheet" href="menu-v2.css">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/jsm/","three-mesh-bvh":"./vendor/bvh.js"}}</script>
 </head>
-<body>
+<body class="on-play">
+<!-- Boot screen (menu revamp 2026-12-08): a checklist of what loads, then PRESS START (once per tab session) -->
+<div id="boot"><div class="boot-inner">
+  <div class="boot-logo">MELON<br>ZOMBIES<span>.</span></div>
+  <ol id="boot-steps"><li class="on" data-step="engine">Loading the engine</li></ol>
+  <div class="boot-bar"><i id="boot-fill"></i></div>
+  <button id="boot-start" type="button" hidden>PRESS START</button>
+  <p id="boot-tip" class="boot-tip"></p>
+</div></div>
+<script>
+// boot steps: home.js reports each load as it starts and ends (kinoBoot.step / done / ready)
+(()=>{const ol=document.getElementById('boot-steps'),fill=document.getElementById('boot-fill'),seen=new Map([['engine',ol.firstElementChild]]);let n=1,d=0;
+  const bar=()=>{fill.style.width=Math.round(100*d/Math.max(n,7))+'%';};
+  window.kinoBoot={step(id,label){if(seen.has(id))return;const li=document.createElement('li');li.className='on';li.dataset.step=id;li.textContent=label;ol.append(li);seen.set(id,li);n++;bar();},
+    done(id){const li=seen.get(id);if(!li||li.classList.contains('ok'))return;li.classList.replace('on','ok');d++;bar();},
+    track(id,label,p){this.step(id,label);Promise.resolve(p).then(()=>this.done(id),()=>this.done(id));return p;}};
+  const tips=['Pack-a-Punch your favourite gun, then prestige it for a camo.','Invite up to three friends into your party from the top right.','Hold V for a heavy melee.','Research augments your perks between matches.','Every map hides an Easter egg: JOURNAL.EXE tracks the steps.'];
+  document.getElementById('boot-tip').textContent=tips[Math.random()*tips.length|0];})();
+</script>
+<canvas id="camp-canvas"></canvas>
 <div class="grain"></div>
 <aside id="rail">
-  <div class="brand"><span class="kicker">CO-OP <em>SURVIVAL</em></span><strong>MELON<br>ZOMBIES<span>.</span></strong></div>
+  <div class="brand"><span class="kicker">CO-OP <em>SURVIVAL</em></span><strong>MELON<br> ZOMBIES<span>.</span></strong></div>
   <nav id="tabs">
     <button data-tab="play" class="active">PLAY</button>
     <button data-tab="armory">ARMORY</button>
@@ -29,31 +49,54 @@
   </nav>
   <a href="wiki/" id="wiki-link" target="_blank" rel="noopener">WIKI <b>↗</b></a>
   <div id="account"></div>
-  <div id="profile-card">
-    <div class="row"><span class="eyebrow">RANK</span><strong id="p-level">LEVEL 1</strong></div>
-    <div class="bar"><i id="p-bar"></i></div>
+  <div id="profile-card" tabindex="0">
+    <div class="pc-top"><div class="pc-lv"><div class="row"><span class="eyebrow">RANK</span><strong id="p-level">LEVEL 1</strong></div>
+    <div class="bar"><i id="p-bar"></i></div></div><div id="pc-mini"></div></div>
+    <div class="pc-more">
     <div class="row small"><span id="p-xp">0 / 100 XP</span><span id="p-char"></span></div>
     <div class="row small muted"><span id="p-stats"></span></div>
     <div class="row small" id="p-prestige"></div>
     <div id="p-card"></div>
+    </div>
   </div>
 </aside>
 
 <main>
   <section id="tab-play" class="tab active">
-    <header class="tab-head"><span class="eyebrow">SELECT A MAP</span><form id="join-form" class="join"><input id="join-code" maxlength="4" placeholder="CODE" autocomplete="off" spellcheck="false"><button type="submit">JOIN CO-OP</button></form><div class="chips" id="map-filter"><button data-filter="all" class="active">ALL</button><button data-filter="zombies">ZOMBIES</button><button data-filter="explore">EXPLORE</button></div></header>
-    <article id="map-hero">
-      <div class="hero-art" id="hero-art"></div>
-      <div class="hero-info">
-        <div class="badges" id="hero-badges"></div>
-        <h1 id="hero-title">—</h1>
-        <p id="hero-desc"></p>
-        <p id="hero-best" class="muted"></p>
-        <div class="hero-actions" id="hero-actions"></div>
-        <div id="hero-xp"></div>
+    <div class="play-col">
+      <div class="play-kicker"><span>ZOMBIES</span><b id="play-party-n">SOLO</b></div>
+      <button type="button" id="play-map" class="play-map" data-act="map"><span class="pm-art" id="pm-art"></span><span class="pm-info"><span class="eyebrow">MAP</span><strong id="pm-title">&mdash;</strong><small id="pm-best"></small></span><i>CHANGE</i></button>
+      <nav id="play-actions" class="play-actions">
+        <button type="button" id="play-start" class="pa-start">START MATCH <span>&rarr;</span></button>
+        <button type="button" data-act="map">SELECT MAP</button>
+        <button type="button" data-act="host">INVITE FRIENDS <small>opens a co-op lobby</small></button>
+        <button type="button" data-act="explore" id="pa-explore">EXPLORE THE MAP</button>
+        <form id="join-form" class="join pa-join"><span>JOIN BY CODE</span><input id="join-code" maxlength="4" placeholder="CODE" autocomplete="off" spellcheck="false"><button type="submit">JOIN</button></form>
+      </nav>
+      <div id="hero-xp"></div>
+    </div>
+    <aside id="party-panel" class="party">
+      <header><span>PARTY</span><b id="party-count">1/4</b></header>
+      <ol id="party-slots"></ol>
+      <header><span>FRIENDS ONLINE</span><b id="party-online"></b></header>
+      <div id="party-friends"></div>
+    </aside>
+    <div id="map-picker" class="map-picker" hidden>
+      <header class="tab-head"><button type="button" class="mp-back" id="mp-back">&larr; BACK</button><span class="eyebrow">SELECT A MAP</span><div class="chips" id="map-filter"><button data-filter="all" class="active">ALL</button><button data-filter="zombies">ZOMBIES</button><button data-filter="explore">EXPLORE</button></div></header>
+      <div class="mp-body">
+        <article id="map-hero">
+          <div class="hero-art" id="hero-art"></div>
+          <div class="hero-info">
+            <div class="badges" id="hero-badges"></div>
+            <h1 id="hero-title">—</h1>
+            <p id="hero-desc"></p>
+            <p id="hero-best" class="muted"></p>
+            <div class="hero-actions" id="hero-actions"></div>
+          </div>
+        </article>
+        <div id="map-grid" class="map-grid"></div>
       </div>
-    </article>
-    <div id="map-grid" class="map-grid"></div>
+    </div>
   </section>
 
   <section id="tab-shop" class="tab"><div id="shop-root"></div></section>

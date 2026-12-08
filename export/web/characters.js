@@ -572,17 +572,20 @@ export class ThirdPersonCamera {
 // (recoil), `jolt` the body (landing, hits). Works on the mannequin (its joints) and on rigged models (bones found by
 // shape, like the procedural rig). hipHeight: the hips above the feet standing, so the seat can place the hips.
 // seatCharacter(character) -> {hipHeight, update(dt, {pitch, kick:{left,right}, jolt})} or null
-export function seatCharacter(character){
+// {fire:true} (the main menu's campfire, 2026-12-08): elbows on the knees, hands out to the fire; update then also takes
+// look (head yaw, radians, + = its left) and breathe (-1..1, the chest rising)
+export function seatCharacter(character,{fire=false}={}){
   const holder=character.root;holder.updateMatrixWorld(true);
   if(character.joints){
     const J=character.joints,hipHeight=J.pelvisRoot.position.y;
-    return {hipHeight,update(dt,{pitch=0,kick={},jolt=0}={}){
+    return {hipHeight,update(dt,{pitch=0,kick={},jolt=0,look=0,breathe=0}={}){
       J.pelvisRoot.position.set(0,hipHeight-jolt*2,0);J.hips.rotation.set(0,0,0);
-      J.spine.rotation.set(.12+jolt*.15,0,0);J.chest.rotation.set(.05,0,0);J.neck.rotation.set(0,0,0);J.head.rotation.set(-pitch*.7,0,0);
+      J.spine.rotation.set((fire?.32:.12)+jolt*.15,0,0);J.chest.rotation.set(.05-breathe*.03,0,0);J.neck.rotation.set(0,look*.4,0);J.head.rotation.set(-pitch*.7-(fire?.2:0),look*.6,0);
       for(const side of [-1,1]){
         const l=J.limbs[side],k=(side<0?kick.right:kick.left)??0;
-        l.hip.rotation.set(-1.5,0,side*.08);l.knee.rotation.x=1.45;l.ankle.rotation.x=.1;
-        l.shoulder.rotation.set(-.85-pitch*.3+k*.2,0,side*.12);l.elbow.rotation.x=-1+k*.3;
+        l.hip.rotation.set(-1.5,0,side*(fire?.18:.08));l.knee.rotation.x=1.45;l.ankle.rotation.x=.1;
+        if(fire){l.shoulder.rotation.set(-.55,0,side*.05);l.elbow.rotation.x=-1.1;}
+        else{l.shoulder.rotation.set(-.85-pitch*.3+k*.2,0,side*.12);l.elbow.rotation.x=-1+k*.3;}
       }
     }};
   }
@@ -617,15 +620,19 @@ export function seatCharacter(character){
   }
   function turn(bone,axis,angle){if(!bone||!angle)return;bone.updateWorldMatrix(true,false);const P=parentQ(bone);q.setFromAxisAngle(axis,angle);bone.quaternion.premultiply(P.clone().invert().multiply(q).multiply(P));}
   const D=(x,y,z)=>new THREE.Vector3(x,y,z);
-  return {hipHeight:hipY,update(dt,{pitch=0,kick={},jolt=0}={}){
+  const Y=new THREE.Vector3(0,1,0),neck=head?.parent!==spine&&head?.parent?.isBone?head.parent:null;if(neck&&!rest.has(neck))rest.set(neck,neck.quaternion.clone());
+  return {hipHeight:hipY,update(dt,{pitch=0,kick={},jolt=0,look=0,breathe=0}={}){
     for(const [b,r] of rest)b.quaternion.copy(r);
-    turn(spine??hips,X,.1+jolt*.15);
+    turn(spine??hips,X,(fire?.34:.1)+jolt*.15-breathe*.025);
     for(const S of [L,R]){
       const k=(S.s>0?kick.left:kick.right)??0;
-      aim(S.leg,S.shin,D(S.s*.12,-.12,1));aim(S.shin,S.foot,D(0,-1,.12));
-      if(S.arm){aim(S.arm,S.fore,D(S.s*.32,-.78,.55-k*.2));aim(S.fore,S.hand,D(-S.s*.12,.05-k*.3,1));}
+      aim(S.leg,S.shin,D(S.s*(fire?.3:.12),-.12,1));aim(S.shin,S.foot,D(fire?-S.s*.08:0,-1,fire?.2:.12));
+      if(!S.arm)continue;
+      if(fire){aim(S.arm,S.fore,D(S.s*.18,-.9,.4));aim(S.fore,S.hand,D(-S.s*.3,.2,1));}   // elbows on the knees, palms to the fire
+      else{aim(S.arm,S.fore,D(S.s*.32,-.78,.55-k*.2));aim(S.fore,S.hand,D(-S.s*.12,.05-k*.3,1));}
     }
-    if(head)turn(head,X,-pitch*.7);
+    if(fire&&neck)turn(neck,Y,look*.4);
+    if(head){turn(head,X,-pitch*.7-(fire?.28:0));if(fire)turn(head,Y,look*(neck?.6:1));}
     for(const sp of character.springs??[])sp.update(dt);
   }};
 }
