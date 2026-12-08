@@ -642,9 +642,51 @@ export function seatCharacter(character,{fire=false}={}){
     const ka=a[1]??a[0],kb=b[1]??b[0];
     fresh(S.hand);const h=local(S.hand),F=local(S.tip).sub(h),len=F.length();F.normalize();
     const n=F.clone().cross(local(ka).sub(local(kb))).multiplyScalar(S.s);if(n.lengthSq()<1e-8)return null;n.normalize();
-    const th=f.thumb?.at(-1);if(th){const d=local(th).sub(h).dot(n);if(Math.abs(d)>len*.12&&d<0)n.negate();}
+    if(S.palmRef){if(n.dot(S.palmRef.clone().applyQuaternion(parentQ(S.hand).multiply(S.hand.quaternion)))<0)n.negate();}   // the bind pose's own curl decides
+    else{const th=f.thumb?.at(-1);if(th){const d=local(th).sub(h).dot(n);if(Math.abs(d)>len*.12&&d<0)n.negate();}}
     return {F,n,len};
   }
+  // The hand from the skin's bind pose, where a relaxed hand's finger joints bend towards the palm (2026-12-08, Seven's
+  // resting fingers curled backwards: the rest pose may hold a gun grip, and the thumb's place varies too much between
+  // rigs to say which side the palm is). Per finger: each bone's bind rotation and the hinge it bends about (the sum of
+  // its joints' bends, else the hand's, else across the knuckles towards the thumb's side), expressed in the bone's
+  // parent; palmRef = the palm side in the hand bone's frame. Rotating about a hinge leaves the hinge where it is, so one
+  // axis per finger serves every joint. Null without a skeleton (the old absolute curl then).
+  function bindHand(S){
+    let sk;holder.traverse(o=>{if(!sk&&o.isSkinnedMesh&&o.skeleton.bones.includes(S.hand))sk=o.skeleton;});if(!sk)return null;
+    const W=b=>{const i=sk.bones.indexOf(b);return i<0?null:new THREE.Matrix4().copy(sk.boneInverses[i]).invert();};
+    const toHand=sk.boneInverses[sk.bones.indexOf(S.hand)],inHand=b=>{const m=W(b);return m&&new THREE.Matrix4().multiplyMatrices(toHand,m);};
+    const pos=m=>new THREE.Vector3().setFromMatrixPosition(m),rot=m=>new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(m));
+    const fingers={},sum=new THREE.Vector3();
+    for(const [k,chain] of Object.entries(S.fingers)){
+      const bones=[...chain],end=firstChild(chain.at(-1));if(end&&sk.bones.includes(end))bones.push(end);
+      const M=bones.map(inHand);if(M.some(m=>!m)||!W(chain[0].parent))continue;
+      const P=M.map(pos),axis=new THREE.Vector3();
+      for(let i=0;i+2<P.length;i++)axis.add(P[i+1].clone().sub(P[i]).normalize().cross(P[i+2].clone().sub(P[i+1]).normalize()));
+      const reach=P.at(-1).length(),meta=P[0].length()<reach*.25?1:0;   // a first bone from the wrist (Bondrewd) is a metacarpal: it stays as bound
+      fingers[k]={chain,P,M,axis,meta};if(k!=='thumb')sum.add(axis);
+    }
+    const nf=Object.keys(fingers).filter(k=>k!=='thumb');if(!nf.length)return null;
+    let hand=sum.length()>.12*nf.length?sum.clone().normalize():null;
+    if(!hand){   // straight bind fingers: across the knuckles, the palm on the thumb's side as before
+      const f=fingers,a=f.index??f.mid,b=f.pinky??f.ring;if(!a||!b||a===b)return null;
+      const F=nf.reduce((v,k)=>v.add(f[k].P[0]),new THREE.Vector3()).normalize(),lat=(a.P[1]??a.P[0]).clone().sub(b.P[1]??b.P[0]);
+      const n=F.clone().cross(lat).multiplyScalar(S.s).normalize(),th=f.thumb?.P.at(-1);if(th&&th.dot(n)<0)n.negate();
+      hand=F.clone().cross(n).normalize();
+    }
+    const out=[];
+    for(const [k,f] of Object.entries(fingers)){
+      const ax=(f.axis.length()>.12?f.axis.clone():k==='thumb'?null:hand.clone())?.normalize();if(!ax)continue;
+      f.chain.forEach((b,i)=>{
+        const parentInHand=i?f.M[i-1]:new THREE.Matrix4(),local=new THREE.Matrix4().copy(W(b.parent)).invert().multiply(W(b));
+        out.push({b,k,i:i-f.meta,q:rot(local),ax:ax.clone().applyQuaternion(rot(parentInHand).invert())});
+      });
+    }
+    // the palm side: the hinge turns the fingers from their line towards the palm
+    const F=nf.reduce((v,k)=>v.add(fingers[k].P.at(-1)),new THREE.Vector3()).normalize();
+    return {bones:out,palm:hand.clone().cross(F).normalize()};
+  }
+  for(const S of [L,R])if(fire&&S.hand){S.bind=bindHand(S);S.palmRef=S.bind?.palm??null;}
   // turn the forearm about its own line so the palm faces want (pronation), the hand following
   function twist(S,want){
     const p=palm(S);if(!p)return;const A=local(S.hand).sub(local(S.fore)).normalize();
@@ -654,7 +696,9 @@ export function seatCharacter(character,{fire=false}={}){
   // Set the fingers' bend from the palm (absolute: many rest poses already hold a gun grip, so a relative curl overshot).
   // cum = each joint's total bend from the back of the hand; a finger whose first bone starts at the wrist (a metacarpal,
   // Bondrewd) keeps that bone straight. Sideways spread is kept from the rest pose.
-  function curl(S,cum){
+  // add = extra bend per joint (radians, from the bind pose) for the fingers, thumb for the thumb
+  function curl(S,cum,add,thumb){
+    if(S.bind){const qa=new THREE.Quaternion();for(const f of S.bind.bones){const a=f.i<0?0:(f.k==='thumb'?thumb:add)[Math.min(f.i,2)];f.b.quaternion.copy(f.q).premultiply(qa.setFromAxisAngle(f.ax,a));}return;}
     const p=palm(S);if(!p)return;const lat=p.F.clone().cross(p.n).normalize(),h=local(S.hand);
     for(const [k,chain] of Object.entries(S.fingers)){
       if(k==='thumb')continue;const meta=local(chain[0]).distanceTo(h)<p.len*.35?1:0;
@@ -666,7 +710,8 @@ export function seatCharacter(character,{fire=false}={}){
     }
   }
   const fw=new THREE.Vector3();let T=0;
-  return {hipHeight:hipY,fist(out){
+  return {hipHeight:hipY,palms:()=>[L,R].map(S=>{const p=palm(S);return p&&{s:S.s,ref:!!S.palmRef,at:holder.localToWorld(local(S.hand)),n:p.n.clone().transformDirection(holder.matrixWorld),F:p.F.clone().transformDirection(holder.matrixWorld)};}),   // debugging: each hand's frame in world space
+    fist(out){
     if(!fire||!R.hand)return null;const p=palm(R);if(!p)return holder.localToWorld(out.copy(local(R.hand)));
     return holder.localToWorld(out.copy(local(R.hand)).addScaledVector(p.F,p.len*.6).addScaledVector(p.n,p.len*.3));
   },update(dt,{pitch=0,kick={},jolt=0,look=0,breathe=0}={}){
@@ -686,7 +731,7 @@ export function seatCharacter(character,{fire=false}={}){
       twist(S,stick?D(0,-1,0):D(0,-.8,-.6));   // palms down
       fresh(S.hand);fw.copy(local(S.hand)).sub(local(S.fore)).normalize();
       aim(S.hand,S.tip,stick?fw.clone().add(D(1.1,-.1,0)):fw.clone().add(D(0,-.9,0)));   // stick hand: wrist turned in, so the stick leaves the fist forwards; the other droops over the knee
-      curl(S,stick?[1.4,2.9,3.7]:[.35,.8,1.2]);   // a fist round the stick; the resting hand loose
+      curl(S,stick?[1.4,2.9,3.7]:[.35,.8,1.2],stick?[1.35,1.5,1.1]:[.2,.3,.3],stick?[.3,.6,.5]:[.05,.15,.15]);   // a fist round the stick; the resting hand loose
     }
     if(fire&&neck)turn(neck,Y,look*.4);
     if(head){turn(head,X,-pitch*.7-(fire?.28:0));if(fire)turn(head,Y,look*(neck?.6:1));}
