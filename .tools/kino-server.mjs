@@ -87,8 +87,11 @@ async function api(req, res, url) {
   if (url === '/api/config' && req.method === 'GET') return send(res, 200, { signIn: ENABLED ? 'discord' : null, publicUrl: PUBLIC_URL || null });
   if (url === '/api/me' && req.method === 'GET') {
     const s = session(req); if (s) remember(s);
-    return send(res, 200, s ? { signedIn: true, name: s.name, picture: s.picture, username: s.username || null, id: pubId(s.sub) } : { signedIn: false });
+    return send(res, 200, s ? { signedIn: true, name: s.name, picture: pictureOf(s), customPicture: !!social.users[s.sub]?.custom, username: s.username || null, id: pubId(s.sub) } : { signedIn: false });
   }
+  // Your own profile picture in place of the Discord one (POST {image: data URL}, DELETE = back to Discord's): see "Own pictures"
+  if (url === '/api/me/picture' && (req.method === 'POST' || req.method === 'DELETE')) return ownPicture(req, res);
+  { const av = /^\/api\/avatar\/([a-f0-9]{24}\.(png|webp))$/.exec(url); if (av && req.method === 'GET') return sendAvatar(res, av[1], av[2]); }
   // Step 1: send the player to Discord with a one-time state value.
   if (url === '/api/auth/discord' && req.method === 'GET') {
     if (!ENABLED) return send(res, 503, { error: 'Discord sign-in is not configured on this server' });
@@ -235,9 +238,50 @@ const SOCIAL = join(DATA, 'social.json');
 const social = readJson(SOCIAL, { users: {}, friends: {}, requests: {} });
 let socialTimer = 0; const saveSocial = () => { clearTimeout(socialTimer); socialTimer = setTimeout(() => writeJson(SOCIAL, social), 300); };
 const pubId = sub => createHash('sha256').update('kino-friend:' + sub).digest('base64url').slice(0, 12);
+// ---- Own pictures (2026-12-08, user: "change your pfp ... something that isnt your discord pfp, ... rind overall") ----
+// social.users[sub].custom = the URL of a picture the player uploaded (the menu makes a 256 px square WebP/PNG);
+// .picture is what everyone is shown (custom, else Discord's, kept in .discordPicture). Files in DATA/avatars, named by
+// content hash, served immutable from /api/avatar/<file>. Absolute URLs (KINO_PUBLIC_URL) so Rind and sibling sites show them.
+const AVATARS = join(DATA, 'avatars'); mkdirSync(AVATARS, { recursive: true });
+const pictureOf = s => social.users[s.sub]?.custom || s.picture || null;
+function imageSize(b) {   // [type, width, height] of a PNG or WebP, from its header; null for anything else
+  if (b.length > 30 && b.readUInt32BE(0) === 0x89504e47 && b.toString('latin1', 12, 16) === 'IHDR') return ['png', b.readUInt32BE(16), b.readUInt32BE(20)];
+  if (b.length > 30 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') {
+    const c = b.toString('latin1', 12, 16);
+    if (c === 'VP8 ') return ['webp', b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
+    if (c === 'VP8L') { const v = b.readUInt32LE(21); return ['webp', (v & 0x3fff) + 1, ((v >>> 14) & 0x3fff) + 1]; }
+    if (c === 'VP8X') return ['webp', 1 + b.readUIntLE(24, 3), 1 + b.readUIntLE(27, 3)];
+  }
+  return null;
+}
+async function ownPicture(req, res) {
+  const s = session(req); if (!s) return send(res, 401, { error: 'Sign in first' });
+  remember(s);
+  const u = social.users[s.sub], old = u.custom;
+  if (req.method === 'POST') {
+    let doc; try { doc = await body(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    const m = /^data:image\/(?:png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(doc.image || '')), buf = m && Buffer.from(m[1], 'base64'), info = buf && imageSize(buf);
+    if (!info || buf.length > 160 * 1024 || info[1] < 16 || info[2] < 16 || info[1] > 512 || info[2] > 512) return send(res, 400, { error: 'That picture could not be used (PNG or WebP, up to 512 px)' });
+    const file = createHash('sha256').update(buf).digest('hex').slice(0, 24) + '.' + info[0];
+    writeFileSync(join(AVATARS, file), buf);
+    u.custom = PUBLIC_URL + '/api/avatar/' + file;
+  } else delete u.custom;
+  u.picture = u.custom || u.discordPicture || null; saveSocial();
+  const gone = old && old !== u.custom && old.split('/api/avatar/')[1];   // the old file, unless someone else uses the same picture
+  if (gone && /^[a-f0-9]{24}\.(png|webp)$/.test(gone) && !Object.values(social.users).some(x => x.custom?.endsWith('/' + gone))) try { unlinkSync(join(AVATARS, gone)); } catch {}
+  push(s.sub, { t: 'state', ...socialState(s.sub) }); notifyFriends(s.sub);   // friends lists, the party panel and Rind update live
+  const P = partyGet(s.sub); if (P) partyPush(P);
+  return send(res, 200, { picture: u.picture, customPicture: !!u.custom });
+}
+function sendAvatar(res, file, type) {
+  let buf; try { buf = readFileSync(join(AVATARS, file)); } catch { return send(res, 404, { error: 'not found' }); }
+  res.writeHead(200, { 'Content-Type': 'image/' + type, 'Content-Length': buf.length, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*' });
+  res.end(buf);
+}
+
 function remember(s) {
   const u = social.users[s.sub] ??= {}, before = JSON.stringify(u);
-  Object.assign(u, { name: s.name, picture: s.picture, pid: pubId(s.sub) }); if (s.username) u.username = s.username;
+  Object.assign(u, { name: s.name, picture: u.custom || s.picture, discordPicture: s.picture, pid: pubId(s.sub) }); if (s.username) u.username = s.username;
   if (JSON.stringify(u) !== before) saveSocial();
 }
 const subOf = pid => Object.keys(social.users).find(k => social.users[k].pid === pid);
@@ -528,7 +572,7 @@ const cleanVariants = v => {
 };
 let clientSerial = 0;
 function onSocket(req, sock) {
-  const s = session(req), client = { id: 'p' + (++clientSerial), sock, room: null, name: s?.name || 'Guest ' + (clientSerial % 1000), character: 'mannequin', uid: s ? pubId(s.sub) : null, sub: s?.sub ?? null, picture: s?.picture ?? null };
+  const s = session(req), client = { id: 'p' + (++clientSerial), sock, room: null, name: s?.name || 'Guest ' + (clientSerial % 1000), character: 'mannequin', uid: s ? pubId(s.sub) : null, sub: s?.sub ?? null, picture: s ? pictureOf(s) : null };
   if (s) remember(s);
   sock.setNoDelay(true);
   const ping = setInterval(() => { if (!sock.destroyed) sock.write(Buffer.from([0x89, 0])); }, 25000);
@@ -578,7 +622,7 @@ function gameKey() {
 const tokenSig = body => createHmac('sha256', gameKey()).update(body).digest('base64url');
 function gameToken(s, game) {
   const e = Date.now() + GAME_TOKEN_HOURS * 36e5;
-  const body = Buffer.from(JSON.stringify({ v: 1, g: game, u: pubId(s.sub), n: s.name, p: s.picture ?? null, e })).toString('base64url');
+  const body = Buffer.from(JSON.stringify({ v: 1, g: game, u: pubId(s.sub), n: s.name, p: pictureOf(s), e })).toString('base64url');
   return { token: body + '.' + tokenSig(body), expires: e };
 }
 function readGameToken(token, game) {

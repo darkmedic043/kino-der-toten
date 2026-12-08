@@ -23,7 +23,7 @@ body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
 #camp-canvas{position:fixed;inset:0;width:100vw;height:100vh;display:none;z-index:0}
 body.on-play #camp-canvas{display:block}
 body.on-play::before{content:'';position:fixed;inset:0;z-index:1;pointer-events:none;background:linear-gradient(90deg,#000c 0%,#0006 30%,transparent 55%),linear-gradient(0deg,#000a 0%,transparent 35%),linear-gradient(180deg,#000a 0%,transparent 14%)}
-#rail,main{position:relative;z-index:2}
+#rail,main{position:relative;z-index:2}#rail{z-index:3}   /* its dropdowns (account, profile card) above the play screen */
 
 /* ---- BO7 top bar ---- */
 #rail{flex-direction:row;align-items:center;gap:18px;padding:0 24px;height:64px;border-right:0;border-bottom:1px solid #ffffff12;background:linear-gradient(180deg,#050606f8,#050606e8)}   /* no backdrop-filter: over the live campfire it re-blurred every frame */
@@ -39,11 +39,17 @@ body.on-play #rail{background:linear-gradient(180deg,#000000b0,#0000)}body.on-pl
 #credits-link{background:none;border:0;border-bottom:2px solid transparent;padding:8px 10px;font:inherit;font-size:11px;font-weight:700;letter-spacing:3px;color:var(--dim);cursor:pointer;flex:none;margin-left:auto}#credits-link:hover,#credits-link.active{color:var(--text)}#credits-link.active{border-bottom-color:var(--red-hi)}
 #credits-link+#wiki-link{margin-left:0}
 #account{margin:0;padding:0;border:0;background:none;min-height:0;flex:none;position:relative;display:flex;align-items:center;gap:10px}
-#account .acct img{width:30px;height:30px}#account small{display:none}#account strong{max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#account #sign-out{position:absolute;top:100%;right:0;margin-top:6px;display:none;z-index:5;white-space:nowrap}
-#account:hover #sign-out,#account:focus-within #sign-out{display:block}
+#account .acct img{width:30px;height:30px}#account .acct-ph{width:30px;height:30px;border-radius:50%;border:1px solid var(--line-strong);display:grid;place-items:center;font-size:13px;color:#ccc3ae;flex:none}#account small{display:none}#account strong{max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#acct-menu{position:absolute;top:100%;right:0;padding-top:6px;display:none;z-index:5;flex-direction:column;gap:4px;white-space:nowrap}
+#acct-menu button{width:100%;margin:0;border:1px solid var(--line-strong);background:#070808f4;color:#ccc3ae;padding:8px 12px;font-size:10px;letter-spacing:2px;cursor:pointer}#acct-menu button:hover{border-color:var(--red-hi)}
+#account:hover #acct-menu,#account:focus-within #acct-menu{display:flex}
+.pfp-modal{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center}
+.pfp-box{background:#070808f4;border:1px solid var(--line-strong);box-shadow:0 18px 40px #000a;padding:20px 24px;max-width:320px;text-align:center}
+.pfp-box h3{margin:0 0 14px;font-size:13px;letter-spacing:3px}
+.pfp-box img{width:128px;height:128px;border-radius:50%;object-fit:cover;display:block;margin:0 auto 12px}
+.pfp-btns{display:flex;gap:8px;justify-content:center;margin-top:14px}.pfp-btns button{border:1px solid var(--line-strong);background:none;color:#ccc3ae;padding:8px 18px;font-size:11px;font-weight:700;letter-spacing:3px;cursor:pointer}.pfp-btns button:hover,.pfp-btns .pfp-save:focus{border-color:var(--red-hi)}
 #account>p{display:none}
-#account{min-width:0;flex:0 1 auto}#signin{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px;color:var(--muted)}
+#account{min-width:0;flex:0 1 auto}#account:has(.acct){flex:none}#signin{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px;color:var(--muted)}
 #signin .discord-btn{padding:7px 12px;font-size:11px;letter-spacing:1px}#signin .discord-btn svg{width:15px;height:15px}
 #profile-card{flex:none;position:relative;padding:8px 12px;min-width:150px;outline:0}
 #profile-card .pc-top{display:flex;align-items:center;gap:10px}#profile-card .pc-lv{flex:1}

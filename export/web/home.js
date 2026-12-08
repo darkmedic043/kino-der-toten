@@ -44,7 +44,7 @@ addEventListener('kino-pass',()=>{try{renderProfile();}catch{}try{drawXp?.();}ca
 let researchCfg=null;
 loadResearchConfig(new URL('mods/research/',document.baseURI)).then(c=>{researchCfg=c;drawResearch();}).catch(e=>console.warn('[research]',e));
 function drawResearch(){const el=document.getElementById('research-root');if(el&&researchCfg)renderResearch(el,{cfg:researchCfg,level:unlockLvl(loadProfile()),toast});}
-import { getAccount, onAccountChange, renderSignInButton, signOut } from './cloud.js';
+import { getAccount, onAccountChange, renderSignInButton, signOut, setPicture, resetPicture } from './cloud.js';
 import { renderCareer } from './career-view.js';
 import { loadGums, loadGumProfile, saveGumProfile, activePack, packTiers, canAdd, canRemove, gumById, passGums, unlockedGums } from './mods/gobblegums/gums.js';
 import { loadCharacterRegistry, createCharacter, armsUrl, tintArms, loadCharacterGltf, applyVariants, renderPortrait, renderHeroShot } from './characters.js';
@@ -209,12 +209,39 @@ let wasSignedIn=getAccount().signedIn;
 function renderAccount(){
   const a=getAccount(),el=$('account');
   if(a.signedIn){
-    el.innerHTML=`<div class="acct">${a.picture?`<img src="${esc(a.picture)}" alt="" referrerpolicy="no-referrer">`:''}<span><strong>${esc(a.name)}</strong><small>Progress saved online</small></span></div><button type="button" id="sign-out">SIGN OUT</button>`;
+    el.innerHTML=`<div class="acct">${a.picture?`<img src="${esc(a.picture)}" alt="" referrerpolicy="no-referrer">`:`<b class="acct-ph">${esc((a.name||'?').slice(0,1).toUpperCase())}</b>`}<span><strong>${esc(a.name)}</strong><small>Progress saved online</small></span></div><div id="acct-menu"><button type="button" id="pfp-change">CHANGE PICTURE</button>${a.customPicture?'<button type="button" id="pfp-reset">USE DISCORD PICTURE</button>':''}<button type="button" id="sign-out">SIGN OUT</button></div>`;
     $('sign-out').onclick=async()=>{await signOut();toast('Signed out · progress stays on this device');};
+    $('pfp-change').onclick=pickPicture;
+    if($('pfp-reset'))$('pfp-reset').onclick=async()=>{try{await resetPicture();toast('Back to your Discord picture');}catch(e){toast(e.message);}};
   }else{
     el.innerHTML='<p class="small muted">Sign in to save progress online and play on any device.</p><div id="signin"></div>';
     renderSignInButton($('signin'));
   }
+}
+// Own profile picture: any image file, centre-cropped to a 256 px square and sent as WebP (PNG where the browser
+// can't encode WebP), after a preview. The server keeps it for friends, the party, co-op and Rind (cloud.js).
+function cropPicture(img,size){
+  const c=document.createElement('canvas');c.width=c.height=size;const side=Math.min(img.naturalWidth,img.naturalHeight);
+  c.getContext('2d').drawImage(img,(img.naturalWidth-side)/2,(img.naturalHeight-side)/2,side,side,0,0,size,size);
+  const webp=c.toDataURL('image/webp',.85);return webp.startsWith('data:image/webp')?webp:c.toDataURL('image/png');
+}
+function pickPicture(){
+  const input=document.createElement('input');input.type='file';input.accept='image/*';
+  input.onchange=()=>{
+    const f=input.files?.[0];if(!f)return;const url=URL.createObjectURL(f),img=new Image();
+    img.onerror=()=>{URL.revokeObjectURL(url);toast('That file is not a picture');};
+    img.onload=()=>{
+      URL.revokeObjectURL(url);let data=cropPicture(img,256);if(data.length>200000)data=cropPicture(img,128);   // a PNG fallback can be large
+      const m=document.createElement('div');m.className='pfp-modal';
+      m.innerHTML=`<div class="pfp-box"><h3>NEW PICTURE</h3><img src="${data}" alt=""><p class="small muted">Friends, your party and Rind will see this in place of your Discord picture.</p><div class="pfp-btns"><button type="button" class="pfp-save">SAVE</button><button type="button" class="pfp-cancel">CANCEL</button></div></div>`;
+      const close=()=>{m.remove();removeEventListener('keydown',esc,true);},esc=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();}};
+      m.querySelector('.pfp-cancel').onclick=close;m.onclick=e=>{if(e.target===m)close();};addEventListener('keydown',esc,true);
+      m.querySelector('.pfp-save').onclick=async e=>{e.target.disabled=true;try{await setPicture(data);close();toast('Picture saved');}catch(err){e.target.disabled=false;toast(err.message);}};
+      document.body.append(m);m.querySelector('.pfp-save').focus();
+    };
+    img.src=url;
+  };
+  input.click();
 }
 onAccountChange(a=>{wasSignedIn=a.signedIn;renderAccount();});
 renderAccount();

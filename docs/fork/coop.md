@@ -83,6 +83,15 @@ A party is server state that lives across pages, separate from a co-op room. `ki
 - **Away**: when a member's last social connection closes (a page change) they are kept for `PARTY_GRACE` (90 s) and shown away; reconnecting clears it. A leader who leaves hands the party to the next member; the countdown is cancelled.
 - **Auto-start** (multiplayer mod, `partyAuto`): a party room's host starts the match by itself once `lobby.ready` holds `pn` players, or 60 s after the host is ready. The room page keeps `opts`, so guests play the host's rules; revive time reads `kino.gameOpts.revive`.
 
+## Own profile pictures (2026-12-08)
+
+User: "make it so you can change your pfp for it if you want to use something that isnt your discord pfp, this can be applied to rind overall".
+- **Menu:** hover the top-bar account (a letter circle when there is no picture) → CHANGE PICTURE. Any image file is centre-cropped to 256 px and encoded as WebP (PNG where the browser can't), shown in a preview (SAVE / CANCEL / Esc), then sent by `setPicture(dataUrl)` (cloud.js). USE DISCORD PICTURE (`resetPicture()`) appears while one is set.
+- **Server** (kino-server.mjs "Own pictures"): `POST /api/me/picture {image}` takes only `data:image/png|webp` base64, at most 160 KB, 16-512 px (dimensions read from the PNG/WebP header, so no SVG or decompression bombs); stored content-hashed in `<data>/avatars/<sha256[0:24]>.<ext>` and served at `GET /api/avatar/<file>` (immutable cache, nosniff, CORS *). `DELETE` goes back to Discord's. `social.users[sub]` keeps `custom` (the absolute `KINO_PUBLIC_URL` link, so Rind and the SSO sites can load it) and `discordPicture`; `picture` = custom or Discord's, also on every later sign-in (`remember`). The old file is removed unless another account uses the same picture.
+- **Everywhere:** `pictureOf(s)` feeds `/api/me` (`customPicture` flag), co-op room players, game tokens (`p`), Helm rooms; friends, party cards and the SOCIAL tab read `social.users` and are pushed live (`state` to self, `presence` to friends, `party` to the party). Rind needs no change: its avatar and friends come from the same API (its own avatar refreshes at its account check), and its CSP allows https images. Changing the picture from inside Rind is done in the Melon Zombies window; a launcher button would need a Rind release.
+- Test: `scratch/party/pfp-api.mjs` (Node 24, scratch server on 5299) and `pfp-page.mjs` (browser, renderer about 450-640 MB).
+- Also fixed: the top bar sat under the play screen (`#rail` z-index 3), so its dropdowns (account, profile card) were covered by the PARTY panel and the account had no width at <=1280 px without a picture.
+
 ## Gum hooks (2026-11-06)
 
 For the Season 1 gums (gobblegums.md): `kino.puBy` is the remote player id while the host runs a power-up grab for that remote (null otherwise); a host `onCollect` that returns `'defused'` sends `pu` with `skip:1` and clients don't run it; `kino.coopReviveAll(extra)` sends `{t:'revive',...extra}` to every downed, not-dead remote and returns the count. The gobblegums mod's own messages are `{t:'gum',op,...}`.

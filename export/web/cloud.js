@@ -110,6 +110,15 @@ export async function renderSignInButton(el){
   el.innerHTML='<a class="discord-btn" href="/api/auth/discord"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.3 4.4A19.8 19.8 0 0 0 15.4 3l-.6 1.3a18.3 18.3 0 0 0-5.6 0L8.6 3a19.7 19.7 0 0 0-4.9 1.5C.6 9.1-.3 13.6.1 18.1A19.9 19.9 0 0 0 6.1 21l1.3-2.1a12.9 12.9 0 0 1-2-1l.5-.4a14.2 14.2 0 0 0 12.2 0l.5.4c-.6.4-1.3.7-2 1l1.3 2.1a19.8 19.8 0 0 0 6-3c.5-5.2-.8-9.7-3.6-13.6ZM8.5 15.4c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Zm7 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Z"/></svg>SIGN IN WITH DISCORD</a>';
   return true;
 }
+// Own profile picture in place of the Discord one (any image, cropped and re-encoded by the page as a small WebP/PNG
+// data URL); shown on the site, to friends, the party, in co-op and in Rind. resetPicture goes back to Discord's.
+async function pictureCall(method,body){
+  const r=await fetch('/api/me/picture',{method,credentials:'same-origin',headers:body?{'content-type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'upload failed');
+  account={...account,picture:j.picture,customPicture:j.customPicture};emit();return j;
+}
+export const setPicture=image=>pictureCall('POST',{image});
+export const resetPicture=()=>pictureCall('DELETE');
 export async function signOut(){
   try{await fetch('/api/auth/logout',{method:'POST',credentials:'same-origin'});}catch{}
   account={signedIn:false};emit();
