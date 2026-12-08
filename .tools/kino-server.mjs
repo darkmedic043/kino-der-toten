@@ -253,7 +253,7 @@ function statusOf(sub) {
   return { status: 'game', map: g.mapName || g.map || null, room: room ? room.code : null, page: room ? room.page : null,
     players: room ? room.players.size : null, joinable: !!room && room.players.size < MAX_PLAYERS };
 }
-const view = sub => { const u = social.users[sub] ?? {}; return { id: u.pid, name: u.name, username: u.username ?? null, picture: u.picture, ...statusOf(sub) }; };
+const view = sub => { const u = social.users[sub] ?? {}, P = partyGet(sub); return { id: u.pid, name: u.name, username: u.username ?? null, picture: u.picture, ...statusOf(sub), party: P ? { id: P.id, n: P.members.size, map: P.mapName } : null }; };   // party: friends may join it
 const push = (sub, msg) => { for (const c of presence.get(sub) ?? []) wsSend(c.sock, msg); };
 const notifyFriends = sub => { const v = view(sub); for (const f of friendsOf(sub)) push(f, { t: 'presence', friend: v }); };
 function socialState(sub) {
@@ -311,6 +311,93 @@ async function socialApi(req, res, url) {
   }
   return send(res, 404, { error: 'unknown endpoint' });
 }
+// ---- Parties (main menu revamp phase 2, 2026-12-08) ----------------------------
+// A party is up to 4 signed-in friends around the menu's campfire. It lives on the friends socket, keyed by account, so it
+// survives page changes: a member whose last connection closes is kept for PARTY_GRACE. The leader picks the map and the
+// game options; START runs a 5 s countdown (the leader may cancel), then `launch` tells the leader to open a co-op room
+// (play page with &mp=host&party=ID&pn=N), and that room's `create` sets `game`, which sends the others into it.
+const parties = new Map(), partyOf = new Map(), PARTY_GRACE = 90000, PARTY_COUNTDOWN = 5000;
+const partyGet = sub => parties.get(partyOf.get(sub));
+const memberInfo = (m, x) => { if (!x || typeof x !== 'object') return; if (x.character) m.character = String(x.character).slice(0, 64); if (x.variants) m.variants = cleanVariants(x.variants); if (Number.isFinite(x.level)) m.level = Math.max(0, Math.min(9999, Math.round(x.level))); if (Number.isFinite(x.prestige)) m.prestige = Math.max(0, Math.min(99, Math.round(x.prestige))); };
+function partyView(P) {
+  return { id: P.id, leader: social.users[P.leader]?.pid, map: P.map, mapName: P.mapName, opts: P.opts,
+    countdown: P.countdown ? Math.max(0, P.countdown.at - Date.now()) : null, launch: P.launch && { ...P.launch, age: Date.now() - P.launch.at }, game: P.game,   // age: a page that joins later doesn't follow an old launch
+    members: [...P.members].map(([sub, m]) => { const u = social.users[sub] ?? {}; return { id: u.pid, name: u.name, picture: u.picture ?? null, character: m.character ?? null, variants: m.variants ?? null, level: m.level ?? null, prestige: m.prestige ?? 0, away: !presence.get(sub)?.size }; }) };
+}
+const partyPush = P => { const v = partyView(P); for (const sub of P.members.keys()) push(sub, { t: 'party', party: v }); };
+function partyCancel(P) { if (!P.countdown) return false; clearTimeout(P.countdown.timer); P.countdown = null; return true; }
+function partyLeave(sub, why = 'left') {
+  const P = partyGet(sub); partyOf.delete(sub); if (!P) return;
+  clearTimeout(P.grace.get(sub)); P.grace.delete(sub); P.members.delete(sub);
+  push(sub, { t: 'party', party: null, why }); notifyFriends(sub);
+  if (!P.members.size) { partyCancel(P); parties.delete(P.id); return; }
+  if (P.leader === sub) { P.leader = P.members.keys().next().value; partyCancel(P); }   // the longest member leads; a new leader starts again
+  else partyCancel(P);   // the countdown counted this player in
+  partyPush(P); for (const m of P.members.keys()) notifyFriends(m);
+}
+function partyJoin(sub, P, me) {
+  if (partyOf.get(sub) === P.id) return;
+  if (P.members.size >= MAX_PLAYERS) return 'That party is full';
+  if (partyOf.has(sub)) partyLeave(sub, 'moved');
+  P.invited.delete(sub); const m = {}; memberInfo(m, me); P.members.set(sub, m); partyOf.set(sub, P.id); partyCancel(P);
+  partyPush(P); for (const x of P.members.keys()) notifyFriends(x);
+}
+function partyNew(sub, me) {
+  const P = { id: randomBytes(6).toString('base64url'), leader: sub, members: new Map(), invited: new Set(), grace: new Map(), map: null, mapName: null, opts: '', countdown: null, launch: null, game: null, n: 0 };
+  parties.set(P.id, P); partyJoin(sub, P, me); return P;
+}
+function partyMsg(sub, msg) {
+  let P = partyGet(sub); const lead = P?.leader === sub;
+  switch (msg.t) {
+    case 'party:invite': {
+      const to = subOf(String(msg.to || '')); if (!to || to === sub) return 'Unknown player';
+      if (!friendsOf(sub).includes(to)) return 'Only friends can be invited';
+      if (!presence.get(to)?.size) return 'They are offline';
+      if (P?.members.has(to)) return;
+      if (!P) P = partyNew(sub, msg.me); else memberInfo(P.members.get(sub), msg.me);
+      if (P.members.size >= MAX_PLAYERS) return 'The party is full';
+      P.invited.add(to); push(to, { t: 'partyInvite', from: view(sub), party: P.id, map: P.mapName, n: P.members.size }); return;
+    }
+    case 'party:join': {
+      const Q = parties.get(String(msg.id || '')); if (!Q) return 'That party has ended';
+      if (!Q.invited.has(sub) && ![...Q.members.keys()].some(m => friendsOf(m).includes(sub))) return 'You need an invite to that party';
+      return partyJoin(sub, Q, msg.me);
+    }
+    case 'party:leave': return partyLeave(sub);
+    case 'party:me': if (P) { memberInfo(P.members.get(sub), msg); partyPush(P); } return;
+    case 'party:kick': {
+      if (!lead) return 'Only the party leader can do that';
+      const who = subOf(String(msg.id || '')); if (who && who !== sub && P.members.has(who)) partyLeave(who, 'kicked'); return;
+    }
+    case 'party:map': if (!lead) return 'Only the party leader picks the map';
+      P.map = String(msg.map || '').slice(0, 64) || null; P.mapName = String(msg.mapName || '').slice(0, 64) || null; partyCancel(P); partyPush(P); for (const m of P.members.keys()) notifyFriends(m); return;
+    case 'party:opts': if (!lead) return 'Only the party leader sets the game options';
+      P.opts = String(msg.opts || '').slice(0, 200); partyCancel(P); partyPush(P); return;
+    case 'party:start': {
+      if (!lead) return 'Only the party leader starts the match';
+      const page = String(msg.page || '');
+      if (page.length > 400 || !/^\/?play\.html\?[\w%&=.+\-~,]*$/.test(page)) return 'Bad game page';
+      if (P.countdown) return;
+      P.countdown = { at: Date.now() + PARTY_COUNTDOWN, timer: setTimeout(() => {
+        P.countdown = null; P.game = null;
+        P.launch = { n: ++P.n, page, pn: [...P.members.keys()].filter(m => presence.get(m)?.size).length, at: Date.now() };
+        partyPush(P);
+      }, PARTY_COUNTDOWN) };
+      partyPush(P); return;
+    }
+    case 'party:cancel': if (P && (lead || msg.any)) { if (partyCancel(P)) partyPush(P); } return;
+  }
+}
+// A member's last connection closed: keep their seat for PARTY_GRACE (a page change reconnects within a second or two).
+function partyAway(sub) {
+  const P = partyGet(sub); if (!P) return;
+  clearTimeout(P.grace.get(sub)); P.grace.set(sub, setTimeout(() => partyLeave(sub, 'timeout'), PARTY_GRACE)); partyPush(P);
+}
+function partyBack(sub, sock) {
+  const P = partyGet(sub); if (!P) return;
+  if (P.grace.has(sub)) { clearTimeout(P.grace.get(sub)); P.grace.delete(sub); partyPush(P); } else wsSend(sock, { t: 'party', party: partyView(P) });
+}
+
 function onSocialSocket(req, sock) {
   const s = session(req); if (!s) { sock.destroy(); return; }
   remember(s);
@@ -320,14 +407,16 @@ function onSocialSocket(req, sock) {
   sock.setNoDelay(true);
   const ping = setInterval(() => { if (!sock.destroyed) sock.write(Buffer.from([0x89, 0])); }, 25000);
   wsSend(sock, { t: 'state', ...socialState(sub) });
+  partyBack(sub, sock);
   if (wasOffline) notifyFriends(sub);
   sock.on('close', () => {
     clearInterval(ping); const set = presence.get(sub); set?.delete(conn);
-    if (!set?.size) { presence.delete(sub); (social.users[sub] ??= {}).seen = Date.now(); saveSocial(); }
+    if (!set?.size) { presence.delete(sub); (social.users[sub] ??= {}).seen = Date.now(); saveSocial(); partyAway(sub); }
     notifyFriends(sub);
   });
   sock.on('error', () => {});
   wsFrames(sock, msg => {
+    if (typeof msg.t === 'string' && msg.t.startsWith('party:')) { const error = partyMsg(sub, msg); if (error) wsSend(sock, { t: 'party:error', error }); return; }
     if (msg.t !== 'status') return;
     conn.status = { status: ['game', 'launcher'].includes(msg.status) ? msg.status : 'menu', map: String(msg.map || '').slice(0, 64), mapName: String(msg.mapName || '').slice(0, 64), room: String(msg.room || '').slice(0, 8).toUpperCase() };
     // A room hosted outside this server (a Rind catalog game's own server, e.g. Night Shift): its page is /rind/<id>/.
@@ -419,7 +508,11 @@ function wsFrames(sock, onText) {
 function leave(client) {
   const room = client.room; if (!room) return; client.room = null;
   room.players.delete(client.id);
-  if (!room.players.size) { rooms.delete(room.code); if (client.sub) notifyFriends(client.sub); return; }
+  if (!room.players.size) {
+    rooms.delete(room.code); if (client.sub) notifyFriends(client.sub);
+    const P = room.party && parties.get(room.party); if (P?.game?.room === room.code) { P.game = null; partyPush(P); }   // the party's match is over
+    return;
+  }
   for (const p of [client, ...room.players.values()]) if (p.sub) notifyFriends(p.sub);
   // The host runs the game; if it leaves, the longest-connected player takes over.
   if (room.host === client.id) room.host = room.players.keys().next().value;
@@ -450,6 +543,8 @@ function onSocket(req, sock) {
       if (msg.t === 'create') {
         room = { code: newCode(), host: client.id, page: String(msg.page || '/').slice(0, 300), map: String(msg.map || '').slice(0, 64), players: new Map() };
         rooms.set(room.code, room);
+        // the party leader's launch: the rest of the party follows into this room
+        const P = msg.party && parties.get(String(msg.party)); if (P && client.sub && P.leader === client.sub && P.launch) { room.party = P.id; P.game = { room: room.code, page: room.page, n: P.launch.n }; partyPush(P); }
       } else {
         room = rooms.get(String(msg.code || '').toUpperCase());
         if (!room) return wsSend(sock, { t: 'error', error: 'No game with that code' });

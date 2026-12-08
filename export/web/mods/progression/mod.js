@@ -75,7 +75,7 @@ export default async function setup(api){
   const cheating=()=>!!window.kino.cheats?.used;
   function grant(amount){
     if(amount<=0||cheating())return;
-    amount=Math.round(amount*(window.kino.xpMul?.('playerXp')??1));   // a double player XP token (pass/xp-tokens.js)
+    amount=Math.round(amount*(window.kino.xpMul?.('playerXp')??1)*(window.kino.gameOpts?.xp??1));   // game options: difficulty bonus, half XP with high starting points   // a double player XP token (pass/xp-tokens.js)
     profile.xp+=amount;gameXp+=amount;
     const before=unlocked(profile.level);
     let levelled=false;
@@ -104,7 +104,7 @@ export default async function setup(api){
     grant(kind==='dog'?xp.hellhound:xp.kill+(head?xp.headshot:0)+(melee?xp.melee:0));
     profile.kills++;
   });
-  host.on('roundEnd',({round})=>{if(cheating())return;grant(round*config.xp.roundSurvivedPerRound);profile.bestRound=Math.max(profile.bestRound,round);});
+  host.on('roundEnd',({round})=>{if(cheating())return;grant(round*config.xp.roundSurvivedPerRound);if(window.kino.gameOpts?.record!==false)profile.bestRound=Math.max(profile.bestRound,round);});
   host.on('start',()=>{profile=loadProfile();gameXp=0;profile.games++;save();});
   // The game writes its results line right after this event, so append afterwards.
   host.on('gameOver',()=>{save(true);renderMenu();queueMicrotask(()=>{const r=document.getElementById('results');if(r)r.textContent+=cheating()?' · cheats on, no XP or stats':` · +${gameXp} XP`;});});

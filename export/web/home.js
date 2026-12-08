@@ -8,7 +8,8 @@ import { loadModel, ViewWeapon } from './animation.js';
 import { applyGlow, tickGlow } from './mods/bo3-weapons/glow.js';
 import { poseIdle } from './mods/bo3-weapons/pose.js';
 import { renderSettings } from './settings.js';
-import { startSocial, onSocial, request, accept, decline, cancel, remove, statusText } from './social.js';
+import { startSocial, onSocial, request, accept, decline, cancel, remove, statusText, setPartyMe, partyInvite, partyJoin, partyLeave, partyKick, partyMap, partyOpts, partyStart, partyCancel } from './social.js';
+import { OPTIONS, MUTATORS, defaults, encodeOpts, decodeOpts, describe, rewards } from './game-options.js';   // the Play screen's GAME OPTIONS (menu revamp phase 3)
 import { mergePatch, resolveWeapons, withCore, isCoreMod } from './mod-loader.js';
 import { loadProfile, saveProfile, loadProgression, soonLocked, packLocked, passLocked, ownsItem, xpToNext, levelNeed, unlocks, validLoadout, cloudReady, unlockLevel, unlockLvl, gunsmithLevel, rarityOf, isPistol, isRelic, relicLocked, noBox, boxItems, setBoxItem, boxMin } from './profile.js';
 import { loadCatalog as loadGunsmith, renderGunsmith, GUNSMITH_CSS } from './mods/weapon-levels/gunsmith.js';
@@ -317,38 +318,130 @@ function renderPlay(m=curMap()){
   if(!m)return;const z=modesOf(m).includes('zombies'),ex=modesOf(m).includes('explore');
   art($('pm-art'),m);$('pm-art').className='pm-art'+(m.image?'':' generated');
   $('pm-title').textContent=m.title;$('pm-best').textContent=z?(best(m)?`BEST · ROUND ${best(m)}`:'NOT PLAYED YET'):'EXPLORE ONLY';
-  $('play-start').firstChild.textContent=z?'START MATCH ':'EXPLORE ';
+  renderStart();if(partyUiReady)partySync();
   for(const b of document.querySelectorAll('#play-actions [data-act=host]'))b.hidden=!z;
   $('pa-explore').hidden=!z||!ex;
 }
 function launch(act){
   const m=curMap();if(!m)return;const z=modesOf(m).includes('zombies');
-  if(act==='explore'||!z)location.href=exploreUrl(m);
-  else location.href=act==='host'?withQ(zombiesUrl(m),'mp=host'):zombiesUrl(m);
+  if(act==='opts')return openOpts();
+  if(act==='host'&&lastSoc?.signedIn)return pickInvite();   // signed in: invites go to your party
+  if(act==='explore'||!z)return void(location.href=exploreUrl(m));
+  const code=encodeOpts(curOpts()),page=code?withQ(zombiesUrl(m),'opts='+encodeURIComponent(code)):zombiesUrl(m);
+  if(inGroup()){
+    if(!isLeader())return toast('The party leader starts the match');
+    const P=partyNow();if(P.countdownAt>Date.now())return void partyCancel();
+    if(!partyStart(page))toast('Not connected: try again in a moment');return;
+  }
+  location.href=act==='host'?withQ(page,'mp=host'):page;
 }
-function openPicker(){const mp=$('map-picker');mp.hidden=false;camp?.setActive(false);mp.scrollTop=0;($('map-grid').querySelector('.map-card.active')??$('map-grid').querySelector('.map-card'))?.focus({preventScroll:true});}
+function openPicker(){if(optsLocked())return toast('The party leader picks the map');const mp=$('map-picker');mp.hidden=false;camp?.setActive(false);mp.scrollTop=0;($('map-grid').querySelector('.map-card.active')??$('map-grid').querySelector('.map-card'))?.focus({preventScroll:true});}
 function closePicker(){if($('map-picker').hidden)return false;$('map-picker').hidden=true;camp?.setActive($('tab-play').classList.contains('active'));$('play-start').focus();return true;}
 $('play-start').addEventListener('click',()=>launch('start'));
 for(const b of document.querySelectorAll('#tab-play [data-act]'))b.addEventListener('click',()=>b.dataset.act==='map'?openPicker():launch(b.dataset.act));
 $('mp-back').addEventListener('click',closePicker);
 $('credits-link').addEventListener('click',()=>showTab('credits'));
-addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('map-picker').hidden&&!document.getElementById('gsv')){e.preventDefault();closePicker();}});
-// Party (phase 1: you plus open seats that open a co-op lobby; a real party with invites is phase 2) and friends online.
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.getElementById('gsv')&&(!$('map-picker').hidden||!$('opts-panel').hidden)){e.preventDefault();closePicker()||closeOpts();}});
+// ---- Party (menu revamp phase 2, 2026-12-08): the server keeps the party on the friends socket (social.js). Members sit at
+// the campfire (seats 1-3), the leader's map and game options are everyone's, START counts down 5 s for the whole party,
+// then the leader's page opens the co-op room (&mp=host&party=&pn=) and the others follow into it. Signed out: phase 1's
+// open seats that open a co-op lobby.
+globalThis.kinoHome=true;
+var partyUiReady;   // var: renderParty runs from onSocial before this part of the file; set once the menu is drawn   // social.js: a party invite's JOIN joins here instead of coming back to the menu
+const LAUNCHED='kino.party.launched';
+let meSent='',seatKeys=[],cdTimer=null;
+const partyNow=()=>lastSoc?.party??null,myId=()=>lastSoc?.me?.id;
+const isLeader=()=>{const P=partyNow();return !!P&&P.leader===myId();};
+const partyOthers=()=>(partyNow()?.members??[]).filter(m=>m.id!==myId());
+const inGroup=()=>partyOthers().length>0;   // a party of one plays like solo
+function meInfo(){const c=equippedChar();return {character:c?.id??null,variants:profile.variants?.[c?.id]??null,level:profile.level,prestige:loadPrestige().player.prestige||0};}
+function syncMe(){if(!profile)return;const i=meInfo(),k=JSON.stringify(i);if(k!==meSent){meSent=k;setPartyMe(i);}}
+const charEntry=id=>characters.find(c=>c.id===id)??characters.find(c=>c.id==='mannequin')??characters[0];
+function seatParty(){
+  if(!camp)return;const o=partyOthers();
+  for(let i=1;i<4;i++){const m=o[i-1],key=m?m.character+'|'+JSON.stringify(m.variants??null):'';if(seatKeys[i]===key)continue;seatKeys[i]=key;
+    if(!m){camp.clear(i);continue;}const e=charEntry(m.character);if(e)camp.seat(i,{...e,choice:m.variants??undefined}).catch(err=>console.warn('[campfire]',err));}
+}
+function partySync(){   // the leader's map and options are the party's; members follow them
+  const P=partyNow();if(!P)return;
+  if(isLeader()){const m=curMap();if(m&&P.map!==m.id)partyMap(m.id,m.title);const code=encodeOpts(soloOpts());if((P.opts||'')!==code)partyOpts(code);}
+  else if(P.map&&P.map!==selectedMap&&mapList.some(m=>m.id===P.map)){selectedMap=P.map;renderMaps();renderHero();}
+}
+function followLaunch(){
+  const P=partyNow(),L=P?.launch;if(!L||!inGroup()&&!isLeader())return;
+  const tag=P.id+':'+L.n;if(sessionStorage.getItem(LAUNCHED)===tag)return;
+  if(isLeader()){if(L.age>20000||P.game)return;sessionStorage.setItem(LAUNCHED,tag);location.href=withQ(L.page,`mp=host&party=${encodeURIComponent(P.id)}&pn=${L.pn}`);}
+  else if(P.game&&P.game.n===L.n&&L.age<90000){sessionStorage.setItem(LAUNCHED,tag);location.href=withQ(P.game.page,'room='+P.game.room);}
+}
+function renderCountdown(){
+  const P=partyNow(),el=$('party-cd');if(!el)return;
+  const on=!!P&&P.countdownAt!=null&&P.countdownAt>Date.now()-500;el.hidden=!on;clearInterval(cdTimer);
+  if(!on)return;
+  $('party-cd-map').textContent=P.mapName??curMap()?.title??'';$('party-cd-cancel').hidden=!isLeader();$('party-cd-wait').hidden=isLeader();
+  const tick=()=>{const s=Math.max(0,Math.ceil((P.countdownAt-Date.now())/1000));$('party-cd-n').textContent=s;if(s<=0)clearInterval(cdTimer);};
+  tick();cdTimer=setInterval(tick,200);
+}
 function renderParty(){
-  const ol=$('party-slots');if(!ol||!profile)return;
-  const a=getAccount(),c=equippedChar(),me=lastSoc?.me,pic=me?.picture??a.picture,name=me?.name??(a.signedIn?a.name:'You');
-  ol.innerHTML=`<li class="pslot me">${pic?`<img src="${esc(pic)}" alt="" referrerpolicy="no-referrer">`:`<span class="pav">${esc((name||'?')[0].toUpperCase())}</span>`}<span class="pn"><strong>${esc(name)}</strong><small>${esc(c?.name??'')}</small></span><span class="plv">${profile.level}</span></li>`
-    +[1,2,3].map(()=>`<li><button type="button" class="pslot open" data-act="host" title="Open a co-op lobby and invite friends"><span class="pav">+</span>INVITE</button></li>`).join('');
-  for(const b of ol.querySelectorAll('[data-act=host]'))b.onclick=()=>launch('host');
-  const box=$('party-friends'),st=lastSoc;
+  const ol=$('party-slots');if(!ol||!profile||!partyUiReady)return;
+  syncMe();
+  const st=lastSoc,P=partyNow(),others=partyOthers(),lead=isLeader();
+  const a=getAccount(),c=equippedChar(),me=st?.me,pic=me?.picture??a.picture,name=me?.name??(a.signedIn?a.name:'You');
+  const crown='<em class="crown" title="Party leader">♛</em>',av=(p,n)=>p?`<img src="${esc(p)}" alt="" referrerpolicy="no-referrer">`:`<span class="pav">${esc((n||'?')[0].toUpperCase())}</span>`;
+  ol.innerHTML=`<li class="pslot me">${av(pic,name)}<span class="pn"><strong>${lead&&others.length?crown:''}${esc(name)}</strong><small>${esc(c?.name??'')}</small></span><span class="plv">${profile.level}</span></li>`
+    +others.map(m=>`<li class="pslot mate${m.away?' away':''}">${av(m.picture,m.name)}<span class="pn"><strong>${P.leader===m.id?crown:''}${esc(m.name)}</strong><small>${m.away?'AWAY':esc(charEntry(m.character)?.name??'')}</small></span><span class="plv">${m.level??''}</span>${lead?`<button type="button" class="pkick" data-kick="${esc(m.id)}" title="Remove from the party">✕</button>`:''}</li>`).join('')
+    +Array.from({length:3-others.length},()=>`<li><button type="button" class="pslot open" data-inv title="${st?.signedIn?'Invite a friend to your party':'Open a co-op lobby and invite friends'}"><span class="pav">+</span>INVITE</button></li>`).join('');
+  for(const b of ol.querySelectorAll('[data-inv]'))b.onclick=()=>st?.signedIn?pickInvite():launch('host');
+  for(const b of ol.querySelectorAll('[data-kick]'))b.onclick=()=>partyKick(b.dataset.kick);
+  $('party-count').textContent=(1+others.length)+'/4';$('party-leave').hidden=!P;
+  $('play-party-n').textContent=others.length?`PARTY ${1+others.length}/4`:'SOLO';
+  const g=P?.game&&others.length&&!lead;$('party-game').hidden=!g;if(g)$('party-game').onclick=()=>{location.href=withQ(P.game.page,'room='+P.game.room);};
+  seatParty();partySync();renderStart();renderCountdown();followLaunch();
+  const box=$('party-friends');
   if(!st?.signedIn){$('party-online').textContent='';box.innerHTML='<p class="party-note">Sign in with Discord to see your friends here.</p>';return;}
   const on=(st.friends??[]).filter(f=>f.status&&f.status!=='offline').sort((x,y)=>(x.status==='game'?0:1)-(y.status==='game'?0:1)||x.name.localeCompare(y.name));
+  const mine=new Set((P?.members??[]).map(m=>m.id)),full=others.length>=3;
   $('party-online').textContent=on.length+' / '+(st.friends?.length??0);
-  box.innerHTML=on.length?on.map(f=>`<div class="pfriend ${esc(f.status)}"><i></i>${f.picture?`<img src="${esc(f.picture)}" alt="" referrerpolicy="no-referrer">`:'<span class="pav"></span>'}<span class="pn">${esc(f.name)}<small>${esc(statusText(f))}</small></span>${f.status==='game'&&f.joinable?`<button type="button" data-join="${esc(f.room)}" data-page="${esc(f.page)}">JOIN</button>`:''}</div>`).join('')
+  box.innerHTML=on.length?on.map(f=>{
+    const btn=mine.has(f.id)?'<span class="pin">IN PARTY</span>'
+      :f.status==='game'&&f.joinable?`<button type="button" data-join="${esc(f.room)}" data-page="${esc(f.page)}">JOIN</button>`
+      :f.party&&f.party.n<4&&f.party.id!==P?.id&&!others.length?`<button type="button" data-jp="${esc(f.party.id)}">JOIN PARTY</button>`
+      :f.status==='game'||full?'':`<button type="button" data-pinv="${esc(f.id)}">INVITE</button>`;
+    return `<div class="pfriend ${esc(f.status)}"><i></i>${f.picture?`<img src="${esc(f.picture)}" alt="" referrerpolicy="no-referrer">`:'<span class="pav"></span>'}<span class="pn">${esc(f.name)}<small>${esc(f.party&&!mine.has(f.id)?`In a party (${f.party.n}/4)`+(f.party.map?' · '+f.party.map:''):statusText(f))}</small></span>${btn}</div>`;}).join('')
     :'<p class="party-note">No friends online. <button type="button" data-soc>Add friends</button></p>';
   for(const b of box.querySelectorAll('[data-join]'))b.onclick=()=>{location.href=withQ(b.dataset.page,'room='+b.dataset.join);};
+  for(const b of box.querySelectorAll('[data-jp]'))b.onclick=()=>{partyJoin(b.dataset.jp);toast('Joining the party…');};
+  for(const b of box.querySelectorAll('[data-pinv]'))b.onclick=()=>{b.disabled=true;b.textContent='SENT';partyInvite(b.dataset.pinv);};
   box.querySelector('[data-soc]')?.addEventListener('click',()=>showTab('social'));
 }
+function pickInvite(){const b=$('party-friends').querySelector('[data-pinv]');if(b){b.focus();b.closest('.pfriend').classList.add('flash');setTimeout(()=>b.closest('.pfriend')?.classList.remove('flash'),900);}else toast(lastSoc?.friends?.length?'None of your friends are free to invite right now':'Add friends on the Social tab to invite them');}
+$('party-leave').addEventListener('click',()=>{partyLeave();seatKeys=[];});
+$('party-cd-cancel').addEventListener('click',()=>partyCancel());
+function renderStart(){   // members wait for the leader; the leader's START becomes CANCEL while counting down
+  const b=$('play-start'),m=curMap();if(!b||!m)return;const z=modesOf(m).includes('zombies'),P=partyNow();
+  b.classList.toggle('waiting',inGroup()&&!isLeader());
+  b.firstChild.textContent=inGroup()&&!isLeader()?'WAITING FOR LEADER ':P?.countdownAt>Date.now()&&isLeader()?'CANCEL START ':z?'START MATCH ':'EXPLORE ';
+  const h=document.querySelector('#play-actions [data-act=host] small');if(h)h.textContent=lastSoc?.signedIn?'to your party':'opens a co-op lobby';
+  $('pa-opts-sum').textContent=describe(curOpts());
+}
+
+// ---- Game options (menu revamp phase 3): the leader's rules for the match, ?opts= on the game page (game-options.js) ----
+const soloOpts=()=>decodeOpts(store.get('kino.menu.opts')??'');
+const curOpts=()=>inGroup()?decodeOpts(partyNow().opts):soloOpts();
+const optsLocked=()=>inGroup()&&!isLeader();
+function renderOpts(){
+  const el=$('opts-body');if(!el)return;const o=curOpts(),lock=optsLocked(),r=rewards(o);
+  el.innerHTML=OPTIONS.map(x=>`<div class="opt-row"><span class="opt-name">${esc(x.name)}</span><div class="opt-chips">${x.choices.map(([v,label,tip])=>`<button type="button" class="${o[x.id]===v?'on':''}" data-o="${x.id}" data-v="${esc(String(v))}" title="${esc(tip)}"${lock?' disabled':''}>${esc(label)}</button>`).join('')}</div></div>`).join('')
+    +`<div class="opt-row"><span class="opt-name">Mutators</span><div class="opt-chips">${MUTATORS.map(([id,label,tip])=>`<button type="button" class="${o.mut.includes(id)?'on':''}" data-m="${id}" title="${esc(tip)}"${lock?' disabled':''}>${esc(label)}</button>`).join('')}</div></div>`;
+  const tip=OPTIONS.map(x=>x.choices.find(([v])=>v===o[x.id])?.[2]).filter(Boolean).concat(o.mut.map(id=>MUTATORS.find(m=>m[0]===id)[2]));
+  $('opts-foot').innerHTML=`${lock?'<b>Set by the party leader.</b> ':''}${r.custom?'<span class="opt-custom">CUSTOM GAME</span> ':''}${esc(r.notes.join(' · ')||'Standard rewards')}${tip.length?`<small>${esc(tip.join(' · '))}</small>`:''}`;
+  for(const b of el.querySelectorAll('[data-o]'))b.onclick=()=>{const x=OPTIONS.find(x=>x.id===b.dataset.o),v=x.choices.find(([v])=>String(v)===b.dataset.v)[0];setOpts({...curOpts(),[x.id]:v});};
+  for(const b of el.querySelectorAll('[data-m]'))b.onclick=()=>{const o=curOpts(),id=b.dataset.m;setOpts({...o,mut:o.mut.includes(id)?o.mut.filter(x=>x!==id):[...o.mut,id]});};
+}
+function setOpts(o){if(optsLocked())return;store.set('kino.menu.opts',encodeOpts(o));if(isLeader())partyOpts(encodeOpts(o));renderOpts();renderStart();}
+function openOpts(){$('opts-panel').hidden=false;camp?.setActive(false);renderOpts();$('opts-panel').querySelector('button:not([disabled])')?.focus();}
+function closeOpts(){if($('opts-panel').hidden)return false;$('opts-panel').hidden=true;camp?.setActive($('tab-play').classList.contains('active'));$('play-start').focus();return true;}
+$('opts-done').addEventListener('click',closeOpts);
+$('opts-reset').addEventListener('click',()=>setOpts(defaults()));
 
 // ---- Weapon thumbnails ---------------------------------------------------------
 // One offscreen renderer draws each weapon's world model once; results are cached.
@@ -943,10 +1036,10 @@ async function drawPresets(){
 }
 
 // The campfire: your operator seated (seat 0); party members take seats 1-3 (phase 2).
-function seatMe(){const c=equippedChar();if(!camp||!c)return null;c.choice??=profile.variants?.[c.id];return camp.seat(0,c).catch(e=>console.warn('[campfire]',e));}
+function seatMe(){if(profile)syncMe();const c=equippedChar();if(!camp||!c)return null;c.choice??=profile.variants?.[c.id];return camp.seat(0,c).catch(e=>console.warn('[campfire]',e));}
 let campSeated=null;
 try{camp=createCampfire($('camp-canvas'),{data:baseData});campSeated=BOOT.track('camp','Lighting the campfire',seatMe());}catch(e){console.warn('[campfire]',e);}
-renderProfile();renderMaps();renderHero();renderLoadout();renderCharacters();renderMods();renderCredits();
+partyUiReady=true;renderProfile();renderMaps();renderHero();renderLoadout();renderCharacters();renderMods();renderCredits();
 showTab(['play','armory','shop','pass','career','social','mods','credits','settings',...Object.keys(PANES)].includes(location.hash.slice(1))?location.hash.slice(1):'play');
 window.menu={profile:()=>profile,thumb,showTab,stage,camp:()=>camp};
 

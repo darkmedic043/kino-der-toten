@@ -29,15 +29,18 @@ export default async function setup(api){
   const collect=type=>window.kino.debug.collectPowerup(type);
 
   // ---- Joining ---------------------------------------------------------------------
-  const page=location.pathname+(api.map?`?map=${encodeURIComponent(api.map.id)}`:'');
+  // the room's page: the map and the leader's game options (?opts=, game-options.js), so everyone plays the same rules
+  const pq=new URLSearchParams();if(api.map)pq.set('map',api.map.id);if(params.get('opts'))pq.set('opts',params.get('opts'));
+  const page=location.pathname+(pq.size?'?'+pq:'');
+  const party=params.get('party'),partyN=Math.max(1,Math.min(4,parseInt(params.get('pn'))||1));   // a menu party's launch (menu revamp phase 2)
   const panel=document.createElement('div');panel.id='coop-panel';document.body.append(panel);
   try{
     // the character's customisation picks go along, so teammates see the same skin options (Blessing, outfit, ...)
     const variants=profile.variants?.[profile.character];
-    if(hosting)await net.create({page,map:api.map?.id??'kino',character:profile.character,variants});
+    if(hosting)await net.create({page,map:api.map?.id??'kino',character:profile.character,variants,party});
     else await net.join(code,{character:profile.character,variants});
   }catch(error){api.toast('Co-op: '+error.message,8);panel.innerHTML=`<strong>CO-OP</strong><span class="err">${esc(error.message)}</span>`;return;}
-  const url=new URL(location.href);url.searchParams.delete('mp');url.searchParams.set('room',net.code);history.replaceState(null,'',url);
+  const url=new URL(location.href);for(const k of ['mp','party','pn'])url.searchParams.delete(k);url.searchParams.set('room',net.code);history.replaceState(null,'',url);
   const invite=url.href;
   // The HUD label says SOLO in the base game.
   const top=document.getElementById('top');if(top)for(const n of top.childNodes)if(n.nodeType===3&&/SOLO/.test(n.textContent))n.textContent=n.textContent.replace('SOLO','CO-OP');
@@ -343,7 +346,7 @@ export default async function setup(api){
     if(candidate!==me.reviving){me.reviving=candidate;me.progress=0;}
     revive.classList.toggle('show',!!candidate);
     if(candidate){
-      const need=session.perks.has('specialty_quickrevive')?REVIVE_TIME/2:REVIVE_TIME;
+      const rt=window.kino.gameOpts?.revive??REVIVE_TIME,need=session.perks.has('specialty_quickrevive')?rt/2:rt;   // Revive time: a game option
       me.progress=useHeld?me.progress+dt*(window.kino.reviveRate?.(candidate)??1):0;   // (reviveRate: the Grave Bell's Requiem)
       revive.querySelector('span').textContent=useHeld?`Reviving ${candidate.name}…`:`Hold F to revive ${candidate.name}`;
       revive.querySelector('b').style.width=Math.min(100,100*me.progress/need)+'%';
@@ -526,7 +529,12 @@ export default async function setup(api){
   function sendInfo(){const i=myInfo();if(net.isHost){lobby.info[net.id]=i;broadcastLobby();}else net.send('host',{t:'linfo',...i});}
   // The start button stays locked until the lobby lets you in.
   document.getElementById('start')?.addEventListener('click',e=>{if(!lobby.go){e.stopImmediatePropagation();e.preventDefault();renderLobby();}},true);
-  net.on('ready',(m,from)=>{if(net.isHost){lobby.ready.add(from);broadcastLobby();}});
+  // A menu party's match starts by itself once every member who launched is loaded in (or 60 s after the host is ready).
+  let partyWait=null;
+  function partyAuto(force){if(!party||!net.isHost||lobby.started||!isReady(net.id))return;
+    if(force||lobby.ready.size>=partyN){clearTimeout(partyWait);lobby.started=true;broadcastLobby();enter(false);}
+    else partyWait??=setTimeout(()=>partyAuto(true),60000);}
+  net.on('ready',(m,from)=>{if(net.isHost){lobby.ready.add(from);broadcastLobby();partyAuto();}});
   net.on('linfo',(m,from)=>{if(net.isHost){const {t,...i}=m;lobby.info[from]=i;broadcastLobby();}});
   net.on('lobby',m=>{lobby.ready=new Set(m.ready);lobby.info=m.info??lobby.info;
     if(m.started&&!lobby.started){lobby.started=true;if(isReady(net.id)&&!lobby.go){enter(false);return;}}   // the host started: everyone goes in
@@ -538,7 +546,7 @@ export default async function setup(api){
   (async()=>{
     while(!window.kino.debug.getState().ready){sendInfo();await new Promise(r=>setTimeout(r,1000));}
     sendInfo();
-    if(net.isHost){lobby.ready.add(net.id);broadcastLobby();}else net.send('host',{t:'ready'});
+    if(net.isHost){lobby.ready.add(net.id);broadcastLobby();partyAuto();}else net.send('host',{t:'ready'});
     if(lobby.started&&!lobby.go)enter(false);   // the host started while this one was still loading
   })();
   host.on('start',()=>sendInfo());   // "IN GAME" on the cards

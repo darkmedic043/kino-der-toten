@@ -11,6 +11,7 @@
 // so the order with the other mods stays exact: lighting first, weapon-levels before progression, hud-bo7 after every
 // HUD it restyles). Their folders stay under mods/ because tools, the Rind installer and other mods use those paths.
 // The MODS tab lists them as built in. In load order:
+import {readOpts,skipMods} from './game-options.js';
 export const CORE_MODS=['lighting','fx','map-materials','ammo-counters','player-health','movement','fall-damage','double-tap',
   'perks-plus','weapon-levels','progression','characters','hud','operator-weapons','scoreboard','hud-bo7'];
 export const isCoreMod=id=>CORE_MODS.includes(id);
@@ -75,6 +76,7 @@ export class ModHost {
     try{list=(await this.fetchJson(new URL('mods.json',this.base))).enabled??[];}
     catch(error){this.report('mods.json',error);list=[];}
     list=withCore(list);
+    {const skip=skipMods(readOpts());if(skip.length)list=list.filter(id=>!skip.includes(id));}   // game options: Classic leaves out classes, gobblegums and Bloodstreaks
     for(const id of list){
       const url=new URL(id+'/',this.base);
       try{

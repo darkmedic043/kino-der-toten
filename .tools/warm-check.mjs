@@ -13,11 +13,12 @@ try {
   if (process.env.OLD) { const body = execSync('git show HEAD:export/web/mods/terminal-booth/mod.js', { maxBuffer: 1e8 }).toString(); await p.route(/\/mods\/terminal-booth\/mod\.js(\?|$)/, r => r.fulfill({ contentType: 'text/javascript', body })); }
   await p.goto('http://127.0.0.1:5190/');
   await p.evaluate(() => { const s = JSON.parse(localStorage.getItem('kino.settings') || '{}'); s.graphics = 1; s.renderScale = .5; localStorage.setItem('kino.settings', JSON.stringify(s)); });
-  const t0 = Date.now(); await p.goto('http://127.0.0.1:5190/play.html?map=' + MAP);
+  const t0 = Date.now(); await p.goto('http://127.0.0.1:5190/play.html?map=' + MAP + (process.env.QS ? '&' + process.env.QS : ''));
   const iv = setInterval(() => console.log('  t', ((Date.now() - t0) / 1000).toFixed(0), 'renderer MB', rss()), 10000);
   try { await p.waitForFunction(() => window.kino?.debug?.getState?.().ready || /Unable/.test(document.getElementById('load-label')?.textContent || ''), null, { timeout: 300000 }); } finally { clearInterval(iv); }
   console.log(MAP, 'ready in', ((Date.now() - t0) / 1000).toFixed(1), 's; renderer MB', rss());
   console.log(JSON.stringify(await p.evaluate(() => ({ label: document.getElementById('load-label')?.textContent, programs: kino.mods?.api?.renderer?.info?.programs?.length,
+    opts: kino.gameOpts, round: kino.mods?.api?.session?.round, points: kino.mods?.api?.session?.points, grav: kino.mods?.api?.player?.gravity, classes: !!kino.classes, gums: !!kino.gobblegums,
     booths: (kino.terminalBooth?.booths || []).map(b => ({ at: b.root.position.toArray().map(v => +v.toFixed(3)), rot: +b.root.rotation.y.toFixed(4), sc: +b.root.scale.x.toFixed(4), vis: b.root.visible, inScene: (() => { let o = b.root; while (o.parent) o = o.parent; return !!o.isScene; })() })) }))));
   console.log(lines.join('\n'));
 } finally { await b.close(); }

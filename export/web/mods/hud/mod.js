@@ -61,7 +61,7 @@ export default function setup(api){
   // load the equipped set's samples before the first hit (the shop mod sets it at its setup and on every start)
   const preload=()=>{const hs=window.kino?.hitSoundSet;if(hs?.samples&&audio.ctx)for(const u of hs.samples)bufferOf(audio.ctx,u);};
   host.on('start',()=>setTimeout(preload,0));setTimeout(preload,0);
-  host.on('beforeEnemyDamage',e=>{if(!host.remoteDamage&&['bullet','explosion','melee','thunder'].includes(e.cause)&&e.enemy?.health>0)hitmarker(e.head,e.amount>=e.enemy.health||session.effects.insta_kill>session.time);});
+  host.on('beforeEnemyDamage',e=>{if(!host.remoteDamage&&!window.kino.gameOpts?.noHitmarkers&&['bullet','explosion','melee','thunder'].includes(e.cause)&&e.enemy?.health>0)hitmarker(e.head,e.amount>=e.enemy.health||session.effects.insta_kill>session.time);});
 
   // ---- Directional damage indicator --------------------------------------------
   const ring=document.createElement('div');ring.id='damage-ring';document.body.append(ring);

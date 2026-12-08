@@ -109,6 +109,38 @@ button.pslot.open:hover,button.pslot.open:focus-visible{outline:0;color:var(--te
 .party-note a,.party-note button{background:none;border:0;padding:0;color:#f3c27a;text-decoration:underline;font-size:inherit;cursor:pointer}
 
 /* map picker: a full overlay over the campfire */
+/* party (phase 2): leader crown, members away, kick, leave, the countdown; game options panel (phase 3) */
+.pslot .crown{font-style:normal;color:#f3c27a;margin-right:5px}
+.pslot.away{opacity:.5}.pslot.mate{border-left:2px solid #7fb06988}
+.pkick{background:none;border:0;color:var(--dim);font-size:12px;padding:2px 4px;cursor:pointer}.pkick:hover,.pkick:focus-visible{color:#ff8a7a;outline:0}
+.party-leave{background:none;border:1px solid #ffffff22;color:var(--muted);font-size:9px;letter-spacing:2px;padding:2px 6px;margin-right:8px;cursor:pointer}.party-leave:hover,.party-leave:focus-visible{color:#fff;border-color:var(--red-hi);outline:0}
+.party-game{display:flex;justify-content:space-between;padding:9px 12px;background:#f3a33a22;border:1px solid #f3a33a88;color:#f3c27a;font-size:10px;font-weight:700;letter-spacing:2px;cursor:pointer}.party-game:hover,.party-game:focus-visible{background:#f3a33a3a;outline:0}
+.party-game[hidden]{display:none}
+.pfriend .pin{font-size:8px;letter-spacing:2px;color:#7fb069}
+.pfriend.flash{animation:pflash .9s}@keyframes pflash{30%{background:#f3a33a33}}
+.play-actions .pa-start.waiting{background:linear-gradient(90deg,#ffffff14,#0000);border-left-color:#ffffff40;color:var(--muted);font-size:24px}
+.party-cd{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);z-index:4;display:flex;flex-direction:column;align-items:center;gap:6px;padding:22px 46px;background:#040505d8;border:1px solid #f3a33a55;box-shadow:0 20px 60px #000c;text-align:center;animation:fade .2s ease}
+.party-cd[hidden]{display:none}
+.party-cd>span{font-size:11px;letter-spacing:6px;color:#c2b5a0}.party-cd b{font-family:Impact,'Arial Narrow',Arial,sans-serif;font-weight:400;font-size:84px;line-height:1;color:#fff}
+.party-cd small{font-size:12px;letter-spacing:2px;color:#f3c27a}.party-cd em{font-style:normal;font-size:10px;color:var(--dim);letter-spacing:1px}.party-cd em[hidden],.party-cd button[hidden]{display:none}
+.party-cd button{margin-top:6px;background:#932e25;border:1px solid #b03f31;color:#fff;font-size:11px;font-weight:700;letter-spacing:3px;padding:8px 22px;cursor:pointer}.party-cd button:hover,.party-cd button:focus-visible{background:#b5372c;outline:0}
+.opts-panel{position:absolute;inset:0;z-index:5;overflow-y:auto;padding:26px 48px 30px;background:linear-gradient(180deg,#040505fa,#040505ee);animation:fade .2s ease;display:flex;flex-direction:column;gap:14px}
+.opts-panel[hidden]{display:none}
+.opts-body{display:flex;flex-direction:column;gap:4px;max-width:900px}
+.opt-row{display:grid;grid-template-columns:170px 1fr;align-items:center;gap:14px;padding:8px 12px;background:#05060690;border-left:2px solid #ffffff10}
+.opt-name{font-size:11px;font-weight:700;letter-spacing:3px;color:#c2b5a0;text-transform:uppercase}
+.opt-chips{display:flex;flex-wrap:wrap;gap:5px}
+.opt-chips button{background:#0a0b0b;border:1px solid #ffffff1e;color:var(--muted);font-size:11px;letter-spacing:1px;padding:7px 12px;cursor:pointer}
+.opt-chips button:hover:not([disabled]),.opt-chips button:focus-visible{color:#fff;border-color:var(--red-hi);outline:0}
+.opt-chips button.on{background:#b5372c55;border-color:#f3a33a;color:#fff}
+.opt-chips button[disabled]{cursor:default;opacity:.55}.opt-chips button.on[disabled]{opacity:1}
+.opts-panel footer{display:flex;align-items:center;gap:10px;max-width:900px;margin-top:4px}
+.opts-panel footer p{flex:1;margin:0;font-size:12px;color:#f3c27a;line-height:1.5}.opts-panel footer p small{display:block;color:var(--dim);font-size:10px}
+.opts-panel footer p b{color:var(--text)}.opt-custom{display:inline-block;padding:1px 6px;border:1px solid #f3a33a;color:#f3a33a;font-size:9px;letter-spacing:2px;margin-right:4px}
+.opts-panel footer button{background:none;border:1px solid var(--line-strong);color:var(--muted);font-size:11px;font-weight:700;letter-spacing:3px;padding:9px 18px;cursor:pointer}
+.opts-panel footer button.primary{background:#932e25;border-color:#b03f31;color:#fff}
+.opts-panel footer button:hover,.opts-panel footer button:focus-visible{border-color:var(--red-hi);color:#fff;outline:0}
+@media (max-width:820px){.opt-row{grid-template-columns:1fr}.opts-panel{padding:18px}}
 .map-picker{position:absolute;inset:0;z-index:5;overflow-y:auto;padding:26px 48px 48px;background:linear-gradient(180deg,#040505fa,#040505f4);animation:fade .2s ease}
 .map-picker[hidden]{display:none}
 .map-picker .tab-head{justify-content:flex-start;position:sticky;top:-26px;z-index:3;margin:-26px -48px 18px;padding:18px 48px 14px;background:#040505f4;border-bottom:1px solid #ffffff10}

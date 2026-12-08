@@ -41,8 +41,8 @@ export default function setup(api){
   host.on('beforePoints',e=>{if(e.amount>0&&!cheating()){add(T(),'points',e.amount);add(M(),'points',e.amount);}});
   host.on('start',()=>{if(cheating())return;career=loadCareer();add(T(),'games');add(M(),'games');save();});
   // highest round = the round reached (CoD's meaning): the next one once a round is survived
-  host.on('roundEnd',({round})=>{if(cheating())return;for(const o of [T(),M()]){add(o,'rounds');max(o,'bestRound',round+1);}save();});
-  host.on('gameOver',({round})=>{if(cheating())return;for(const o of [T(),M()]){add(o,'deaths');max(o,'bestRound',round);}save();});
+  host.on('roundEnd',({round})=>{if(cheating())return;const rec=window.kino.gameOpts?.record!==false;for(const o of [T(),M()]){add(o,'rounds');if(rec)max(o,'bestRound',round+1);}save();});   // rec: not in a custom game with records off (game-options)
+  host.on('gameOver',({round})=>{if(cheating())return;const rec=window.kino.gameOpts?.record!==false;for(const o of [T(),M()]){add(o,'deaths');if(rec)max(o,'bestRound',round);}save();});
   // Shots, time played and time with each gun, perks drunk, Pack-a-Punches.
   let shots=session.shots??0,drinking=false,packing=false;
   host.on('update',dt=>{

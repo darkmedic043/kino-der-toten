@@ -25,7 +25,8 @@ export default async function setup(api){
   host.on('beforePoints',e=>{if(e.amount>0)add('points',e.amount);});
   host.on('gumChewed',()=>add('gums'));host.on('abilityUsed',()=>add('ability'));host.on('ammoModFired',()=>add('ammoProcs'));
   host.on('roundEnd',({round})=>{
-    add('rounds');add('bestRound',0);stats.bestRound=Math.max(stats.bestRound??0,round+1);
+    add('rounds');if(window.kino.gameOpts?.record===false)return;   // a custom game's starting round or mutators: no records or milestones (game-options)
+    add('bestRound',0);stats.bestRound=Math.max(stats.bestRound??0,round+1);
     // first-time milestones on this map
     const reached=round+1,prize=cfg.milestones[String(reached)];
     if(prize&&paid()){const c=loadCredits(),m=c.milestones[mapId]??={};if(!m[reached]){m[reached]=true;change(c,prize,`first time to round ${reached} on ${mapId}`);saveCredits(c);api.announce?.(`ROUND ${reached} MILESTONE`,`+${prize} CREDITS`,3);}}

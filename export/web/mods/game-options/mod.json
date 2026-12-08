@@ -1,0 +1,5 @@
+{
+  "name": "Game Options",
+  "description": "The Play screen's game options (difficulty, starting round and points, perk limit, power-ups, box, mutators), read from the page's ?opts=.",
+  "script": "mod.js"
+}

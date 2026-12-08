@@ -4,7 +4,7 @@
 //   startSocial({status}) once per page; setStatus({status:'game', map, mapName, room}); onSocial(fn) for changes;
 //   request(name|{id}), accept(id), decline(id), cancel(id), remove(id), invite(id, room, map); socialState().
 // Players are addressed by a friend id (`id`, a hash of their account); `username` is their Discord username.
-let state={signedIn:false,me:null,friends:[],incoming:[],outgoing:[]},ws=null,status={status:'menu'},retry=0,started=false;
+let state={signedIn:false,me:null,friends:[],incoming:[],outgoing:[],party:null},partyMeInfo=null,ws=null,status={status:'menu'},retry=0,started=false;
 const listeners=new Set();
 const emit=()=>{for(const fn of listeners)try{fn(state);}catch(e){console.error('[social]',e);}};
 export const socialState=()=>state;
@@ -28,7 +28,10 @@ export const invite=(id,room,map)=>call('/invite',{id,room,map});
 
 function connect(){
   ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/api/social/ws`);
-  ws.onopen=()=>{retry=0;ws.send(JSON.stringify({t:'status',...status}));};
+  ws.onopen=()=>{retry=0;ws.send(JSON.stringify({t:'status',...status}));
+    // /?joinParty=ID: a party invite accepted on a game page brings you to the menu, then joins
+    const jp=new URLSearchParams(location.search).get('joinParty');if(jp){partyJoin(jp);history.replaceState(null,'',location.pathname+location.search.replace(/[?&]joinParty=[^&]*/,'').replace(/^&/,'?')+location.hash);}
+  };
   ws.onclose=()=>{ws=null;if(state.signedIn)setTimeout(connect,Math.min(30000,1500*2**retry++));};
   ws.onmessage=e=>{
     let m;try{m=JSON.parse(e.data);}catch{return;}
@@ -36,6 +39,9 @@ function connect(){
     else if(m.t==='presence'){const i=state.friends.findIndex(f=>f.id===m.friend.id);if(i>=0){state.friends[i]=m.friend;emit();}}
     else if(m.t==='friends')refresh().catch(()=>{});
     else if(m.t==='request'){refresh().catch(()=>{});notify({who:m.from,text:'wants to be friends',actions:[['ACCEPT',()=>accept(m.from.id)],['DECLINE',()=>decline(m.from.id)]]});}
+    else if(m.t==='party'){state.party=m.party;if(m.party&&m.party.countdown!=null)m.party.countdownAt=Date.now()+m.party.countdown;if(!m.party&&m.why==='kicked')notify({who:null,text:'You were removed from the party'});emit();}
+    else if(m.t==='party:error')notify({who:null,text:esc(m.error),life:6});
+    else if(m.t==='partyInvite')notify({who:m.from,text:`invited you to their party${m.map?' · '+esc(m.map):''} (${m.n}/4)`,actions:[['JOIN',()=>{if(globalThis.kinoHome)partyJoin(m.party);else location.href='/?joinParty='+encodeURIComponent(m.party);}],['LATER',()=>{}]],life:40});
     else if(m.t==='invite')notify({who:m.from,text:`invited you to ${m.map?esc(m.map)+' ':''}co-op`,actions:[['JOIN',()=>{location.href=m.page+(m.page.includes('?')?'&':'?')+'room='+m.room;}],['LATER',()=>{}]],life:30});
   };
 }
@@ -46,6 +52,20 @@ export async function startSocial(initial){
   emit();if(state.signedIn)connect();
   return state;
 }
+// ---- party (menu revamp phase 2): the server keeps it; every member's pages get {t:'party'} updates in state.party -------
+// party.members [{id,name,picture,character,variants,level,prestige,away}], leader (friend id), map/mapName, opts (game-options
+// code), countdownAt (ms clock, while the leader's START counts down), launch {n,page,pn}, game {room,page,n} (the co-op room).
+const psend=m=>{if(ws?.readyState===1){ws.send(JSON.stringify(m));return true;}return false;};
+export const inParty=()=>!!state.party,partyLeader=()=>!!state.party&&state.party.leader===state.me?.id;
+export function setPartyMe(info){partyMeInfo=info;if(state.party)psend({t:'party:me',...info});}
+export const partyInvite=id=>psend({t:'party:invite',to:id,me:partyMeInfo});
+export const partyJoin=id=>psend({t:'party:join',id,me:partyMeInfo});
+export const partyLeave=()=>psend({t:'party:leave'});
+export const partyKick=id=>psend({t:'party:kick',id});
+export const partyMap=(map,mapName)=>psend({t:'party:map',map,mapName});
+export const partyOpts=opts=>psend({t:'party:opts',opts});
+export const partyStart=page=>psend({t:'party:start',page});
+export const partyCancel=()=>psend({t:'party:cancel'});
 export function setStatus(s){status={...status,...s};if(ws?.readyState===1)ws.send(JSON.stringify({t:'status',...status}));}
 
 // ---- notifications (requests, invites), top right -----------------------------------------------------------------------------
@@ -62,7 +82,7 @@ function notify({who,text,actions=[],life=20}){
     #social-notes button:first-child{background:#932e25;border-color:#b03f31;color:#fff}
     @keyframes sn-in{from{transform:translateX(30px);opacity:0}}`;document.head.append(st);document.body.append(stack);}
   const n=document.createElement('div');n.className='note';
-  n.innerHTML=`<img src="${esc(who?.picture)}" alt=""><div class="t"><b>${esc(who?.name)}</b> ${text}</div><div class="a">${actions.map(([l],i)=>`<button type="button" data-i="${i}">${l}</button>`).join('')}</div>`;
+  n.innerHTML=`<img src="${esc(who?.picture||'icon.svg')}" alt=""><div class="t">${who?`<b>${esc(who.name)}</b> `:''}${text}</div><div class="a">${actions.map(([l],i)=>`<button type="button" data-i="${i}">${l}</button>`).join('')}</div>`;
   const close=()=>n.remove();
   n.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;e.stopPropagation();Promise.resolve(actions[+b.dataset.i][1]()).catch(err=>alert(err.message));close();});
   for(const t of ['mousedown','pointerdown'])n.addEventListener(t,e=>e.stopPropagation(),true);

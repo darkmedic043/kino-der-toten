@@ -68,6 +68,7 @@
       <button type="button" id="play-map" class="play-map" data-act="map"><span class="pm-art" id="pm-art"></span><span class="pm-info"><span class="eyebrow">MAP</span><strong id="pm-title">&mdash;</strong><small id="pm-best"></small></span><i>CHANGE</i></button>
       <nav id="play-actions" class="play-actions">
         <button type="button" id="play-start" class="pa-start">START MATCH <span>&rarr;</span></button>
+        <button type="button" data-act="opts" id="pa-opts">GAME OPTIONS <small id="pa-opts-sum">Standard rules</small></button>
         <button type="button" data-act="map">SELECT MAP</button>
         <button type="button" data-act="host">INVITE FRIENDS <small>opens a co-op lobby</small></button>
         <button type="button" data-act="explore" id="pa-explore">EXPLORE THE MAP</button>
@@ -76,11 +77,18 @@
       <div id="hero-xp"></div>
     </div>
     <aside id="party-panel" class="party">
-      <header><span>PARTY</span><b id="party-count">1/4</b></header>
+      <header><span>PARTY</span><b><button type="button" id="party-leave" class="party-leave" hidden>LEAVE</button><span id="party-count">1/4</span></b></header>
       <ol id="party-slots"></ol>
+      <button type="button" id="party-game" class="party-game" hidden>MATCH IN PROGRESS · REJOIN <span>&rarr;</span></button>
       <header><span>FRIENDS ONLINE</span><b id="party-online"></b></header>
       <div id="party-friends"></div>
     </aside>
+    <div id="party-cd" class="party-cd" hidden><span>MATCH STARTING</span><b id="party-cd-n">5</b><small id="party-cd-map"></small><button type="button" id="party-cd-cancel">CANCEL</button><em id="party-cd-wait">The party leader can still cancel</em></div>
+    <div id="opts-panel" class="opts-panel" hidden>
+      <header class="tab-head"><span class="eyebrow">GAME OPTIONS</span></header>
+      <div id="opts-body" class="opts-body"></div>
+      <footer><p id="opts-foot"></p><button type="button" id="opts-reset">RESET</button><button type="button" id="opts-done" class="primary">DONE</button></footer>
+    </div>
     <div id="map-picker" class="map-picker" hidden>
       <header class="tab-head"><button type="button" class="mp-back" id="mp-back">&larr; BACK</button><span class="eyebrow">SELECT A MAP</span><div class="chips" id="map-filter"><button data-filter="all" class="active">ALL</button><button data-filter="zombies">ZOMBIES</button><button data-filter="explore">EXPLORE</button></div></header>
       <div class="mp-body">
