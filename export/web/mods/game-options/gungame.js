@@ -46,7 +46,7 @@ export function installGunGame(api,O){
   host.on('update',()=>{
     if(gg.done||!api.getState?.().started)return;
     const down=session.phase==='reviving';
-    if(down&&!wasDown&&O.ggDown){if(gg.i>0){gg.i--;toast(`Gun Game · back to gun ${gg.i+1}: ${nameOf(gg.gun)}`,4);}gg.base=session.totalScore;pendingArm=true;send('all',{a:'lvl',i:gg.i,n:N});}
+    if(down&&!wasDown){if(gg.i>0){gg.i--;toast(`Gun Game · back to gun ${gg.i+1}: ${nameOf(gg.gun)}`,4);}gg.base=session.totalScore;pendingArm=true;send('all',{a:'lvl',i:gg.i,n:N});}
     wasDown=down;
     if(pendingArm&&!busy()){pendingArm=false;arm();}
     if(!prefetched&&gg.i<N-1&&earned()>=per/2){prefetched=true;K.prefetchWeapon?.(ladder[gg.i+1].id);}   // a BO7 rip loads its viewmodel ahead (bo7-rips prefetch)
@@ -83,7 +83,20 @@ export function installGunGame(api,O){
     });
     n.on('left',id=>{gg.rivals.delete(id);paint();});
   }
-  host.on('ready',()=>{subscribe();send('all',{a:'hello'});send('all',{a:'lvl',i:gg.i,n:N});});
+  // Going down costs a gun, always (user rule): a lethal hit downs you for DOWN_SECS, you crawl, then get up by
+  // yourself (rules.js counts reviveLeft down and gives 5 s of cover). No game over, no co-op revive or bleed-out:
+  // teammates are rivals. Installed at 'ready' so it wraps the co-op mod's downs; the Reaper perks' saves wrap it at 'start'.
+  const DOWN_SECS=4;let wrapped=false;
+  function wrapDamage(){
+    if(wrapped)return;wrapped=true;const inner=session.damage;
+    session.damage=n=>{
+      if(gg.done||!(n>=session.health)||['reviving','gameover'].includes(session.phase)||session.effects.invulnerable>session.time)return inner.call(session,n);
+      session.drinking=null;session.drinkLeft=0;session.cancelReload?.();session.health=0;session.phase='reviving';session.reviveLeft=DOWN_SECS;
+      queueMicrotask(()=>api.announce?.('Down',gg.i>0?'BACK ONE GUN':'ON YOUR FEET IN '+DOWN_SECS+' S',2.5));   // after the engine's own QUICK REVIVE line
+      return true;
+    };
+  }
+  host.on('ready',()=>{wrapDamage();subscribe();send('all',{a:'hello'});send('all',{a:'lvl',i:gg.i,n:N});});
   host.on('start',()=>{subscribe();gg.t0=session.time;});
 
   function win(){const secs=session.time-gg.t0;send('all',{a:'win',secs});finish(true,null,secs);}

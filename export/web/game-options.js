@@ -24,7 +24,6 @@ export const OPTIONS=[
   {id:'ggOrder',only:'gungame',group:'Gun Game',name:'Order',def:'fixed',fmt:c=>c,choices:[['fixed','Pack order','Each gun once, in the pack\'s order'],['pair','Gun, then packed','Each gun, then its Pack-a-Punched version'],['half','All, then all packed','The whole ladder, then all of it again Pack-a-Punched']]},
   {id:'ggPts',only:'gungame',group:'Gun Game',name:'Points per gun',def:1000,fmt:c=>c+' points a gun',choices:[500,1000,2000,3000].map(n=>[n,n.toLocaleString('en-US'),n===500?'Points you earn on a gun before you move on to the next':''])},
   {id:'ggLen',only:'gungame',group:'Gun Game',name:'Guns',def:15,fmt:c=>c==='All'?'every gun':c+' guns',choices:[[10,'10','A preset pack picks 10 guns, spread over its classes'],[15,'15',''],[20,'20',''],[0,'All','Every gun of a preset pack (custom packs always use all of theirs)']]},
-  {id:'ggDown',only:'gungame',group:'Gun Game',name:'Going down',def:0,fmt:()=>'down = back a gun',choices:[[0,'Keep your gun',''],[1,'Back one gun','Going down sends you back one gun and clears your points on it']]},
 ];
 // Modes (2026-12-09): the Play screen's switch. A mode other than survival sets no best-round records.
 export const MODES=[['survival','Survival','Survive the night, round after round'],['gungame','Gun Game','Climb a ladder of guns: earn points on each to move to the next; the last gun wins']];
@@ -95,7 +94,7 @@ export function clean(o){
 }
 export const isDefault=o=>{const d=defaults();o=clean(o);return o.mode==='survival'&&OPTIONS.every(x=>!shown(x,o)||o[x.id]===d[x.id])&&!o.mut.length&&sameSet(o.drops,d.drops);};
 // compact and readable: d=hardened.r=10.p=5000.m=headshots+sprinters (defaults left out)
-const SHORT={difficulty:'d',round:'r',points:'p',perks:'k',box:'b',revive:'v',brk:'t',zc:'z',dogs:'g',earn:'e',pap:'a',walls:'w',rate:'q',dur:'y',ggOrder:'O',ggPts:'P',ggLen:'N',ggDown:'D'};   // Gun Game's are capitals (M mode, G pack, L ladder)
+const SHORT={difficulty:'d',round:'r',points:'p',perks:'k',box:'b',revive:'v',brk:'t',zc:'z',dogs:'g',earn:'e',pap:'a',walls:'w',rate:'q',dur:'y',ggOrder:'O',ggPts:'P',ggLen:'N'};   // Gun Game's are capitals (M mode, G pack, L ladder)
 export function encodeOpts(o){
   o=clean(o);const d=defaults();
   const parts=OPTIONS.filter(x=>shown(x,o)&&o[x.id]!==d[x.id]).map(x=>SHORT[x.id]+'='+o[x.id]);if(o.mut.length)parts.push('m='+o.mut.join('+'));
