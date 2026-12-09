@@ -18,6 +18,8 @@ export const OPTIONS=[
   {id:'box',group:'Map',name:'Mystery Box',def:1,fmt:()=>'Mystery Box off',choices:[[1,'On',''],[0,'Off','The box can\'t be used']]},
   {id:'pap',group:'Map',name:'Pack-a-Punch',def:1,fmt:()=>'Pack-a-Punch off',choices:[[1,'On',''],[0,'Off','No weapon upgrades']]},
   {id:'walls',group:'Map',name:'Wall buys',def:1,fmt:()=>'Wall buys off',choices:[[1,'On',''],[0,'Off','Guns come from the box only (ammo still sells)']]},
+  {id:'rate',group:'Power-ups',name:'Drop rate',def:100,fmt:c=>c+' drop rate',choices:[[50,'0.5x','Half as many drops, at most 2 a round'],[100,'1x',''],[200,'2x','Twice the drops, up to 8 a round · no records',1]]},
+  {id:'dur',group:'Power-ups',name:'Duration',def:100,fmt:c=>c+' power-up time',choices:[[50,'0.5x','Timed power-ups last half as long'],[100,'1x',''],[200,'2x','Timed power-ups last twice as long · no records',1]]},
 ];
 export const MUTATORS=[
   ['headshots','Headshots Only','Only hits to the head hurt zombies'],
@@ -31,9 +33,10 @@ export const MUTATORS=[
   ['pistols','Pistols Only','Wall buys and the box give pistols only'],
   ['classic','Classic','No classes, gobblegums or Bloodstreaks'],
 ];
-// Power-ups zombies can drop (the picker under Zombies, 2026-12-08): [id, name, tip, code, std]; std = in the normal drop
-// deck (rules.js PowerupDirector.types). Non-standard ones (the gobblegums' Free Perk) only drop when switched on, and
-// then the match sets no records. Icons: icons/powerups/<id>.webp (.tools/build-powerup-icons.py).
+// Power-ups zombies can drop (the picker under Power-ups, 2026-12-08): [id, name, tip, code, kind]. kind 1 = in the normal
+// drop deck (rules.js PowerupDirector.types); 0 = EXTRA, only drops when switched on, and then the match sets no records;
+// -1 = BAD (red, hurts whoever grabs it; records stay on). The extras and bad ones are mods/game-options/drops.js (the Free
+// Perk is the gobblegums'). Icons: icons/powerups/<id>.webp (.tools/build-powerup-icons.py, .tools/build-powerup-icons-own.mjs).
 export const POWERUPS=[
   ['nuke','Nuke','Kills every zombie on the map · 400 points','n',1],
   ['insta_kill','Insta-Kill','30 s of one-hit kills','i',1],
@@ -42,8 +45,15 @@ export const POWERUPS=[
   ['carpenter','Carpenter','Rebuilds every window · 200 points','c',1],
   ['fire_sale','Fire Sale','30 s of a 10-point Mystery Box at every spot','f',1],
   ['free_perk','Free Perk','A random perk you don\'t have (normally only from gobblegums) · no records','p',0],
+  ['bonus_points','Bonus Points','250 to 750 points for whoever grabs it · no records','b',0],
+  ['zombie_blood','Zombie Blood','20 s where zombies lose you and wander off, and nothing hurts you · no records','z',0],
+  ['bonfire_sale','Bonfire Sale','30 s of Pack-a-Punch for 1000 · no records','o',0],
+  ['lose_points','Lose Points','Red · takes 10% of your points (at least 100)','l',-1],
+  ['empty_clip','Empty Clip','Red · empties every magazine you carry','e',-1],
+  ['lose_perk','Lose Perk','Red · takes a random perk you hold','k',-1],
 ];
-export const STD_DROPS=POWERUPS.filter(p=>p[4]).map(p=>p[0]);
+export const STD_DROPS=POWERUPS.filter(p=>p[4]===1).map(p=>p[0]);
+export const GOOD_DROPS=POWERUPS.filter(p=>p[4]>=0).map(p=>p[0]);
 export const powerupIcon=id=>`icons/powerups/${id}.webp`;
 const sameSet=(a,b)=>a.length===b.length&&a.every(x=>b.includes(x));
 export const EXCLUSIVE=[['sprinters','walkers']];   // picking one drops the other
@@ -61,7 +71,7 @@ export function clean(o){
 }
 export const isDefault=o=>{const d=defaults();o=clean(o);return OPTIONS.every(x=>o[x.id]===d[x.id])&&!o.mut.length&&sameSet(o.drops,d.drops);};
 // compact and readable: d=hardened.r=10.p=5000.m=headshots+sprinters (defaults left out)
-const SHORT={difficulty:'d',round:'r',points:'p',perks:'k',box:'b',revive:'v',brk:'t',zc:'z',dogs:'g',earn:'e',pap:'a',walls:'w'};
+const SHORT={difficulty:'d',round:'r',points:'p',perks:'k',box:'b',revive:'v',brk:'t',zc:'z',dogs:'g',earn:'e',pap:'a',walls:'w',rate:'q',dur:'y'};
 export function encodeOpts(o){
   o=clean(o);const d=defaults();
   const parts=OPTIONS.filter(x=>o[x.id]!==d[x.id]).map(x=>SHORT[x.id]+'='+o[x.id]);if(o.mut.length)parts.push('m='+o.mut.join('+'));
@@ -82,7 +92,7 @@ export function rewards(o){
   o=clean(o);const diff=DIFFICULTY[o.difficulty]??DIFFICULTY.normal,notes=[];
   let xp=diff.xp;if(diff.xp>1)notes.push(`+${Math.round((diff.xp-1)*100)}% XP`);
   if(o.points>1500||o.earn>100){xp*=.5;notes.push(o.earn>100?'half XP (points earned)':'half XP (starting points)');}
-  const easy=OPTIONS.some(x=>x.choices.find(([v])=>v===o[x.id])?.[3])||o.drops.some(id=>!STD_DROPS.includes(id));
+  const easy=OPTIONS.some(x=>x.choices.find(([v])=>v===o[x.id])?.[3])||o.drops.some(id=>POWERUPS.find(p=>p[0]===id)[4]===0);   // bad ones don't make it easier
   const record=o.round===1&&!o.mut.length&&!easy;if(!record)notes.push('no records');
   return {xp,record,custom:!isDefault(o),notes};
 }

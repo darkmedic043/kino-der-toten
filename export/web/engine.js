@@ -474,7 +474,7 @@ function hud(){   // (2026-10-17) text and style written only when they change: 
   if(toastUntil<s.time)T('toast','');if(announcementUntil<s.time)$('announcement').style.opacity=0;
   const perks=map.perkInfo??perkInfo,perkHtml=[...s.perks].filter(id=>perks[id]).map(id=>`<span class="perk" title="${perks[id].name}" style="background:${perks[id].color}">${perks[id].icon}</span>`).join('');if($('perks').innerHTML!==perkHtml)$('perks').innerHTML=perkHtml;
   const extra=map.hudEffects?.()??'';
-  const effectHtml=Object.entries(s.effects).filter(([k,t])=>t>s.time&&powerupNames[k]).map(([k,t])=>`<span class="powerup-timer ${t-s.time<5&&Math.floor(s.time*4)%2?'expiring':''}"><img src="${data.powerups[k].icon}" alt="${powerupNames[k]}"><span>${Math.ceil(t-s.time)}s</span></span>`).join('')+extra;if($('effects').innerHTML!==effectHtml)$('effects').innerHTML=effectHtml;
+  const effectHtml=Object.entries(s.effects).filter(([k,t])=>t>s.time&&(powerupNames[k]||data.powerups[k]?.timer)).map(([k,t])=>`<span class="powerup-timer ${t-s.time<5&&Math.floor(s.time*4)%2?'expiring':''}"><img src="${data.powerups[k].icon}" alt="${powerupNames[k]??data.powerups[k].name}"><span>${Math.ceil(t-s.time)}s</span></span>`).join('')+extra;if($('effects').innerHTML!==effectHtml)$('effects').innerHTML=effectHtml;
   const where=map.location?.();if(where!=null&&$('location'))T('location',where);
   T('objective',map.objective?.()??'');
   if(debugVisible)T('debug',`${fps} FPS · ${renderer.info.render.calls} calls\n${camera.position.toArray().map(v=>v.toFixed(1)).join(', ')}\n${enemies.list.length} enemies · ${world.navDisabled?.size??0} blocked polygons`);

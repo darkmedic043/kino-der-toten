@@ -9,7 +9,7 @@ import { applyGlow, tickGlow } from './mods/bo3-weapons/glow.js';
 import { poseIdle } from './mods/bo3-weapons/pose.js';
 import { renderSettings } from './settings.js';
 import { startSocial, onSocial, request, accept, decline, cancel, remove, statusText, setPartyMe, partyInvite, partyJoin, partyLeave, partyKick, partyMap, partyOpts, partyStart, partyCancel } from './social.js';
-import { OPTIONS, MUTATORS, EXCLUSIVE, POWERUPS, STD_DROPS, powerupIcon, defaults, encodeOpts, decodeOpts, describe, rewards } from './game-options.js';   // the Play screen's GAME OPTIONS (menu revamp phase 3)
+import { OPTIONS, MUTATORS, EXCLUSIVE, POWERUPS, STD_DROPS, GOOD_DROPS, powerupIcon, defaults, encodeOpts, decodeOpts, describe, rewards } from './game-options.js';   // the Play screen's GAME OPTIONS (menu revamp phase 3)
 import { mergePatch, resolveWeapons, withCore, isCoreMod } from './mod-loader.js';
 import { loadProfile, saveProfile, loadProgression, soonLocked, packLocked, passLocked, ownsItem, xpToNext, levelNeed, unlocks, validLoadout, cloudReady, unlockLevel, unlockLvl, gunsmithLevel, rarityOf, isPistol, isRelic, relicLocked, noBox, boxItems, setBoxItem, boxMin } from './profile.js';
 import { loadCatalog as loadGunsmith, renderGunsmith, GUNSMITH_CSS } from './mods/weapon-levels/gunsmith.js';
@@ -456,24 +456,26 @@ const soloOpts=()=>decodeOpts(store.get('kino.menu.opts')??'');
 const curOpts=()=>inGroup()?decodeOpts(partyNow().opts):soloOpts();
 const optsLocked=()=>inGroup()&&!isLeader();
 // Power-ups: which ones zombies can drop, each with its picture (icons/powerups, rendered from the drop models), the
-// presets DEFAULT (the normal six) and OFF, and extras that never drop normally (Free Perk), marked EXTRA
+// presets DEFAULT (the normal six), OFF and ALL (every good one), extras that never drop normally (Free Perk, Bonus Points,
+// Zombie Blood, Bonfire Sale) marked EXTRA, and bad ones (red drops that hurt, mods/game-options/drops.js) marked BAD
 function dropsRow(o,lock){
   const same=a=>a.length===o.drops.length&&a.every(x=>o.drops.includes(x)),dis=lock?' disabled':'';
-  return `<div class="opt-row opt-drops"><span class="opt-name">Power-ups</span><div class="opt-chips">`
+  return `<div class="opt-row opt-drops"><span class="opt-name">Drops</span><div class="opt-chips">`
     +`<button type="button" class="opt-preset${same(STD_DROPS)?' on':''}" data-pp="default" title="The normal six"${dis}>Default</button>`
     +`<button type="button" class="opt-preset${!o.drops.length?' on':''}" data-pp="off" title="Zombies drop nothing"${dis}>Off</button>`
-    +POWERUPS.map(([id,name,tip,,std])=>`<button type="button" class="opt-pu${o.drops.includes(id)?' on':''}" data-pu="${id}" title="${esc(tip)}"${dis}><img src="${powerupIcon(id)}" alt="">${esc(name)}${std?'':'<i>EXTRA</i>'}</button>`).join('')
+    +`<button type="button" class="opt-preset${same(GOOD_DROPS)?' on':''}" data-pp="all" title="Every good power-up, the extras too (no records)"${dis}>All</button>`
+    +POWERUPS.map(([id,name,tip,,std])=>`<button type="button" class="opt-pu${o.drops.includes(id)?' on':''}" data-pu="${id}" title="${esc(tip)}"${dis}><img src="${powerupIcon(id)}" alt="">${esc(name)}${std===1?'':std?'<i class="bad">BAD</i>':'<i>EXTRA</i>'}</button>`).join('')
     +`</div></div>`;
 }
 function renderOpts(){
   const el=$('opts-body');if(!el)return;const o=curOpts(),lock=optsLocked(),r=rewards(o);
-  el.innerHTML=OPTIONS.map((x,i)=>`${x.group!==OPTIONS[i-1]?.group?`<h4 class="opt-group">${esc(x.group)}</h4>`:''}<div class="opt-row"><span class="opt-name">${esc(x.name)}</span><div class="opt-chips">${x.choices.map(([v,label,tip])=>`<button type="button" class="${o[x.id]===v?'on':''}" data-o="${x.id}" data-v="${esc(String(v))}" title="${esc(tip)}"${lock?' disabled':''}>${esc(label)}</button>`).join('')}</div></div>${x.group==='Zombies'&&OPTIONS[i+1]?.group!=='Zombies'?dropsRow(o,lock):''}`).join('')
+  el.innerHTML=OPTIONS.map((x,i)=>`${x.group!==OPTIONS[i-1]?.group?`<h4 class="opt-group">${esc(x.group)}</h4>${x.group==='Power-ups'?dropsRow(o,lock):''}`:''}<div class="opt-row"><span class="opt-name">${esc(x.name)}</span><div class="opt-chips">${x.choices.map(([v,label,tip])=>`<button type="button" class="${o[x.id]===v?'on':''}" data-o="${x.id}" data-v="${esc(String(v))}" title="${esc(tip)}"${lock?' disabled':''}>${esc(label)}</button>`).join('')}</div></div>`).join('')
     +`<h4 class="opt-group">Mutators</h4><div class="opt-row"><span class="opt-name">Any number</span><div class="opt-chips">${MUTATORS.map(([id,label,tip])=>`<button type="button" class="${o.mut.includes(id)?'on':''}" data-m="${id}" title="${esc(tip)}"${lock?' disabled':''}>${esc(label)}</button>`).join('')}</div></div>`;
   const tip=OPTIONS.map(x=>o[x.id]!==x.def&&x.choices.find(([v])=>v===o[x.id])?.[2]).filter(Boolean).concat(o.drops.length?o.drops.filter(id=>!STD_DROPS.includes(id)).map(id=>POWERUPS.find(p=>p[0]===id)[2]):['Zombies drop no power-ups'],o.mut.map(id=>MUTATORS.find(m=>m[0]===id)[2]));
   $('opts-foot').innerHTML=`${lock?'<b>Set by the party leader.</b> ':''}${r.custom?'<span class="opt-custom">CUSTOM GAME</span> ':''}${esc(r.notes.join(' · ')||'Standard rewards')}${tip.length?`<small>${esc(tip.join(' · '))}</small>`:''}`;
   for(const b of el.querySelectorAll('[data-o]'))b.onclick=()=>{const x=OPTIONS.find(x=>x.id===b.dataset.o),v=x.choices.find(([v])=>String(v)===b.dataset.v)[0];setOpts({...curOpts(),[x.id]:v});};
   for(const b of el.querySelectorAll('[data-pu]'))b.onclick=()=>{const o=curOpts(),id=b.dataset.pu;setOpts({...o,drops:o.drops.includes(id)?o.drops.filter(x=>x!==id):[...o.drops,id]});};
-  for(const b of el.querySelectorAll('[data-pp]'))b.onclick=()=>setOpts({...curOpts(),drops:b.dataset.pp==='off'?[]:STD_DROPS.slice()});
+  for(const b of el.querySelectorAll('[data-pp]'))b.onclick=()=>setOpts({...curOpts(),drops:b.dataset.pp==='off'?[]:b.dataset.pp==='all'?GOOD_DROPS.slice():STD_DROPS.slice()});
   for(const b of el.querySelectorAll('[data-m]'))b.onclick=()=>{const o=curOpts(),id=b.dataset.m;const off=EXCLUSIVE.flatMap(p=>p.includes(id)?p.filter(x=>x!==id):[]);setOpts({...o,mut:o.mut.includes(id)?o.mut.filter(x=>x!==id):[...o.mut.filter(x=>!off.includes(x)),id]});};
 }
 function setOpts(o){if(optsLocked())return;store.set('kino.menu.opts',encodeOpts(o));if(isLeader())partyOpts(encodeOpts(o));renderOpts();renderStart();}

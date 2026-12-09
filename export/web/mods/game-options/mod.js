@@ -6,13 +6,16 @@ import { readOpts, rewards, describe, DIFFICULTY } from '../../game-options.js';
 import { zombieHealth, roundPopulation } from '../../rules.js';
 import { weaponClass } from '../weapon-levels/camo.js';
 import { PERKS } from '../terminal-booth/desktop.js';
+import { addDropDefs, installDrops, DROP_DEFS } from './drops.js';
 
 const O=readOpts(),R=rewards(O),D=DIFFICULTY[O.difficulty]??DIFFICULTY.normal;
+const OWN_DROPS=O.drops.filter(id=>DROP_DEFS[id]&&!(id==='bonfire_sale'&&!O.pap));   // this mod's power-ups in the picked set (no Bonfire Sale without Pack-a-Punch)
 const isPistol=(data,id)=>{const d=data.weapons?.[id];return !!d&&weaponClass(d)==='Pistol';};
 
 export function prepare(data){
   (globalThis.kino??={}).gameOpts={...O,...R,label:describe(O)};
   if(O.points!==500)data.rules={...data.rules,zombie_score_start_1p:O.points};
+  if(OWN_DROPS.length)addDropDefs(data,OWN_DROPS);
   if(O.mut.includes('pistols')&&data.boxPool){const p=data.boxPool.filter(id=>data.equipment?.[id]||isPistol(data,id));if(p.length)data.boxPool=p;}
   return data;
 }
@@ -39,7 +42,8 @@ export default function setup(api){
   // power-ups: the picker's set becomes the drop deck (rules.js PowerupDirector.types); a type no loaded mod defines (Free
   // Perk without gobblegums, as in Classic) is left out. The director is made anew on every reset.
   const drops=O.drops.filter(id=>data.powerups?.[id]);
-  const noDrops=()=>{const d=session.drops;if(!d)return;if(!drops.length)d.tryDrop=()=>null;else d.types=drops;};
+  const noDrops=()=>{const d=session.drops;if(!d)return;if(!drops.length)d.tryDrop=()=>null;else d.types=drops;
+    if(O.rate!==100){d.rate=O.rate/100;d.increment/=d.rate;d.nextScore=session.totalScore+d.increment;}};   // drop rate: the 3% chance, the round's cap and the points between guaranteed drops
   const begin=()=>{noDogs();startRound();scale();noDrops();};
   begin();host.on('reset',begin);
 
@@ -119,6 +123,14 @@ export default function setup(api){
     session.beginPack=()=>{toast('Pack-a-Punch is off');return false;};
     const prompt=shop.packPrompt.bind(shop);shop.packPrompt=(...a)=>session.pack?prompt(...a):'Pack-a-Punch · OFF';
   }
+  // power-up duration: the timed ones the session starts (Double Points, Insta-Kill, Fire Sale; Moon's own too)
+  if(O.dur!==100){
+    const pu=session.powerup.bind(session);
+    session.powerup=(type,...a)=>{const was=session.effects[type],r=pu(type,...a),t=session.effects[type];
+      if(t!==was&&t>session.time)session.effects[type]=session.time+(t-session.time)*O.dur/100;return r;};
+  }
+  // the extra and bad power-ups (drops.js; after Pack-a-Punch off so Bonfire Sale wraps the real beginPack)
+  if(OWN_DROPS.length)installDrops(api,OWN_DROPS,O.dur/100);
   // CUSTOM GAME on the pause menu and the results
   const tag=document.createElement('div');tag.id='custom-game';tag.textContent='CUSTOM GAME · '+describe(O);
   tag.style.cssText='font-size:9px;letter-spacing:3px;color:#f3a33a;margin:10px 0 -4px';

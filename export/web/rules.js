@@ -38,8 +38,8 @@ export class PowerupDirector {
   }
   tryDrop(s,{playable=true,kind='zombie',destroyedWindows=0,boxMoves=0}={}){
     this.observe(s);
-    if(!playable||kind==='dog'||this.count>=(s.data.rules.zombie_powerup_drop_max_per_round??4))return null;
-    if(s.random()>=.03&&!this.pending)return null;
+    if(!playable||kind==='dog'||this.count>=Math.max(1,Math.round((s.data.rules.zombie_powerup_drop_max_per_round??4)*(this.rate??1))))return null;
+    if(s.random()>=.03*(this.rate??1)&&!this.pending)return null;   // this.rate: the game options' drop rate
     const types=this.types??DROP_TYPES;   // this.types: the game options' power-up picker (mods/game-options)
     for(let attempts=0;attempts<types.length*2;attempts++){
       if(!this.deck.length){this.deck=types.slice();for(let i=this.deck.length-1;i>0;i--){const j=Math.floor(s.random()*(i+1));[this.deck[i],this.deck[j]]=[this.deck[j],this.deck[i]];}}

@@ -143,7 +143,7 @@ button.pslot.open:hover,button.pslot.open:focus-visible{outline:0;color:var(--te
 .opt-chips button[disabled]{cursor:default;opacity:.55}.opt-chips button.on[disabled]{opacity:1}
 .opt-chips .opt-pu{display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 5px}.opt-chips .opt-pu img{width:26px;height:26px;object-fit:contain;opacity:.45;filter:grayscale(1)}
 .opt-chips .opt-pu.on img{opacity:1;filter:none}.opt-chips .opt-pu i{font-style:normal;font-size:8px;letter-spacing:1.5px;color:#f3a33a;border:1px solid #f3a33a66;padding:1px 3px}
-.opt-chips .opt-preset{font-weight:700}.opt-drops .opt-preset+.opt-preset{margin-right:8px}
+.opt-chips .opt-pu i.bad{color:#ff5a4a;border-color:#ff5a4a66}.opt-chips .opt-preset{font-weight:700}.opt-drops .opt-preset+.opt-preset{margin-right:8px}
 .opts-panel footer{display:flex;align-items:center;gap:10px;max-width:900px;margin-top:4px}
 .opts-panel footer p{flex:1;margin:0;font-size:12px;color:#f3c27a;line-height:1.5}.opts-panel footer p small{display:block;color:var(--dim);font-size:10px}
 .opts-panel footer p b{color:var(--text)}.opt-custom{display:inline-block;padding:1px 6px;border:1px solid #f3a33a;color:#f3a33a;font-size:9px;letter-spacing:2px;margin-right:4px}
