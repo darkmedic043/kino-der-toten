@@ -363,10 +363,10 @@ const shop={
     if(owned)owned.reserve=owned.upgraded?d.upgrade?.maxAmmo??d.maxAmmo:d.maxAmmo;
     else {session.giveWeapon(d.id);equipView();}toast(owned?'Ammo replenished':d.name);wallChalk?.bought(id,camera.position);return true;
   },
-  perkPrompt(id){const p=perkInfo[id];if(!p)return '';return session.perks.has(id)?p.name+' equipped':!session.power&&id!=='specialty_quickrevive'?'The power must be activated':p.name+' · '+session.perkPrice;},
+  perkPrompt(id){const p=perkInfo[id];if(!p)return '';return session.perks.has(id)?p.name+' equipped':!session.power&&id!=='specialty_quickrevive'?'The power must be activated':p.name+' · '+(session.priceOfPerk?.(id)??session.perkPrice);},
   buyPerk(id){
     const p=perkInfo[id];if(!p||session.perks.has(id)||(!session.power&&id!=='specialty_quickrevive'))return false;
-    if(id==='specialty_quickrevive'&&session.revives>=3){toast('Quick Revive is depleted');return false;}const price=session.perkPrice;if(session.points<price){toast('Not enough points');return false;}
+    if(id==='specialty_quickrevive'&&session.revives>=3){toast('Quick Revive is depleted');return false;}const price=session.priceOfPerk?.(id)??session.perkPrice;if(session.points<price){toast('Not enough points');return false;}
     if(!session.drink(id)||!pay(price))return false;session.markBought?.(id);primary=false;primaryPressed=false;ads=false;burstLeft=0;reloadShot=false;perkDrink.start(id,view);toast(p.name);audio.play(id);return true;
   },
   boxPrompt(e){const roll=mysteryBox.at(e);return roll?(roll.ready?(roll.teddy?'The Mystery Box is moving…':'Take '+(data.weapons[roll.weapon]??data.equipment[roll.weapon]).name):'Choosing your weapon…'):'Mystery Box · '+(session.effects.fire_sale>session.time?10:950);},

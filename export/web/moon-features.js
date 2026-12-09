@@ -101,7 +101,7 @@ export class MoonFeatures {
       if(s.perks.has(t.perk))return p.name+' equipped'+(s.hacker&&!s.permanentPerks?' · Hold F to refund':'');
       if(t.perk==='specialty_quickrevive'&&s.revives>=3&&!s.permanentPerks)return 'Quick Revive exhausted';
       if(!s.power&&s.area!=='earth'&&t.perk!=='specialty_quickrevive')return p.name+' · Requires power';
-      return p.name+' · '+s.perkPrice+(s.perks.size>=4?' · Four-perk limit':'');
+      return p.name+' · '+(s.priceOfPerk?.(t.perk)??s.perkPrice)+(s.perks.size>=4?' · Four-perk limit':'');
     }
     if(t.kind==='box'){
       if(!this.box.available(t.e))return '';

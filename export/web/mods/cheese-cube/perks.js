@@ -14,11 +14,11 @@ export async function setupPerks({api,world,session,host,toast,named,center,beep
     const trig=named('zombie_vending').find(e=>Math.hypot(e.origin[0]-p.at[0],e.origin[1]-p.at[1],e.origin[2]-p.at[2])<8);
     if(!trig)continue;
     const e=world.addInteraction({position:center(trig),sight:true,perk:p.id,
-      text:()=>session.perks.has(p.id)?`${p.name} equipped`:`${p.name} · ${session.perkPrice}`,
+      text:()=>session.perks.has(p.id)?`${p.name} equipped`:`${p.name} · ${session.priceOfPerk?.(p.id)??session.perkPrice}`,
       hidden:()=>false,
       use(){
         if(session.perks.has(p.id))return false;
-        const cost=session.perkPrice;if(session.points<cost){toast('Not enough points',2);return false;}
+        const cost=session.priceOfPerk?.(p.id)??session.perkPrice;if(session.points<cost){toast('Not enough points',2);return false;}
         session.spend(cost);session.markBought?.(p.id);session.perks.add(p.id);beep();sound?.(p.sting,{volume:.8});toast(`${p.name}!`,3);return true;
       }});
     e.locked=()=>!session.power&&!session.perks.has(p.id);e.lockedText='The power must be activated';

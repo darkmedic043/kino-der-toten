@@ -12,9 +12,8 @@ export const OPTIONS=[
   {id:'brk',group:'Match',name:'Round break',def:10,fmt:c=>c+' breaks',choices:[[4,'Short','4 s between rounds'],[10,'Normal','10 s between rounds'],[25,'Long','25 s between rounds']]},
   {id:'zc',group:'Zombies',name:'Zombie count',def:100,fmt:c=>c+' zombies',choices:[[50,'0.5x','Half the zombies each round · no records',1],[100,'1x',''],[150,'1.5x','Half as many again each round'],[200,'2x','Twice the zombies each round']]},
   {id:'dogs',group:'Zombies',name:'Dog rounds',def:1,fmt:()=>'No dog rounds',choices:[[1,'On',''],[0,'Off','No Hellhound rounds · no records',1]]},
-  {id:'powerups',group:'Zombies',name:'Power-ups',def:1,fmt:()=>'Power-ups off',choices:[[1,'On',''],[0,'Off','Zombies drop nothing']]},
   {id:'earn',group:'Player',name:'Points earned',def:100,fmt:c=>c+' points earned',choices:[[50,'0.5x','Every kill and hit pays half'],[100,'1x',''],[200,'2x','Every kill and hit pays double · half XP, no records',1]]},
-  {id:'perks',group:'Player',name:'Perk limit',def:0,fmt:c=>c,choices:[[2,'2 perks',''],[4,'4 perks',''],[6,'6 perks',''],[0,'Unlimited','']]},
+  {id:'perks',group:'Player',name:'Perk limit',def:0,fmt:c=>c,choices:[[2,'2 perks','2 perks · each costs its own price, no price ladder'],[4,'4 perks','4 perks · each costs its own price, no price ladder'],[6,'6 perks','6 perks · each costs its own price, no price ladder'],[0,'Unlimited','']]},
   {id:'revive',group:'Player',name:'Revive time',def:3,fmt:c=>'Revive '+c,choices:[[4,'4 s',''],[3,'3 s',''],[2,'2 s','']]},
   {id:'box',group:'Map',name:'Mystery Box',def:1,fmt:()=>'Mystery Box off',choices:[[1,'On',''],[0,'Off','The box can\'t be used']]},
   {id:'pap',group:'Map',name:'Pack-a-Punch',def:1,fmt:()=>'Pack-a-Punch off',choices:[[1,'On',''],[0,'Off','No weapon upgrades']]},
@@ -32,29 +31,47 @@ export const MUTATORS=[
   ['pistols','Pistols Only','Wall buys and the box give pistols only'],
   ['classic','Classic','No classes, gobblegums or Bloodstreaks'],
 ];
+// Power-ups zombies can drop (the picker under Zombies, 2026-12-08): [id, name, tip, code, std]; std = in the normal drop
+// deck (rules.js PowerupDirector.types). Non-standard ones (the gobblegums' Free Perk) only drop when switched on, and
+// then the match sets no records. Icons: icons/powerups/<id>.webp (.tools/build-powerup-icons.py).
+export const POWERUPS=[
+  ['nuke','Nuke','Kills every zombie on the map · 400 points','n',1],
+  ['insta_kill','Insta-Kill','30 s of one-hit kills','i',1],
+  ['double_points','Double Points','30 s of double points','x',1],
+  ['full_ammo','Max Ammo','Refills every gun and grenades','a',1],
+  ['carpenter','Carpenter','Rebuilds every window · 200 points','c',1],
+  ['fire_sale','Fire Sale','30 s of a 10-point Mystery Box at every spot','f',1],
+  ['free_perk','Free Perk','A random perk you don\'t have (normally only from gobblegums) · no records','p',0],
+];
+export const STD_DROPS=POWERUPS.filter(p=>p[4]).map(p=>p[0]);
+export const powerupIcon=id=>`icons/powerups/${id}.webp`;
+const sameSet=(a,b)=>a.length===b.length&&a.every(x=>b.includes(x));
 export const EXCLUSIVE=[['sprinters','walkers']];   // picking one drops the other
 export const DIFFICULTY={casual:{hp:.7,dmg:.7,xp:1},normal:{hp:1,dmg:1,xp:1},hardened:{hp:1.3,dmg:1.3,xp:1.1},realistic:{hp:1.6,dmg:1.6,xp:1.25,noHitmarkers:true}};
 export const CLASSIC_SKIP=['classes','gobblegums','bloodstreaks'];
-export const defaults=()=>({...Object.fromEntries(OPTIONS.map(o=>[o.id,o.def])),mut:[]});
+export const defaults=()=>({...Object.fromEntries(OPTIONS.map(o=>[o.id,o.def])),mut:[],drops:STD_DROPS.slice()});
 // any value not offered goes back to its default (the code comes from a URL anyone can edit)
 export function clean(o){
   const d=defaults(),out={};if(!o||typeof o!=='object')return d;
   for(const opt of OPTIONS)out[opt.id]=opt.choices.some(([v])=>v===o[opt.id])?o[opt.id]:d[opt.id];
   out.mut=Array.isArray(o.mut)?MUTATORS.map(([id])=>id).filter(id=>o.mut.includes(id)):[];
   for(const [a,b] of EXCLUSIVE)if(out.mut.includes(a)&&out.mut.includes(b))out.mut=out.mut.filter(x=>x!==b);
+  out.drops=Array.isArray(o.drops)?POWERUPS.map(p=>p[0]).filter(id=>o.drops.includes(id)):d.drops;
   return out;
 }
-export const isDefault=o=>{const d=defaults();o=clean(o);return OPTIONS.every(x=>o[x.id]===d[x.id])&&!o.mut.length;};
+export const isDefault=o=>{const d=defaults();o=clean(o);return OPTIONS.every(x=>o[x.id]===d[x.id])&&!o.mut.length&&sameSet(o.drops,d.drops);};
 // compact and readable: d=hardened.r=10.p=5000.m=headshots+sprinters (defaults left out)
-const SHORT={difficulty:'d',round:'r',points:'p',perks:'k',powerups:'u',box:'b',revive:'v',brk:'t',zc:'z',dogs:'g',earn:'e',pap:'a',walls:'w'};
+const SHORT={difficulty:'d',round:'r',points:'p',perks:'k',box:'b',revive:'v',brk:'t',zc:'z',dogs:'g',earn:'e',pap:'a',walls:'w'};
 export function encodeOpts(o){
   o=clean(o);const d=defaults();
   const parts=OPTIONS.filter(x=>o[x.id]!==d[x.id]).map(x=>SHORT[x.id]+'='+o[x.id]);if(o.mut.length)parts.push('m='+o.mut.join('+'));
+  if(!sameSet(o.drops,d.drops))parts.push('u='+(o.drops.map(id=>POWERUPS.find(p=>p[0]===id)[3]).join('')||'0'));   // u=nixa, u=0 = none
   return parts.join('.');
 }
 export function decodeOpts(code){
   const o={},long=Object.fromEntries(Object.entries(SHORT).map(([k,v])=>[v,k]));
   for(const part of String(code||'').split('.')){const [k,v]=part.split('=');if(k==='m'){o.mut=String(v||'').split(/[+ ]/);continue;}
+    if(k==='u'){o.drops=v==='1'?STD_DROPS.slice():POWERUPS.filter(p=>String(v||'').includes(p[3])).map(p=>p[0]);continue;}   // u=0/u=1: the old Off/On switch
     const id=long[k];if(!id)continue;o[id]=id==='difficulty'?v:Number(v);}
   return clean(o);
 }
@@ -65,7 +82,7 @@ export function rewards(o){
   o=clean(o);const diff=DIFFICULTY[o.difficulty]??DIFFICULTY.normal,notes=[];
   let xp=diff.xp;if(diff.xp>1)notes.push(`+${Math.round((diff.xp-1)*100)}% XP`);
   if(o.points>1500||o.earn>100){xp*=.5;notes.push(o.earn>100?'half XP (points earned)':'half XP (starting points)');}
-  const easy=OPTIONS.some(x=>x.choices.find(([v])=>v===o[x.id])?.[3]);
+  const easy=OPTIONS.some(x=>x.choices.find(([v])=>v===o[x.id])?.[3])||o.drops.some(id=>!STD_DROPS.includes(id));
   const record=o.round===1&&!o.mut.length&&!easy;if(!record)notes.push('no records');
   return {xp,record,custom:!isDefault(o),notes};
 }
@@ -74,6 +91,8 @@ export function describe(o){
   o=clean(o);const d=defaults(),bits=[];
   for(const x of OPTIONS){if(o[x.id]===d[x.id])continue;const c=x.choices.find(([v])=>v===o[x.id]);
     bits.push(x.fmt(c[1]));}
+  if(!sameSet(o.drops,d.drops)){const off=STD_DROPS.filter(id=>!o.drops.includes(id)),add=o.drops.filter(id=>!STD_DROPS.includes(id)),nm=id=>POWERUPS.find(p=>p[0]===id)[1];
+    bits.push(!o.drops.length?'Power-ups off':off.length===STD_DROPS.length?'Power-ups: '+add.map(nm).join(', ')+' only':[off.length?'No '+off.map(nm).join(', '):'',add.length?'+'+add.map(nm).join(', '):''].filter(Boolean).join(' · '));}
   for(const id of o.mut)bits.push(MUTATORS.find(m=>m[0]===id)[1]);
   return bits.join(' · ')||'Standard rules';
 }

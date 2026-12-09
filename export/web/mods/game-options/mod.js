@@ -5,6 +5,7 @@
 import { readOpts, rewards, describe, DIFFICULTY } from '../../game-options.js';
 import { zombieHealth, roundPopulation } from '../../rules.js';
 import { weaponClass } from '../weapon-levels/camo.js';
+import { PERKS } from '../terminal-booth/desktop.js';
 
 const O=readOpts(),R=rewards(O),D=DIFFICULTY[O.difficulty]??DIFFICULTY.normal;
 const isPistol=(data,id)=>{const d=data.weapons?.[id];return !!d&&weaponClass(d)==='Pistol';};
@@ -35,8 +36,10 @@ export default function setup(api){
     const next=session.nextRound.bind(session);
     session.nextRound=(...a)=>{const r=next(...a);scale();if(O.brk!==10&&session.phase==='preparing')session.countdown=O.brk;return r;};
   }
-  // power-ups off: the director is made anew on every reset
-  const noDrops=()=>{if(!O.powerups&&session.drops)session.drops.tryDrop=()=>null;};
+  // power-ups: the picker's set becomes the drop deck (rules.js PowerupDirector.types); a type no loaded mod defines (Free
+  // Perk without gobblegums, as in Classic) is left out. The director is made anew on every reset.
+  const drops=O.drops.filter(id=>data.powerups?.[id]);
+  const noDrops=()=>{const d=session.drops;if(!d)return;if(!drops.length)d.tryDrop=()=>null;else d.types=drops;};
   const begin=()=>{noDogs();startRound();scale();noDrops();};
   begin();host.on('reset',begin);
 
@@ -85,6 +88,10 @@ export default function setup(api){
     const drink=session.drink.bind(session),full=id=>!session.perks.has(id)&&session.perks.size>=O.perks;
     session.drink=(id,...a)=>{if(full(id)){toast(`Perk limit reached (${O.perks})`);return false;}return drink(id,...a);};
     const prompt=shop.perkPrompt.bind(shop);shop.perkPrompt=id=>full(id)?`Perk limit reached · ${O.perks}`:prompt(id);
+    // no price ladder: every perk costs its own classic price (session.priceOfPerk sets perkFor; a price asked without a
+    // perk, the Wunderfizz's, is the flat 2500). Research's Kick Back wraps this getter (that mod loads later).
+    const own=id=>PERKS.find(p=>p.id===id)?.price??api.perkInfo?.[id]?.price??2500;
+    Object.defineProperty(session,'perkPrice',{configurable:true,get(){return this.perkFor?own(this.perkFor):2500;}});
   }
   // Mystery Box off
   if(!O.box){

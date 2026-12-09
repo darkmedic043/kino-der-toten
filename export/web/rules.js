@@ -28,6 +28,7 @@ export function makeWeapon(def, full=false) {
 }
 // _zombiemode_powerups.gsc and zombie_theater.gsc: shuffled drop deck,
 // 3% random chance, growing earned-score threshold and four drops per round.
+export const DROP_TYPES=['nuke','insta_kill','double_points','full_ammo','carpenter','fire_sale'];
 export class PowerupDirector {
   constructor(session){this.reset(session);}
   reset(s){this.round=s.round;this.count=0;this.deck=[];this.pending=false;this.increment=s.data.rules.zombie_powerup_drop_increment??2000;this.nextScore=s.totalScore+this.increment;}
@@ -39,7 +40,7 @@ export class PowerupDirector {
     this.observe(s);
     if(!playable||kind==='dog'||this.count>=(s.data.rules.zombie_powerup_drop_max_per_round??4))return null;
     if(s.random()>=.03&&!this.pending)return null;
-    const types=['nuke','insta_kill','double_points','full_ammo','carpenter','fire_sale'];
+    const types=this.types??DROP_TYPES;   // this.types: the game options' power-up picker (mods/game-options)
     for(let attempts=0;attempts<types.length*2;attempts++){
       if(!this.deck.length){this.deck=types.slice();for(let i=this.deck.length-1;i>0;i--){const j=Math.floor(s.random()*(i+1));[this.deck[i],this.deck[j]]=[this.deck[j],this.deck[i]];}}
       const type=this.deck.shift();
@@ -79,6 +80,9 @@ export class Session {
   // Only perks you paid for raise the price (user, 2026-10-16): free ones (gobblegums, Easter eggs, Moon's random perk,
   // cheats) don't. boughtPerks is marked by the paid paths (engine buyPerk, Moon buyPerk, Cheese Cube's machines);
   // a perk lost on going down forgets it was bought.
+  // the price of one perk: perkPrice with this.perkFor set, for a getter that prices perks one by one (the game options'
+  // perk limit charges each perk's own price, mods/game-options)
+  priceOfPerk(id){this.perkFor=id;try{return this.perkPrice;}finally{this.perkFor=null;}}
   get perkPrice(){const b=this.boughtPerks??=new Set();let n=0;for(const p of this.perks)if(b.has(p))n++;if(this.drinking&&!this.perks.has(this.drinking)&&b.has(this.drinking))n++;return perkPrice(n);}
   markBought(id){(this.boughtPerks??=new Set()).add(id);}
   addPoints(n){const value=n*(this.effects.double_points>this.time?2:1);this.points+=value;this.totalScore+=value;}

@@ -45,8 +45,8 @@ export class MoonSession extends Session {
     const p=MOON_PERKS[id];
     if(!p||!this.canAct||this.perks.has(id)||(!free&&this.perks.size>=4)||
        (!free&&id==='specialty_quickrevive'&&this.revives>=3)||
-       (!free&&!this.power&&this.area!=='earth'&&id!=='specialty_quickrevive')||(!free&&this.points<this.perkPrice))return false;
-    const price=this.perkPrice;if(!this.drink(id))return false;
+       (!free&&!this.power&&this.area!=='earth'&&id!=='specialty_quickrevive')||(!free&&this.points<this.priceOfPerk(id)))return false;
+    const price=this.priceOfPerk(id);if(!this.drink(id))return false;
     if(!free){this.spend(price);this.markBought?.(id);}return true;
   }
   losePerk(id){
