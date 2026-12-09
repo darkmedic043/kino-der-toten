@@ -9,7 +9,7 @@ import { applyGlow, tickGlow } from './mods/bo3-weapons/glow.js';
 import { poseIdle } from './mods/bo3-weapons/pose.js';
 import { renderSettings } from './settings.js';
 import { startSocial, onSocial, request, accept, decline, cancel, remove, statusText, setPartyMe, partyInvite, partyJoin, partyLeave, partyKick, partyMap, partyOpts, partyStart, partyCancel } from './social.js';
-import { OPTIONS, MUTATORS, EXCLUSIVE, POWERUPS, STD_DROPS, GOOD_DROPS, powerupIcon, defaults, encodeOpts, decodeOpts, describe, rewards } from './game-options.js';   // the Play screen's GAME OPTIONS (menu revamp phase 3)
+import { OPTIONS, MUTATORS, EXCLUSIVE, POWERUPS, STD_DROPS, GOOD_DROPS, powerupIcon, defaults, encodeOpts, decodeOpts, describe, rewards, shown, MODES, GG_PACKS, GG_CUSTOM, GG_KEY, ladderOf } from './game-options.js';   // the Play screen's GAME OPTIONS (menu revamp phase 3)
 import { mergePatch, resolveWeapons, withCore, isCoreMod } from './mod-loader.js';
 import { loadProfile, saveProfile, loadProgression, soonLocked, packLocked, passLocked, ownsItem, xpToNext, levelNeed, unlocks, validLoadout, cloudReady, unlockLevel, unlockLvl, gunsmithLevel, rarityOf, isPistol, isRelic, relicLocked, noBox, boxItems, setBoxItem, boxMin } from './profile.js';
 import { loadCatalog as loadGunsmith, renderGunsmith, GUNSMITH_CSS } from './mods/weapon-levels/gunsmith.js';
@@ -368,7 +368,7 @@ $('play-start').addEventListener('click',()=>launch('start'));
 for(const b of document.querySelectorAll('#tab-play [data-act]'))b.addEventListener('click',()=>b.dataset.act==='map'?openPicker():launch(b.dataset.act));
 $('mp-back').addEventListener('click',closePicker);
 $('credits-link').addEventListener('click',()=>showTab('credits'));
-addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.getElementById('gsv')&&(!$('map-picker').hidden||!$('opts-panel').hidden)){e.preventDefault();closePicker()||closeOpts();}});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.getElementById('gsv')&&(ggEdit||!$('map-picker').hidden||!$('opts-panel').hidden)){e.preventDefault();closePackEditor()||closePicker()||closeOpts();}});
 // ---- Party (menu revamp phase 2, 2026-12-08): the server keeps the party on the friends socket (social.js). Members sit at
 // the campfire (seats 1-3), the leader's map and game options are everyone's, START counts down 5 s for the whole party,
 // then the leader's page opens the co-op room (&mp=host&party=&pn=) and the others follow into it. Signed out: phase 1's
@@ -448,11 +448,13 @@ function renderStart(){   // members wait for the leader; the leader's START bec
   b.classList.toggle('waiting',inGroup()&&!isLeader());
   b.firstChild.textContent=inGroup()&&!isLeader()?'WAITING FOR LEADER ':P?.countdownAt>Date.now()&&isLeader()?'CANCEL START ':z?'START MATCH ':'EXPLORE ';
   const h=document.querySelector('#play-actions [data-act=host] small');if(h)h.textContent=lastSoc?.signedIn?'to your party':'opens a co-op lobby';
-  $('pa-opts-sum').textContent=describe(curOpts());
+  const o=curOpts();$('pa-opts-sum').textContent=describe(o);
+  const sw=$('play-mode');if(sw){sw.innerHTML=MODES.map(([k,label,tip])=>`<button type="button" data-mode="${k}" class="${o.mode===k?'on':''}" title="${esc(tip)}"${optsLocked()?' disabled':''}>${esc(label.toUpperCase())}</button>`).join('');
+    for(const b of sw.querySelectorAll('[data-mode]'))b.onclick=()=>{if(curOpts().mode!==b.dataset.mode)setOpts({...curOpts(),mode:b.dataset.mode});};}
 }
 
 // ---- Game options (menu revamp phase 3): the leader's rules for the match, ?opts= on the game page (game-options.js) ----
-const soloOpts=()=>decodeOpts(store.get('kino.menu.opts')??'');
+const soloOpts=()=>withLadder(decodeOpts(store.get('kino.menu.opts')??''));
 const curOpts=()=>inGroup()?decodeOpts(partyNow().opts):soloOpts();
 const optsLocked=()=>inGroup()&&!isLeader();
 // Power-ups: which ones zombies can drop, each with its picture (icons/powerups, rendered from the drop models), the
@@ -467,18 +469,95 @@ function dropsRow(o,lock){
     +POWERUPS.map(([id,name,tip,,std])=>`<button type="button" class="opt-pu${o.drops.includes(id)?' on':''}" data-pu="${id}" title="${esc(tip)}"${dis}><img src="${powerupIcon(id)}" alt="">${esc(name)}${std===1?'':std?'<i class="bad">BAD</i>':'<i>EXTRA</i>'}</button>`).join('')
     +`</div></div>`;
 }
+// ---- Gun Game (2026-12-09): weapon packs and the ladder the match plays (game-options.js ladderOf, mods/game-options/gungame.js) ----
+// Presets: every gun of that game you can use (bought packs, earned relics and Pass rewards only once you have them;
+// level locks don't count), pistols first and wonder weapons last, Guns picks that many spread over the list. Custom
+// packs: three saved ladders (kino.mods.gungame packs, cloud-synced), edited in the pack editor below.
+const GG_RANK=['Pistol','Submachine gun','Shotgun','Rifle','Light machine gun','Sniper rifle','Launcher','Special','Wonder weapon'],GG_MAX=40;
+const ggStore=()=>{try{const v=JSON.parse(localStorage.getItem(GG_KEY));return v&&typeof v==='object'?v:{};}catch{return {};}};
+const ggPacks=()=>{const p=ggStore().packs;return GG_CUSTOM.map((k,i)=>({name:typeof p?.[i]?.name==='string'&&p[i].name.trim()?p[i].name.slice(0,20):`Custom ${i+1}`,list:Array.isArray(p?.[i]?.list)?p[i].list.filter(id=>weapons[id.replace(/!$/,'')]).slice(0,GG_MAX):[]}));};
+function ggSave(packs){const st=ggStore();st.packs=packs;try{localStorage.setItem(GG_KEY,JSON.stringify(st));}catch{}}
+const ggUsable=w=>!gunSoon(weapons[w.id])&&!packLocked(w)&&!relicLocked(w)&&!noBox(w)&&!weapons[w.id]?.meleeSlot&&weaponClass(weapons[w.id])!=='Death Machine';
+const ggRank=id=>{const i=GG_RANK.indexOf(weaponClass(weapons[id]));return i<0?GG_RANK.length-1.5:i;};
+const ggSort=ids=>ids.map((id,i)=>({id,i})).sort((a,b)=>ggRank(a.id)-ggRank(b.id)||a.i-b.i).map(x=>x.id);
+function ggPool(pack){return ggSort(weaponList().filter(w=>ggUsable(w)&&(pack==='mix'||gameOf(w.id)?.id===pack)).map(w=>w.id));}
+const ggSpread=(ids,n)=>!n||ids.length<=n?ids:Array.from({length:n},(_,k)=>ids[Math.round(k*(ids.length-1)/(n-1))]);
+// the ladder for o's pack (only the leader's menu builds it; guests play the code they're sent)
+function withLadder(o){
+  if(o.mode!=='gungame')return o;
+  const c=GG_CUSTOM.indexOf(o.pack);
+  const ladder=c>=0?ggPacks()[c].list:ggSpread(ggPool(o.pack),o.ggLen);
+  return ladder.length||c>=0?{...o,ladder}:o;   // games.json not loaded yet: keep the last one
+}
+const ggName=e=>{const d=weapons[e.id];return d?(e.packed?(d.upgrade?.name??d.name+' • PaP'):d.name):e.id;};
+function ggRows(o,lock){
+  const dis=lock?' disabled':'',packs=ggPacks(),c=GG_CUSTOM.indexOf(o.pack),lad=ladderOf(o);
+  const chip=(k,label,n,tip)=>`<button type="button" class="${o.pack===k?'on':''}" data-ggp="${k}" title="${esc(tip)}"${dis}>${esc(label)} <small>${n}</small></button>`;
+  return `<div class="opt-row"><span class="opt-name">Weapon pack</span><div class="opt-chips">`
+    +GG_PACKS.map(([k,label])=>chip(k,label,ggPool(k).length,k==='mix'?'Every game\'s guns':`The ${label} guns you have`)).join('')
+    +packs.map((p,i)=>chip(GG_CUSTOM[i],p.name,p.list.length||'empty','Your own pack: pick its guns and their order')).join('')
+    +(c>=0&&!lock?`<button type="button" class="opt-preset" data-gge="${c}">EDIT PACK</button>`:'')
+    +`</div></div><div class="opt-row gg-row"><span class="opt-name">Ladder <small>${lad.length} guns</small></span><div class="gg-strip">`
+    +(lad.length?lad.map((e,i)=>`<span class="gg-step${e.packed?' packed':''}" title="${esc(ggName(e))}"><i class="gg-thumb" data-gt="${esc(e.id)}"></i><b>${i+1}</b>${e.packed?'<em>PAP</em>':''}<small>${esc(ggName(e))}</small></span>`).join('')
+      :`<p class="gg-empty">${c>=0?'This pack has no guns yet: EDIT PACK to add some':'No guns of this game are available to you yet'}</p>`)
+    +`</div></div>`;
+}
+function ggThumbs(root){for(const el of root.querySelectorAll('[data-gt]'))if(el.dataset.weapon!==el.dataset.gt)fillThumb(el,el.dataset.gt);}
+// the pack editor: the ladder on the left (order, packed, remove), every gun you can use on the right (click to add)
+let ggEdit=null;
+function openPackEditor(i){
+  const packs=ggPacks(),pack=packs[i];let filter='all';
+  const wrap=document.createElement('div');wrap.className='gg-edit';wrap.id='gg-edit';
+  wrap.innerHTML=`<header class="tab-head"><button type="button" class="mp-back" data-x="back">&larr; DONE</button><span class="eyebrow">CUSTOM PACK ${i+1}</span>
+    <input id="gg-name" maxlength="20" spellcheck="false" value="${esc(pack.name)}"></header>
+    <div class="gg-cols"><section class="gg-lad"><h4>LADDER <b id="gg-n"></b></h4><div class="gg-tools"><button type="button" data-x="sort">SORT BY CLASS</button><button type="button" data-x="shuffle">SHUFFLE</button><button type="button" data-x="packall">PACK ALL</button><button type="button" data-x="clear">CLEAR</button></div><ol id="gg-list"></ol></section>
+    <section class="gg-cat"><div class="chips" id="gg-filter">${[['all','ALL'],...GG_PACKS.filter(p=>p[0]!=='mix').map(([k,l])=>[k,l.toUpperCase()])].map(([k,l])=>`<button type="button" data-f="${k}" class="${k==='all'?'active':''}">${esc(l)}</button>`).join('')}</div><div id="gg-grid"></div></section></div>`;
+  $('tab-play').append(wrap);ggEdit=wrap;
+  const save=()=>{packs[i]=pack;ggSave(packs);if(curOpts().pack===GG_CUSTOM[i])setOpts(curOpts());};
+  function list(){
+    $('gg-n').textContent=`${pack.list.length} / ${GG_MAX}`;
+    $('gg-list').innerHTML=pack.list.map((s,k)=>{const e={id:s.replace(/!$/,''),packed:s.endsWith('!')},up=!!weapons[e.id]?.upgrade;
+      return `<li class="${e.packed?'packed':''}"><b>${k+1}</b><i class="gg-thumb" data-gt="${esc(e.id)}"></i><span>${esc(ggName(e))}<small>${esc(weaponClass(weapons[e.id]))}</small></span>`
+        +`<button type="button" data-k="${k}" data-a="pk" class="${e.packed?'on':''}"${up?'':' disabled title="No Pack-a-Punch version"'}>PAP</button><button type="button" data-k="${k}" data-a="up" title="Move up"${k?'':' disabled'}>&uarr;</button><button type="button" data-k="${k}" data-a="dn" title="Move down"${k<pack.list.length-1?'':' disabled'}>&darr;</button><button type="button" data-k="${k}" data-a="rm" title="Remove">&times;</button></li>`;}).join('')||'<p class="gg-empty">Click guns on the right to add them, in the order you want to climb.</p>';
+    ggThumbs($('gg-list'));
+    for(const b of $('gg-list').querySelectorAll('[data-a]'))b.onclick=()=>{const k=+b.dataset.k,l=pack.list;
+      if(b.dataset.a==='rm')l.splice(k,1);else if(b.dataset.a==='pk')l[k]=l[k].endsWith('!')?l[k].slice(0,-1):l[k]+'!';
+      else{const j=b.dataset.a==='up'?k-1:k+1;[l[k],l[j]]=[l[j],l[k]];}
+      save();list();grid();$('gg-list').querySelector(`[data-k="${b.dataset.a==='up'?k-1:b.dataset.a==='dn'?k+1:k}"][data-a="${b.dataset.a}"]`)?.focus();};
+  }
+  function grid(){
+    const all=ggSort(weaponList().filter(w=>!weapons[w.id].meleeSlot&&weaponClass(weapons[w.id])!=='Death Machine'&&(filter==='all'||gameOf(w.id)?.id===filter)).map(w=>w.id)),n=id=>pack.list.filter(s=>s.replace(/!$/,'')===id).length;
+    $('gg-grid').innerHTML=all.map(id=>{const w=cfgW(id),ok=ggUsable(w);
+      return `<button type="button" class="gg-gun${n(id)?' in':''}" data-add="${esc(id)}"${ok?'':` disabled title="${esc(lockHint(w))}"`}><i class="gg-thumb" data-gt="${esc(id)}"></i><span>${esc(weapons[id].name)}</span>${ok?n(id)?`<em>&times;${n(id)}</em>`:'':`<em class="lk">${esc(lockLabel(w))}</em>`}</button>`;}).join('');
+    ggThumbs($('gg-grid'));
+    for(const b of $('gg-grid').querySelectorAll('[data-add]'))b.onclick=()=>{if(pack.list.length>=GG_MAX){toast(`A pack holds up to ${GG_MAX} guns`);return;}pack.list.push(b.dataset.add);save();list();grid();$('gg-grid').querySelector(`[data-add="${b.dataset.add}"]`)?.focus();};
+  }
+  for(const b of wrap.querySelectorAll('#gg-filter [data-f]'))b.onclick=()=>{filter=b.dataset.f;for(const x of wrap.querySelectorAll('#gg-filter button'))x.classList.toggle('active',x===b);grid();};
+  wrap.querySelector('[data-x="back"]').onclick=closePackEditor;
+  wrap.querySelector('[data-x="sort"]').onclick=()=>{pack.list=pack.list.map((s,k)=>({s,k})).sort((a,b)=>ggRank(a.s.replace(/!$/,''))-ggRank(b.s.replace(/!$/,''))||a.k-b.k).map(x=>x.s);save();list();};
+  wrap.querySelector('[data-x="shuffle"]').onclick=()=>{const l=pack.list;for(let k=l.length-1;k>0;k--){const j=Math.floor(Math.random()*(k+1));[l[k],l[j]]=[l[j],l[k]];}save();list();};
+  wrap.querySelector('[data-x="packall"]').onclick=()=>{const all=pack.list.every(s=>s.endsWith('!')||!weapons[s]?.upgrade);pack.list=pack.list.map(s=>{const id=s.replace(/!$/,'');return !all&&weapons[id]?.upgrade?id+'!':id;});save();list();};
+  wrap.querySelector('[data-x="clear"]').onclick=()=>{if(!pack.list.length||confirm('Remove every gun from this pack?')){pack.list=[];save();list();grid();}};
+  $('gg-name').oninput=e=>{pack.name=e.target.value.slice(0,20);save();};
+  list();grid();wrap.querySelector('button')?.focus();
+}
+function closePackEditor(){if(!ggEdit)return false;ggEdit.remove();ggEdit=null;renderOpts();return true;}
 function renderOpts(){
   const el=$('opts-body');if(!el)return;const o=curOpts(),lock=optsLocked(),r=rewards(o);
-  el.innerHTML=OPTIONS.map((x,i)=>`${x.group!==OPTIONS[i-1]?.group?`<h4 class="opt-group">${esc(x.group)}</h4>${x.group==='Power-ups'?dropsRow(o,lock):''}`:''}<div class="opt-row"><span class="opt-name">${esc(x.name)}</span><div class="opt-chips">${x.choices.map(([v,label,tip])=>`<button type="button" class="${o[x.id]===v?'on':''}" data-o="${x.id}" data-v="${esc(String(v))}" title="${esc(tip)}"${lock?' disabled':''}>${esc(label)}</button>`).join('')}</div></div>`).join('')
+  const rows=OPTIONS.filter(x=>shown(x,o)&&!(x.id==='ggLen'&&GG_CUSTOM.includes(o.pack))).sort((a,b)=>(b.only?1:0)-(a.only?1:0));   // Gun Game's rows first, its pack and ladder above them
+  el.innerHTML=rows.map((x,i)=>`${x.group!==rows[i-1]?.group?`<h4 class="opt-group">${esc(x.group)}</h4>${x.group==='Power-ups'?dropsRow(o,lock):x.group==='Gun Game'?ggRows(o,lock):''}`:''}<div class="opt-row"><span class="opt-name">${esc(x.name)}</span><div class="opt-chips">${x.choices.map(([v,label,tip])=>`<button type="button" class="${o[x.id]===v?'on':''}" data-o="${x.id}" data-v="${esc(String(v))}" title="${esc(tip)}"${lock?' disabled':''}>${esc(label)}</button>`).join('')}</div></div>`).join('')
     +`<h4 class="opt-group">Mutators</h4><div class="opt-row"><span class="opt-name">Any number</span><div class="opt-chips">${MUTATORS.map(([id,label,tip])=>`<button type="button" class="${o.mut.includes(id)?'on':''}" data-m="${id}" title="${esc(tip)}"${lock?' disabled':''}>${esc(label)}</button>`).join('')}</div></div>`;
-  const tip=OPTIONS.map(x=>o[x.id]!==x.def&&x.choices.find(([v])=>v===o[x.id])?.[2]).filter(Boolean).concat(o.drops.length?o.drops.filter(id=>!STD_DROPS.includes(id)).map(id=>POWERUPS.find(p=>p[0]===id)[2]):['Zombies drop no power-ups'],o.mut.map(id=>MUTATORS.find(m=>m[0]===id)[2]));
+  const tip=OPTIONS.map(x=>shown(x,o)&&o[x.id]!==x.def&&x.choices.find(([v])=>v===o[x.id])?.[2]).filter(Boolean).concat(o.drops.length?o.drops.filter(id=>!STD_DROPS.includes(id)).map(id=>POWERUPS.find(p=>p[0]===id)[2]):['Zombies drop no power-ups'],o.mut.map(id=>MUTATORS.find(m=>m[0]===id)[2]));
   $('opts-foot').innerHTML=`${lock?'<b>Set by the party leader.</b> ':''}${r.custom?'<span class="opt-custom">CUSTOM GAME</span> ':''}${esc(r.notes.join(' · ')||'Standard rewards')}${tip.length?`<small>${esc(tip.join(' · '))}</small>`:''}`;
   for(const b of el.querySelectorAll('[data-o]'))b.onclick=()=>{const x=OPTIONS.find(x=>x.id===b.dataset.o),v=x.choices.find(([v])=>String(v)===b.dataset.v)[0];setOpts({...curOpts(),[x.id]:v});};
   for(const b of el.querySelectorAll('[data-pu]'))b.onclick=()=>{const o=curOpts(),id=b.dataset.pu;setOpts({...o,drops:o.drops.includes(id)?o.drops.filter(x=>x!==id):[...o.drops,id]});};
   for(const b of el.querySelectorAll('[data-pp]'))b.onclick=()=>setOpts({...curOpts(),drops:b.dataset.pp==='off'?[]:b.dataset.pp==='all'?GOOD_DROPS.slice():STD_DROPS.slice()});
+  for(const b of el.querySelectorAll('[data-ggp]'))b.onclick=()=>{const k=b.dataset.ggp,c=GG_CUSTOM.indexOf(k);setOpts({...curOpts(),pack:k});if(c>=0&&!ggPacks()[c].list.length)openPackEditor(c);};
+  for(const b of el.querySelectorAll('[data-gge]'))b.onclick=()=>openPackEditor(+b.dataset.gge);
+  ggThumbs(el);
   for(const b of el.querySelectorAll('[data-m]'))b.onclick=()=>{const o=curOpts(),id=b.dataset.m;const off=EXCLUSIVE.flatMap(p=>p.includes(id)?p.filter(x=>x!==id):[]);setOpts({...o,mut:o.mut.includes(id)?o.mut.filter(x=>x!==id):[...o.mut.filter(x=>!off.includes(x)),id]});};
 }
-function setOpts(o){if(optsLocked())return;store.set('kino.menu.opts',encodeOpts(o));if(isLeader())partyOpts(encodeOpts(o));renderOpts();renderStart();}
+function setOpts(o){if(optsLocked())return;o=withLadder(o);store.set('kino.menu.opts',encodeOpts(o));if(isLeader())partyOpts(encodeOpts(o));renderOpts();renderStart();}
 function openOpts(){$('opts-panel').hidden=false;camp?.setActive(false);renderOpts();$('opts-panel').querySelector('button:not([disabled])')?.focus();}
 function closeOpts(){if($('opts-panel').hidden)return false;$('opts-panel').hidden=true;camp?.setActive($('tab-play').classList.contains('active'));$('play-start').focus();return true;}
 $('opts-done').addEventListener('click',closeOpts);
@@ -531,7 +610,7 @@ function fillThumb(el,id){gameLogo(el,id);if(!id){el.style.backgroundImage='';re
 // ---- Loadout ----------------------------------------------------------------------
 let gunsmith=null,camoCats=null;
 loadCamos(new URL('mods/weapon-levels/',document.baseURI)).then(c=>{camoCats=c;renderLoadout();}).catch(()=>{});
-loadGames(baseIds).then(f=>{gameOf=f;renderLoadout();}).catch(()=>{});
+loadGames(baseIds).then(f=>{gameOf=f;renderLoadout();renderStart();if(!$('opts-panel').hidden)renderOpts();}).catch(()=>{});   // Gun Game's preset packs are by game
 // Weapon classes, Black Ops style: the picker shows one class at a time.
 const classOf=id=>classOfIn(weapons,id);
 const activeClass={};

@@ -95,6 +95,7 @@ export default async function setup(api){
       const list=[...tex],step=()=>{const t=list.shift();if(!t)return;try{renderer?.initTexture?.(t);}catch{}requestAnimationFrame(step);};step();
     });
   }
+  (globalThis.kino??={}).prefetchWeapon=prefetch;   // Gun Game loads the next gun of its ladder ahead (mods/game-options/gungame.js)
   if(mysteryBox?.start){const start=mysteryBox.start.bind(mysteryBox);
     mysteryBox.start=(e,...rest)=>{const ok=start(e,...rest);if(ok){const r=mysteryBox.at(e);if(r&&!r.teddy)prefetch(r.weapon);}return ok;};}
   // Rechambering (docs/fork/bo7-rips.md, Gun behaviour): the Echo 12 pumps after both barrels (rechamberEvery 2), the

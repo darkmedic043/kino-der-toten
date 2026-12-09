@@ -7,22 +7,24 @@ import { zombieHealth, roundPopulation } from '../../rules.js';
 import { weaponClass } from '../weapon-levels/camo.js';
 import { PERKS } from '../terminal-booth/desktop.js';
 import { addDropDefs, installDrops, DROP_DEFS } from './drops.js';
+import { installGunGame } from './gungame.js';
 
-const O=readOpts(),R=rewards(O),D=DIFFICULTY[O.difficulty]??DIFFICULTY.normal;
+const O=readOpts(),R=rewards(O),D=DIFFICULTY[O.difficulty]??DIFFICULTY.normal,LABEL=describe(O);
+if(O.mode==='gungame')Object.assign(O,{box:0,pap:0,walls:0});   // Gun Game: the ladder hands out every gun (gungame.js)
 const OWN_DROPS=O.drops.filter(id=>DROP_DEFS[id]&&!(id==='bonfire_sale'&&!O.pap));   // this mod's power-ups in the picked set (no Bonfire Sale without Pack-a-Punch)
 const isPistol=(data,id)=>{const d=data.weapons?.[id];return !!d&&weaponClass(d)==='Pistol';};
 
 export function prepare(data){
-  (globalThis.kino??={}).gameOpts={...O,...R,label:describe(O)};
+  (globalThis.kino??={}).gameOpts={...O,...R,label:LABEL};
   if(O.points!==500)data.rules={...data.rules,zombie_score_start_1p:O.points};
   if(OWN_DROPS.length)addDropDefs(data,OWN_DROPS);
   if(O.mut.includes('pistols')&&data.boxPool){const p=data.boxPool.filter(id=>data.equipment?.[id]||isPistol(data,id));if(p.length)data.boxPool=p;}
   return data;
 }
 
-export default function setup(api){
+export default async function setup(api){
   const {host,session,enemies,shop,player,data,toast}=api,K=window.kino;
-  K.gameOpts={...O,...R,label:describe(O)};   // engine.js replaced window.kino after prepare
+  K.gameOpts={...O,...R,label:LABEL};   // engine.js replaced window.kino after prepare
   if(!R.custom)return;
   const has=m=>O.mut.includes(m);
 
@@ -131,8 +133,10 @@ export default function setup(api){
   }
   // the extra and bad power-ups (drops.js; after Pack-a-Punch off so Bonfire Sale wraps the real beginPack)
   if(OWN_DROPS.length)installDrops(api,OWN_DROPS,O.dur/100);
+  // Gun Game (after the wall buy and box wraps: its own giveWeapon wrap lets the ladder's guns through)
+  if(O.mode==='gungame'&&installGunGame(api,O))await api.equipView?.();
   // CUSTOM GAME on the pause menu and the results
-  const tag=document.createElement('div');tag.id='custom-game';tag.textContent='CUSTOM GAME · '+describe(O);
+  const tag=document.createElement('div');tag.id='custom-game';tag.textContent=(O.mode==='gungame'?'GUN GAME · ':'CUSTOM GAME · ')+LABEL;
   tag.style.cssText='font-size:9px;letter-spacing:3px;color:#f3a33a;margin:10px 0 -4px';
   document.getElementById('menu-status')?.before(tag);
   host.on('gameOver',()=>queueMicrotask(()=>{const r=document.getElementById('results');if(r&&!/CUSTOM GAME/.test(r.textContent))r.textContent+=' · custom game'+(R.notes.length?' ('+R.notes.join(', ')+')':'');}));

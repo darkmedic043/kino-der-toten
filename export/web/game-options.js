@@ -15,12 +15,32 @@ export const OPTIONS=[
   {id:'earn',group:'Player',name:'Points earned',def:100,fmt:c=>c+' points earned',choices:[[50,'0.5x','Every kill and hit pays half'],[100,'1x',''],[200,'2x','Every kill and hit pays double · half XP, no records',1]]},
   {id:'perks',group:'Player',name:'Perk limit',def:0,fmt:c=>c,choices:[[2,'2 perks','2 perks · each costs its own price, no price ladder'],[4,'4 perks','4 perks · each costs its own price, no price ladder'],[6,'6 perks','6 perks · each costs its own price, no price ladder'],[0,'Unlimited','']]},
   {id:'revive',group:'Player',name:'Revive time',def:3,fmt:c=>'Revive '+c,choices:[[4,'4 s',''],[3,'3 s',''],[2,'2 s','']]},
-  {id:'box',group:'Map',name:'Mystery Box',def:1,fmt:()=>'Mystery Box off',choices:[[1,'On',''],[0,'Off','The box can\'t be used']]},
-  {id:'pap',group:'Map',name:'Pack-a-Punch',def:1,fmt:()=>'Pack-a-Punch off',choices:[[1,'On',''],[0,'Off','No weapon upgrades']]},
-  {id:'walls',group:'Map',name:'Wall buys',def:1,fmt:()=>'Wall buys off',choices:[[1,'On',''],[0,'Off','Guns come from the box only (ammo still sells)']]},
+  {id:'box',hide:'gungame',group:'Map',name:'Mystery Box',def:1,fmt:()=>'Mystery Box off',choices:[[1,'On',''],[0,'Off','The box can\'t be used']]},
+  {id:'pap',hide:'gungame',group:'Map',name:'Pack-a-Punch',def:1,fmt:()=>'Pack-a-Punch off',choices:[[1,'On',''],[0,'Off','No weapon upgrades']]},
+  {id:'walls',hide:'gungame',group:'Map',name:'Wall buys',def:1,fmt:()=>'Wall buys off',choices:[[1,'On',''],[0,'Off','Guns come from the box only (ammo still sells)']]},
   {id:'rate',group:'Power-ups',name:'Drop rate',def:100,fmt:c=>c+' drop rate',choices:[[50,'0.5x','Half as many drops, at most 2 a round'],[100,'1x',''],[200,'2x','Twice the drops, up to 8 a round · no records',1]]},
   {id:'dur',group:'Power-ups',name:'Duration',def:100,fmt:c=>c+' power-up time',choices:[[50,'0.5x','Timed power-ups last half as long'],[100,'1x',''],[200,'2x','Timed power-ups last twice as long · no records',1]]},
+  // Gun Game (2026-12-09): rows with `only` show and count only in that mode (mods/game-options/gungame.js)
+  {id:'ggOrder',only:'gungame',group:'Gun Game',name:'Order',def:'fixed',fmt:c=>c,choices:[['fixed','Pack order','Each gun once, in the pack\'s order'],['pair','Gun, then packed','Each gun, then its Pack-a-Punched version'],['half','All, then all packed','The whole ladder, then all of it again Pack-a-Punched']]},
+  {id:'ggPts',only:'gungame',group:'Gun Game',name:'Points per gun',def:1000,fmt:c=>c+' points a gun',choices:[500,1000,2000,3000].map(n=>[n,n.toLocaleString('en-US'),n===500?'Points you earn on a gun before you move on to the next':''])},
+  {id:'ggLen',only:'gungame',group:'Gun Game',name:'Guns',def:15,fmt:c=>c==='All'?'every gun':c+' guns',choices:[[10,'10','A preset pack picks 10 guns, spread over its classes'],[15,'15',''],[20,'20',''],[0,'All','Every gun of a preset pack (custom packs always use all of theirs)']]},
+  {id:'ggDown',only:'gungame',group:'Gun Game',name:'Going down',def:0,fmt:()=>'down = back a gun',choices:[[0,'Keep your gun',''],[1,'Back one gun','Going down sends you back one gun and clears your points on it']]},
 ];
+// Modes (2026-12-09): the Play screen's switch. A mode other than survival sets no best-round records.
+export const MODES=[['survival','Survival','Survive the night, round after round'],['gungame','Gun Game','Climb a ladder of guns: earn points on each to move to the next; the last gun wins']];
+// Gun Game packs: presets by game (the guns home.js finds for that game in games.json, sorted pistols first, wonder weapons
+// last) and three custom packs (kino.mods.gungame packs[i]). The match gets the ladder itself in `ladder` (L=), so the
+// game page never needs the pack logic: ids in order, '!' after an id = that entry Pack-a-Punched.
+export const GG_PACKS=[['bo1','Black Ops'],['bo7','Black Ops 7'],['aw','Advanced Warfare'],['codol','CoD Online'],['mix','Mixed']];
+export const GG_CUSTOM=['c1','c2','c3'],GG_KEY='kino.mods.gungame';
+const LADDER_ID=/^[a-z0-9_]{2,48}!?$/,LADDER_MAX=60;
+// the ladder a match plays: [{id, packed}] (Order: pair = each gun then packed, half = everything then the packed copies)
+export function ladderOf(o){
+  const base=(o.ladder??[]).map(s=>({id:s.replace(/!$/,''),packed:s.endsWith('!')}));
+  if(o.ggOrder==='pair')return base.flatMap(g=>g.packed?[g]:[g,{id:g.id,packed:true}]);
+  if(o.ggOrder==='half')return [...base,...base.filter(g=>!g.packed).map(g=>({id:g.id,packed:true}))];
+  return base;
+}
 export const MUTATORS=[
   ['headshots','Headshots Only','Only hits to the head hurt zombies'],
   ['sprinters','Sprinters','Every zombie runs from round 1'],
@@ -59,7 +79,8 @@ const sameSet=(a,b)=>a.length===b.length&&a.every(x=>b.includes(x));
 export const EXCLUSIVE=[['sprinters','walkers']];   // picking one drops the other
 export const DIFFICULTY={casual:{hp:.7,dmg:.7,xp:1},normal:{hp:1,dmg:1,xp:1},hardened:{hp:1.3,dmg:1.3,xp:1.1},realistic:{hp:1.6,dmg:1.6,xp:1.25,noHitmarkers:true}};
 export const CLASSIC_SKIP=['classes','gobblegums','bloodstreaks'];
-export const defaults=()=>({...Object.fromEntries(OPTIONS.map(o=>[o.id,o.def])),mut:[],drops:STD_DROPS.slice()});
+export const defaults=()=>({...Object.fromEntries(OPTIONS.map(o=>[o.id,o.def])),mut:[],drops:STD_DROPS.slice(),mode:'survival',pack:'bo1',ladder:[]});
+export const shown=(x,o)=>(!x.only||x.only===o.mode)&&x.hide!==o.mode;   // a row of another mode (or one a mode sets itself: Gun Game has no box, wall buys or Pack-a-Punch): ignored
 // any value not offered goes back to its default (the code comes from a URL anyone can edit)
 export function clean(o){
   const d=defaults(),out={};if(!o||typeof o!=='object')return d;
@@ -67,22 +88,27 @@ export function clean(o){
   out.mut=Array.isArray(o.mut)?MUTATORS.map(([id])=>id).filter(id=>o.mut.includes(id)):[];
   for(const [a,b] of EXCLUSIVE)if(out.mut.includes(a)&&out.mut.includes(b))out.mut=out.mut.filter(x=>x!==b);
   out.drops=Array.isArray(o.drops)?POWERUPS.map(p=>p[0]).filter(id=>o.drops.includes(id)):d.drops;
+  out.mode=MODES.some(m=>m[0]===o.mode)?o.mode:'survival';
+  out.pack=[...GG_PACKS.map(p=>p[0]),...GG_CUSTOM].includes(o.pack)?o.pack:'bo1';
+  out.ladder=Array.isArray(o.ladder)?o.ladder.filter(s=>typeof s==='string'&&LADDER_ID.test(s)).slice(0,LADDER_MAX):[];
   return out;
 }
-export const isDefault=o=>{const d=defaults();o=clean(o);return OPTIONS.every(x=>o[x.id]===d[x.id])&&!o.mut.length&&sameSet(o.drops,d.drops);};
+export const isDefault=o=>{const d=defaults();o=clean(o);return o.mode==='survival'&&OPTIONS.every(x=>!shown(x,o)||o[x.id]===d[x.id])&&!o.mut.length&&sameSet(o.drops,d.drops);};
 // compact and readable: d=hardened.r=10.p=5000.m=headshots+sprinters (defaults left out)
-const SHORT={difficulty:'d',round:'r',points:'p',perks:'k',box:'b',revive:'v',brk:'t',zc:'z',dogs:'g',earn:'e',pap:'a',walls:'w',rate:'q',dur:'y'};
+const SHORT={difficulty:'d',round:'r',points:'p',perks:'k',box:'b',revive:'v',brk:'t',zc:'z',dogs:'g',earn:'e',pap:'a',walls:'w',rate:'q',dur:'y',ggOrder:'O',ggPts:'P',ggLen:'N',ggDown:'D'};   // Gun Game's are capitals (M mode, G pack, L ladder)
 export function encodeOpts(o){
   o=clean(o);const d=defaults();
-  const parts=OPTIONS.filter(x=>o[x.id]!==d[x.id]).map(x=>SHORT[x.id]+'='+o[x.id]);if(o.mut.length)parts.push('m='+o.mut.join('+'));
+  const parts=OPTIONS.filter(x=>shown(x,o)&&o[x.id]!==d[x.id]).map(x=>SHORT[x.id]+'='+o[x.id]);if(o.mut.length)parts.push('m='+o.mut.join('+'));
+  if(o.mode==='gungame'){parts.unshift('M=g');parts.push('G='+o.pack);if(o.ladder.length)parts.push('L='+o.ladder.join('+'));}
   if(!sameSet(o.drops,d.drops))parts.push('u='+(o.drops.map(id=>POWERUPS.find(p=>p[0]===id)[3]).join('')||'0'));   // u=nixa, u=0 = none
   return parts.join('.');
 }
 export function decodeOpts(code){
   const o={},long=Object.fromEntries(Object.entries(SHORT).map(([k,v])=>[v,k]));
   for(const part of String(code||'').split('.')){const [k,v]=part.split('=');if(k==='m'){o.mut=String(v||'').split(/[+ ]/);continue;}
+    if(k==='M'){o.mode=v==='g'?'gungame':'survival';continue;}if(k==='G'){o.pack=v;continue;}if(k==='L'){o.ladder=String(v||'').split(/[+ ]/).filter(Boolean);continue;}
     if(k==='u'){o.drops=v==='1'?STD_DROPS.slice():POWERUPS.filter(p=>String(v||'').includes(p[3])).map(p=>p[0]);continue;}   // u=0/u=1: the old Off/On switch
-    const id=long[k];if(!id)continue;o[id]=id==='difficulty'?v:Number(v);}
+    const id=long[k];if(!id)continue;o[id]=typeof OPTIONS.find(x=>x.id===id).def==='string'?v:Number(v);}
   return clean(o);
 }
 export const readOpts=(search=globalThis.location?.search??'')=>decodeOpts(new URLSearchParams(search).get('opts'));
@@ -92,14 +118,15 @@ export function rewards(o){
   o=clean(o);const diff=DIFFICULTY[o.difficulty]??DIFFICULTY.normal,notes=[];
   let xp=diff.xp;if(diff.xp>1)notes.push(`+${Math.round((diff.xp-1)*100)}% XP`);
   if(o.points>1500||o.earn>100){xp*=.5;notes.push(o.earn>100?'half XP (points earned)':'half XP (starting points)');}
-  const easy=OPTIONS.some(x=>x.choices.find(([v])=>v===o[x.id])?.[3])||o.drops.some(id=>POWERUPS.find(p=>p[0]===id)[4]===0);   // bad ones don't make it easier
-  const record=o.round===1&&!o.mut.length&&!easy;if(!record)notes.push('no records');
+  const easy=OPTIONS.some(x=>shown(x,o)&&x.choices.find(([v])=>v===o[x.id])?.[3])||o.drops.some(id=>POWERUPS.find(p=>p[0]===id)[4]===0);   // bad ones don't make it easier
+  const record=o.mode==='survival'&&o.round===1&&!o.mut.length&&!easy;if(!record)notes.push(o.mode==='gungame'?'Gun Game keeps its own best times':'no records');
   return {xp,record,custom:!isDefault(o),notes};
 }
 // one line for the Play screen and the pause menu: "Hardened · Round 10 · Headshots Only"
 export function describe(o){
   o=clean(o);const d=defaults(),bits=[];
-  for(const x of OPTIONS){if(o[x.id]===d[x.id])continue;const c=x.choices.find(([v])=>v===o[x.id]);
+  if(o.mode==='gungame'){const p=GG_PACKS.find(p=>p[0]===o.pack);bits.push('Gun Game · '+(p?p[1]:'Custom pack')+' · '+ladderOf(o).length+' guns');}
+  for(const x of OPTIONS){if(!shown(x,o)||o[x.id]===d[x.id]||x.id==='ggLen')continue;const c=x.choices.find(([v])=>v===o[x.id]);
     bits.push(x.fmt(c[1]));}
   if(!sameSet(o.drops,d.drops)){const off=STD_DROPS.filter(id=>!o.drops.includes(id)),add=o.drops.filter(id=>!STD_DROPS.includes(id)),nm=id=>POWERUPS.find(p=>p[0]===id)[1];
     bits.push(!o.drops.length?'Power-ups off':off.length===STD_DROPS.length?'Power-ups: '+add.map(nm).join(', ')+' only':[off.length?'No '+off.map(nm).join(', '):'',add.length?'+'+add.map(nm).join(', '):''].filter(Boolean).join(' · '));}
