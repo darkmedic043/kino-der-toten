@@ -133,6 +133,7 @@ button.pslot.open:hover,button.pslot.open:focus-visible{outline:0;color:var(--te
 .opts-panel{position:absolute;inset:0;z-index:5;overflow-y:auto;padding:26px 48px 30px;background:linear-gradient(180deg,#040505fa,#040505ee);animation:fade .2s ease;display:flex;flex-direction:column;gap:14px}
 .opts-panel[hidden]{display:none}
 .opts-body{display:flex;flex-direction:column;gap:4px;max-width:900px}
+.opt-group{margin:12px 0 2px;font-size:10px;font-weight:700;letter-spacing:4px;color:#f3a33a;text-transform:uppercase}.opt-group:first-child{margin-top:0}
 .opt-row{display:grid;grid-template-columns:170px 1fr;align-items:center;gap:14px;padding:8px 12px;background:#05060690;border-left:2px solid #ffffff10}
 .opt-name{font-size:11px;font-weight:700;letter-spacing:3px;color:#c2b5a0;text-transform:uppercase}
 .opt-chips{display:flex;flex-wrap:wrap;gap:5px}

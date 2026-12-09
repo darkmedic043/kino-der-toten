@@ -9,7 +9,7 @@ import { applyGlow, tickGlow } from './mods/bo3-weapons/glow.js';
 import { poseIdle } from './mods/bo3-weapons/pose.js';
 import { renderSettings } from './settings.js';
 import { startSocial, onSocial, request, accept, decline, cancel, remove, statusText, setPartyMe, partyInvite, partyJoin, partyLeave, partyKick, partyMap, partyOpts, partyStart, partyCancel } from './social.js';
-import { OPTIONS, MUTATORS, defaults, encodeOpts, decodeOpts, describe, rewards } from './game-options.js';   // the Play screen's GAME OPTIONS (menu revamp phase 3)
+import { OPTIONS, MUTATORS, EXCLUSIVE, defaults, encodeOpts, decodeOpts, describe, rewards } from './game-options.js';   // the Play screen's GAME OPTIONS (menu revamp phase 3)
 import { mergePatch, resolveWeapons, withCore, isCoreMod } from './mod-loader.js';
 import { loadProfile, saveProfile, loadProgression, soonLocked, packLocked, passLocked, ownsItem, xpToNext, levelNeed, unlocks, validLoadout, cloudReady, unlockLevel, unlockLvl, gunsmithLevel, rarityOf, isPistol, isRelic, relicLocked, noBox, boxItems, setBoxItem, boxMin } from './profile.js';
 import { loadCatalog as loadGunsmith, renderGunsmith, GUNSMITH_CSS } from './mods/weapon-levels/gunsmith.js';
@@ -457,12 +457,12 @@ const curOpts=()=>inGroup()?decodeOpts(partyNow().opts):soloOpts();
 const optsLocked=()=>inGroup()&&!isLeader();
 function renderOpts(){
   const el=$('opts-body');if(!el)return;const o=curOpts(),lock=optsLocked(),r=rewards(o);
-  el.innerHTML=OPTIONS.map(x=>`<div class="opt-row"><span class="opt-name">${esc(x.name)}</span><div class="opt-chips">${x.choices.map(([v,label,tip])=>`<button type="button" class="${o[x.id]===v?'on':''}" data-o="${x.id}" data-v="${esc(String(v))}" title="${esc(tip)}"${lock?' disabled':''}>${esc(label)}</button>`).join('')}</div></div>`).join('')
-    +`<div class="opt-row"><span class="opt-name">Mutators</span><div class="opt-chips">${MUTATORS.map(([id,label,tip])=>`<button type="button" class="${o.mut.includes(id)?'on':''}" data-m="${id}" title="${esc(tip)}"${lock?' disabled':''}>${esc(label)}</button>`).join('')}</div></div>`;
-  const tip=OPTIONS.map(x=>x.choices.find(([v])=>v===o[x.id])?.[2]).filter(Boolean).concat(o.mut.map(id=>MUTATORS.find(m=>m[0]===id)[2]));
+  el.innerHTML=OPTIONS.map((x,i)=>`${x.group!==OPTIONS[i-1]?.group?`<h4 class="opt-group">${esc(x.group)}</h4>`:''}<div class="opt-row"><span class="opt-name">${esc(x.name)}</span><div class="opt-chips">${x.choices.map(([v,label,tip])=>`<button type="button" class="${o[x.id]===v?'on':''}" data-o="${x.id}" data-v="${esc(String(v))}" title="${esc(tip)}"${lock?' disabled':''}>${esc(label)}</button>`).join('')}</div></div>`).join('')
+    +`<h4 class="opt-group">Mutators</h4><div class="opt-row"><span class="opt-name">Any number</span><div class="opt-chips">${MUTATORS.map(([id,label,tip])=>`<button type="button" class="${o.mut.includes(id)?'on':''}" data-m="${id}" title="${esc(tip)}"${lock?' disabled':''}>${esc(label)}</button>`).join('')}</div></div>`;
+  const tip=OPTIONS.map(x=>o[x.id]!==x.def&&x.choices.find(([v])=>v===o[x.id])?.[2]).filter(Boolean).concat(o.mut.map(id=>MUTATORS.find(m=>m[0]===id)[2]));
   $('opts-foot').innerHTML=`${lock?'<b>Set by the party leader.</b> ':''}${r.custom?'<span class="opt-custom">CUSTOM GAME</span> ':''}${esc(r.notes.join(' · ')||'Standard rewards')}${tip.length?`<small>${esc(tip.join(' · '))}</small>`:''}`;
   for(const b of el.querySelectorAll('[data-o]'))b.onclick=()=>{const x=OPTIONS.find(x=>x.id===b.dataset.o),v=x.choices.find(([v])=>String(v)===b.dataset.v)[0];setOpts({...curOpts(),[x.id]:v});};
-  for(const b of el.querySelectorAll('[data-m]'))b.onclick=()=>{const o=curOpts(),id=b.dataset.m;setOpts({...o,mut:o.mut.includes(id)?o.mut.filter(x=>x!==id):[...o.mut,id]});};
+  for(const b of el.querySelectorAll('[data-m]'))b.onclick=()=>{const o=curOpts(),id=b.dataset.m;const off=EXCLUSIVE.flatMap(p=>p.includes(id)?p.filter(x=>x!==id):[]);setOpts({...o,mut:o.mut.includes(id)?o.mut.filter(x=>x!==id):[...o.mut.filter(x=>!off.includes(x)),id]});};
 }
 function setOpts(o){if(optsLocked())return;store.set('kino.menu.opts',encodeOpts(o));if(isLeader())partyOpts(encodeOpts(o));renderOpts();renderStart();}
 function openOpts(){$('opts-panel').hidden=false;camp?.setActive(false);renderOpts();$('opts-panel').querySelector('button:not([disabled])')?.focus();}

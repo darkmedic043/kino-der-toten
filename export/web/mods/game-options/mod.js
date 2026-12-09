@@ -28,27 +28,54 @@ export default function setup(api){
     session.round=O.round;session.total=roundPopulation(O.round,data.rules);
     if(session.nextDogRound<=O.round)session.nextDogRound=O.round+2+Math.floor(session.random()*3);
   }
+  // zombie count, dog rounds off (the round's total is set by reset and nextRound)
+  const zc=O.zc/100,scale=()=>{if(zc!==1&&!session.dogRound)session.total=Math.max(1,Math.round(session.total*zc));};
+  const noDogs=()=>{if(!O.dogs)session.nextDogRound=Infinity;};
+  if(zc!==1||O.brk!==10||!O.dogs){
+    const next=session.nextRound.bind(session);
+    session.nextRound=(...a)=>{const r=next(...a);scale();if(O.brk!==10&&session.phase==='preparing')session.countdown=O.brk;return r;};
+  }
   // power-ups off: the director is made anew on every reset
   const noDrops=()=>{if(!O.powerups&&session.drops)session.drops.tryDrop=()=>null;};
-  startRound();noDrops();
-  host.on('reset',()=>{startRound();noDrops();});
+  const begin=()=>{noDogs();startRound();scale();noDrops();};
+  begin();host.on('reset',begin);
 
   // difficulty: zombies take less of each hit (= more health) and hit harder; Headshots Only
   host.on('beforeEnemyDamage',e=>{
     if(e.enemy?.kind==='zombie'||e.enemy?.kind==='nova'||e.enemy?.kind==='dog'){
       if(has('headshots')&&!e.head&&e.enemy.kind!=='dog'&&e.cause!=='thunder'){e.amount=0;return;}   // dogs have no head worth aiming at
+      if(has('oneshot')){e.amount=Math.max(e.amount,e.enemy.health??0,1);return;}   // One Shot
       if(D.hp!==1)e.amount/=D.hp;
     }
   });
   if(D.dmg!==1)host.on('beforeDamage',e=>{if(e.amount>0)e.amount*=D.dmg;});
   if(D.noHitmarkers){K.gameOpts.noHitmarkers=true;const st=document.createElement('style');st.textContent='#hitmarker{visibility:hidden!important}';document.head.append(st);}   // Realistic: the mark and its sound (mods/hud)
 
-  // Sprinters: every zombie spawns with a late-round speed (and sprint clip), keeping its own round's health
-  if(has('sprinters')&&enemies?.spawn){
-    const spawn=enemies.spawn.bind(enemies);
-    enemies.spawn=(...a)=>{const r=session.round;if(r<17)session.round=17;let z;try{z=spawn(...a);}finally{session.round=r;}
-      if(z&&(z.kind==='zombie'||z.kind==='nova')&&r<17){z.health=zombieHealth(r,data.rules);if(z.kind==='nova')z.health=Math.trunc(z.health*.75);z.maxHealth=z.health;}
+  // Sprinters / Walkers: every zombie spawns with a late (or round 1) speed and sprint clip, keeping its own round's health
+  const speedRound=has('sprinters')?17:has('walkers')?1:0;
+  if(speedRound&&enemies?.spawn){
+    const spawn=enemies.spawn.bind(enemies),swap=r=>speedRound===17?r<17:r>1;
+    enemies.spawn=(...a)=>{const r=session.round;if(!swap(r))return spawn(...a);session.round=speedRound;let z;try{z=spawn(...a);}finally{session.round=r;}
+      if(z&&(z.kind==='zombie'||z.kind==='nova')){z.health=zombieHealth(r,data.rules);if(z.kind==='nova')z.health=Math.trunc(z.health*.75);z.maxHealth=z.health;}
       return z;};
+  }
+  // points earned
+  if(O.earn!==100){const add=session.addPoints.bind(session);session.addPoints=n=>add(n>0?Math.round(n*O.earn/100):n);}
+  // Bottomless Clip: every shot puts its round back (both guns of a dual pair)
+  if(has('bottomless')){
+    const fire=session.fire;
+    session.fire=function(...a){const left=this.hand==='left'&&this.def?.dualWield,r=fire.apply(this,a);if(r){this.weapon.mag++;if(left)this.weapon.magL++;}return r;};
+  }
+  // No Regen: health that rose inside the session's update without a perk drunk or a revive goes back
+  if(has('noregen')){
+    const update=session.update;
+    session.update=function(...a){const h=this.health,ph=this.phase,dr=this.drinking,r=update.apply(this,a);
+      if(this.health>h&&h>0&&ph!=='reviving'&&!(dr&&!this.drinking))this.health=h;return r;};
+  }
+  // Vampire: a kill heals 15
+  if(has('vampire')){
+    const hit=session.scoreHit;
+    session.scoreHit=function(killed,...a){const r=hit.call(this,killed,...a);if(killed&&this.health>0)this.health=Math.min(this.maxHealth,this.health+15);return r;};
   }
   // Low Gravity
   if(has('lowgrav')&&player){player.gravity*=.4;player.jumpSpeed*=1.35;}
@@ -72,6 +99,18 @@ export default function setup(api){
     const desc=Object.getOwnPropertyDescriptor(K,'boxList'),get=desc?.get??(()=>desc?.value);
     Object.defineProperty(K,'boxList',{configurable:true,get:()=>{const l=get();const ok=k=>!!data.equipment?.[k]||isPistol(data,k);
       return l?{...l,allowed:k=>ok(k)&&l.allowed(k)}:{allowed:ok,extra:[]};}});
+  }
+  // Wall buys off: guns you don't own refuse, ammo still sells (after Pistols Only, so both apply)
+  if(!O.walls){
+    const owned=id=>session.inventory.some(w=>w.id===data.weapons[id]?.id&&!w.lost);
+    const buy=shop.buyWall.bind(shop),prompt=shop.wallPrompt.bind(shop);
+    shop.buyWall=id=>{if(!owned(id)){toast('Wall buys are off');return false;}return buy(id);};
+    shop.wallPrompt=id=>owned(id)?prompt(id):'Wall buys · OFF';
+  }
+  // Pack-a-Punch off: no upgrade starts on any map (Moon calls the session directly)
+  if(!O.pap){
+    session.beginPack=()=>{toast('Pack-a-Punch is off');return false;};
+    const prompt=shop.packPrompt.bind(shop);shop.packPrompt=(...a)=>session.pack?prompt(...a):'Pack-a-Punch · OFF';
   }
   // CUSTOM GAME on the pause menu and the results
   const tag=document.createElement('div');tag.id='custom-game';tag.textContent='CUSTOM GAME · '+describe(O);
