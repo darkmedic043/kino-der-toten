@@ -90,7 +90,7 @@
       "background": "#8f9ba3",
       "exposure": 0.72,
       "fog": 0.00006,
-      "shelter": {"core": [0, 49, 0], "radius": 600},
+      "shelter": {"core": [0, 49, 0], "radius": 600, "piles": "piles.json"},
       "image": "mods/maps/thumbs/fallow.jpg"
     },
     {

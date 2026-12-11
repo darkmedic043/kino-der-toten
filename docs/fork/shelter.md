@@ -2,17 +2,18 @@
 
 Shelter is the Play screen's third mode (next to Standard and Gun Game), started 2026-12-10. It is a co-op base-defence mode loosely inspired by Counter-Strike Nexon's Zombie Shelter: days to scavenge and build, nights to hold a Core against the horde. The full design (v17, every system and the build order) is in the Helm note **"Shelter mode (design draft)"** (`b9180dc182`). This file covers what is built.
 
-Build order: 1 core loop (**done**), 2 gathering, 3 building, 4 tiers and fixtures, 5 player tiers, 6 co-op, specials and bosses, 7 other maps, 8 the user's own map.
+Build order (refining the map added as step 3 on 2026-12-11, user's request): 1 core loop (**done**), 2 gathering (**done**), 3 refine Fallow Crossing (art pass), 4 building, 5 tiers and fixtures, 6 player tiers, 7 co-op, specials and bosses, 8 other maps, 9 the user's own map.
 
 ## Files
 
 | File | What |
 |---|---|
+| `export/web/mods/shelter/gather.js` | Step 2: piles, backpack, delivery, day-kill drops, dawn refill (`installGathering`, called from shelter.js) |
 | `export/web/mods/shelter/shelter.js` | The mode: `installShelter(api, O)`, called from `mods/game-options/mod.js` when `O.mode==='shelter'` |
 | `export/web/game-options.js` | `MODES` entry, rows `shNights` (code `H`: 10 / 15 / 20 / Endless = 0) and `shDay` (code `S`, day length %), `M=s` |
 | `export/web/home.js` | A map card whose entry has `defaultMode` switches the mode when clicked (Fallow → Shelter) |
 | `export/web/mods/maps.json` | Fallow Crossing entry: `shelter: {core:[0,49,0], radius:600}`, `defaultMode: "shelter"` |
-| `.tools/make-shelter-map.py` | Blender script that builds `mods/maps/fallow/fallow.glb` (box blockout) |
+| `.tools/make-shelter-map.py` | Python script (no Blender needed) that writes `mods/maps/fallow/fallow.glb` (box blockout) and `piles.json` (the gathering spots, `PILES`) |
 | `export/web/mods/maps/thumbs/fallow.jpg` | Map card picture (Cycles render, 960x540) |
 
 The game-options mod turns the Mystery Box, Pack-a-Punch and wall buys off in Shelter (`box:0, pap:0, walls:0`): guns will come from a Shelter kit (the player's own arsenal) in a later step. Results count as a custom game ("Shelter keeps its own records").
@@ -41,19 +42,37 @@ State is on `kino.shelter` (`day, night, coreHp, coreMax, nightT, carry, done, d
 
 On a map with no `shelter.core` the Core stands at the player spawn, and a toast says it is a preview (team-placed Cores come in step 7).
 
+## Step 2: gathering
+
+`gather.js`. Materials (`S.mats`, the team pool at the Core) and the backpack (`S.pack`, 20 in all, `S.packMax`). Nothing spends them yet (building and tiers do).
+
+- **Piles** (`KINDS`): Scrap heap (3 hits, 2-3 Scrap each), Wreck (5 hits, 3 Scrap each, 20% a Part, a Part on the last), Parts crate (2 hits, 1 Part each, 1-2 Scrap on the last), Fuel can (1 Fuel). A pile shrinks as it's picked over and vanishes when empty.
+- **Taking**: a melee swing that lands within 80 of a pile's edge, in front of you (watches `session.meleeLeft` jumping, as the loot mod's box knock does, checked .15 s later), or the use key on the prompt ("Scrap heap · melee or use to scavenge"). A full pack takes nothing ("Backpack full · carry it to the Core").
+- **Delivering**: walk within 210 of the Core; the pack goes into the pool (event `shelterDeliver`).
+- **Day kills** (not remote, day only): 4% one Part, 15% 1-3 Scrap, dropped as a small spinning pickup (collected within 70, gone after 45 s). Night kills drop nothing.
+- **Going down** (`goingDown`, co-op): the pack drops where you fell as a bigger pickup that doesn't expire.
+- **Dawn** (`shelterDawn {night, day}` from shelter.js): emptied piles refill if they are further than `(night-1) * 4 m` from the Core (at most 55% of the furthest pile), so the inner ones stay picked clean and the team goes further out each day.
+- **Spots**: a Shelter map lists them in `<dir>/<entry.shelter.piles>` (`{scale, piles:[[x, z, kind]]}` in metres; y from a ray down). Other maps get 28 spots off the navmesh 250-2500 units from the Core (`autoSpots`, rough; step 8 refines it).
+- **Drawing**: one InstancedMesh per kind (box models with vertex colours, merged, scaled by `KINDS[k].size`), one shared material; the pickups are a pool of 14 meshes made at load, each of the three pickup materials on one of them so all compile at load. Piles have no collision yet.
+- Fallow Crossing has 30 spots: 13 Scrap heaps, 4 Wrecks against the town wall, 8 Parts crates (market, depot, houses, gas station shop), 5 Fuel cans (gas station, depot, a house yard). The nearest is 28 m from the Core.
+- Debug: `kino.shelter.dbg.gather` (`piles`, `take()` = the use key, `drop(at, mats)`, `refill(night)`).
+
 ## Fallow Crossing (`fallow`)
 
-Original map, a box blockout from `.tools/make-shelter-map.py` (run with `blender -b -P .tools/make-shelter-map.py`; 742 boxes, 17 markers, 11 `LAMP_` lights, about 560 KB). A crossroads hamlet: the Core housing in the middle of a paved square (concrete base, metal top at 49 units, four bollards), buildings and yards round it, open ground for building, `ZSPAWN` markers at the edges. Scale 39.37, `exposure` 0.72, fog 0.00006. After a rebuild bump `?v=` in maps.json and run `node .tools/build-gz.mjs`. It needs a real art pass (Blender models, textures) later; the layout is what step 1 needed.
+Original map, a box blockout from `.tools/make-shelter-map.py` (run with `python3 .tools/make-shelter-map.py`; 742 boxes, 17 markers, 11 `LAMP_` lights, about 560 KB). A crossroads hamlet: the Core housing in the middle of a paved square (concrete base, metal top at 49 units, four bollards), buildings and yards round it, open ground for building, `ZSPAWN` markers at the edges. Scale 39.37, `exposure` 0.72, fog 0.00006. After a rebuild bump `?v=` in maps.json and run `node .tools/build-gz.mjs`. It needs a real art pass (Blender models, textures) later; the layout is what step 1 needed.
 
 ## Testing
 
 - `MAP=fallow QS='opts=M%3Ds' ~/.local/bin/lowpri node .tools/warm-check.mjs`: ready in about 23 s, renderer about 1.3 GB, 145 programs.
 - `MAP=fallow PLAY=scratch/shelter/play.js` (or `play2.js`) with `.tools/map-test.mjs` and `QS='opts=M%3Ds'` plays a match (the phone profile: the desktop one passed the 3 GB watchdog while loading). Renderer about 1.24 GB steady, 1.9 GB peak while loading.
 - Measured (2026-12-10): night 1 = 13 zombies at speed 71-81, reaching the Core about 40 s in; an undefended Core falls about 70 s into night 1.
+- `scratch/shelter/play3.js` checks gathering (melee and use, full pack, delivery, a forced day-kill drop, the dawn refill); `look2.js` grabs a frame of each pile kind. Renderer peak about 1.1 GB.
 - Frame grabs at night came out black from a rAF grab: grab in a `queueMicrotask` from a `kino.mods.on('update')` handler.
 
 ## Known gaps (step 1)
 
-- Co-op: the Core's HP and the day clock are not synced between players yet (step 6).
+- Co-op: the Core's HP and the day clock are not synced between players yet (step 7).
 - The dawn heal and Max Ammo are placeholders.
 - No guns beyond the loadout yet (box, Pack-a-Punch and wall buys are off).
+- Materials, piles and dropped packs are per player until co-op sync (step 7); a teammate can't pick up your dropped pack.
+- Day walkers don't guard the big piles yet; piles have no collision.

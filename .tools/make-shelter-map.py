@@ -171,6 +171,24 @@ for k in range(-56, 57, 9):
         x, z = [(k, -R + 1.4), (k, R - 1.4), (-R + 1.4, k), (R - 1.4, k)][side]
         cbox(rng.choice(['scrap', 'rust', 'wood']), (x, z), (rng.uniform(1.2, 2.6), rng.uniform(.6, 1.6), rng.uniform(.8, 1.6)), yaw=rng.uniform(-25, 25))
 
+# ---- Shelter gathering spots (piles.json beside the GLB; the Shelter mod draws and refills them, mods/shelter/gather.js) --
+# (x, z, kind) in metres: scrap = small heap, wreck = big heap, crate = Parts, fuel = a can. The inner ones are picked
+# clean first: from night 2 the mod refills only spots further out than the night before.
+PILES = [
+    # by the square and along the roads
+    (6.5, -27, 'scrap'), (-6, 31, 'scrap'), (29, 6.5, 'scrap'), (-27, -6, 'scrap'), (-12, -36, 'scrap'), (14, 40, 'scrap'),
+    # the market (NE)
+    (40, -33, 'crate'), (46.5, -49, 'crate'), (27.5, -50, 'scrap'), (36, -38.5, 'scrap'),
+    # the gas station (NW)
+    (-33, -28, 'fuel'), (-47, -47.5, 'fuel'), (-36, -16.5, 'scrap'), (-24.5, -39, 'scrap'), (-53, -50, 'crate'),
+    # the houses (SW)
+    (-51, 34, 'scrap'), (-43.5, 31, 'crate'), (-28, 44, 'crate'), (-50, 47, 'scrap'), (-36.5, 43.5, 'fuel'),
+    # the depot (SE)
+    (44, 43.5, 'crate'), (30, 39.5, 'crate'), (45.5, 39, 'fuel'), (24, 21.5, 'scrap'), (57, 49, 'crate'),
+    # big wrecks against the town wall
+    (52, -14, 'wreck'), (-55.5, 8, 'wreck'), (14, -55.5, 'wreck'), (-14, 55.5, 'wreck'), (55.5, 22, 'fuel'),
+]
+
 # ---- markers ------------------------------------------------------------------------------------------------------
 def yaw_rotation(deg):   # rotation about +Y; a marker faces its local +X
     r = math.radians(deg) / 2
@@ -237,4 +255,5 @@ gltf = {'asset': {'version': '2.0', 'generator': 'make-shelter-map.py'}, 'scene'
 js = json.dumps(gltf, separators=(',', ':')).encode(); js += b' ' * (-len(js) % 4)
 OUT.parent.mkdir(parents=True, exist_ok=True)
 OUT.write_bytes(struct.pack('<III', 0x46546C67, 2, 12+8+len(js)+8+len(blob)) + struct.pack('<II', len(js), 0x4E4F534A) + js + struct.pack('<II', len(blob), 0x004E4942) + blob)
+(OUT.parent / 'piles.json').write_text(json.dumps({'scale': 39.37, 'piles': [[x, z, k] for x, z, k in PILES]}, separators=(',', ':')))
 print(OUT, OUT.stat().st_size, 'bytes,', len(static), 'boxes,', len(markers), 'markers,', len(lights), 'lights')

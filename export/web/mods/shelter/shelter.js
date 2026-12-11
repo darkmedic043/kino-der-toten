@@ -4,9 +4,11 @@
 // No points from kills. The Core stands where the map says (maps.json `shelter.core`, scene units) or at the player
 // spawn; zombies at night go for a ring of points round it unless a player is close, and their swipes hurt it.
 // Lose: the Core breaks, or you go down solo. Win: survive the chosen number of nights (0 = Endless).
-// Later steps (gathering, building, tiers, fixtures, player tiers, specials, other maps) build on K.shelter.
+// Step 2 (gathering: piles, the backpack, delivering to the Core) is gather.js.
+// Later steps (building, tiers, fixtures, player tiers, specials, other maps) build on K.shelter.
 import * as THREE from 'three';
 import { roundPopulation } from '../../rules.js';
+import { installGathering } from './gather.js';
 
 export const SHELTER_KEY='kino.mods.shelter';
 const DUSK=30,DAWN_FADE=15,CORE_MAX=2500,RING=80,PULL=260;
@@ -38,6 +40,8 @@ export function installShelter(api,O){
   const glow=new THREE.PointLight(0x8dff6a,0,560,2);glow.position.y=34;   // made at setup, driven by intensity only
   core.add(gem,ring,glow);scene.add(core);
   Object.defineProperty(S,'dbg',{value:{session,enemies,corePos,core}});   // tests and the console
+  const gather=installGathering(api,S,{corePos,ground,entry,paint});   // step 2: Scrap, Parts, Fuel (gather.js)
+  S.dbg.gather=gather;
   const GLOW=40*39.37*39.37,green=new THREE.Color(0x7cff4a),red=new THREE.Color(0xff3020);
   let flash=0;
 
@@ -68,7 +72,7 @@ export function installShelter(api,O){
     paint();
   }
 
-  // ---- no points from kills (materials come in step 2) -------------------------------------------------------
+  // ---- no points from kills: materials instead (gather.js) -------------------------------------------------------
   const scoreHit=session.scoreHit.bind(session);
   session.scoreHit=(...a)=>{if(S.done)return scoreHit(...a);const p=session.points,t=session.totalScore,r=scoreHit(...a);session.points=p;session.totalScore=t;return r;};
 
@@ -107,6 +111,7 @@ export function installShelter(api,O){
     S.day=session.round;session.countdown=dayLen(S.day)+S.carry;
     S.coreHp=Math.min(S.coreMax,S.coreHp+S.coreMax*.35);   // placeholder until repairs (step 3)
     session.powerup?.('full_ammo');   // placeholder until Ammo Crates
+    host.emit('shelterDawn',{night:S.night,day:S.day});   // gather.js refills the piles
     if(S.carry>=1)toast(`Held the night early · +${Math.round(S.carry)} s of daylight`,4);
   }
   host.on('update',dt=>{
@@ -189,7 +194,10 @@ export function installShelter(api,O){
     hud.innerHTML=`<div style="color:${night||dusk?'#ff7a5c':'#7cff4a'};font-size:9px;letter-spacing:3px">SHELTER · ${head}</div>`
       +`<div style="font-size:12px;letter-spacing:1px;margin:2px 0 4px">${sub}</div>`
       +`<div style="height:4px;background:rgba(255,255,255,.12)"><div style="height:100%;width:${(hp*100).toFixed(1)}%;background:${hp>.5?'#7cff4a':hp>.25?'#f3c03a':'#ff4a3a'}"></div></div>`
-      +`<div style="font-size:9px;margin-top:3px;color:#a9a296">CORE ${Math.ceil(S.coreHp)} / ${S.coreMax}</div>`;
+      +`<div style="font-size:9px;margin-top:3px;color:#a9a296">CORE ${Math.ceil(S.coreHp)} / ${S.coreMax}</div>`
+      +(S.mats?`<div style="display:flex;gap:10px;justify-content:center;font-size:10px;letter-spacing:1px;margin-top:4px;padding-top:4px;border-top:1px solid rgba(255,255,255,.1)">`
+        +[['SCRAP','scrap','#d8c49a'],['PARTS','parts','#9dff7a'],['FUEL','fuel','#ff8a5c']].map(([l,k,c])=>`<span style="color:${c}">${l} ${S.mats[k]}${S.pack[k]?`<span style="color:#fff;opacity:.75"> +${S.pack[k]}</span>`:''}</span>`).join('')
+        +`</div><div style="font-size:9px;color:#a9a296;margin-top:2px">PACK ${S.pack.scrap+S.pack.parts+S.pack.fuel} / ${S.packMax}</div>`:'');
   }
   host.on('warmHud',on=>{if(on)paint();});
 
