@@ -1,0 +1,226 @@
+// Shelter (2026-12-10, docs/fork/shelter.md): the Play screen's third mode, step 1 of the build order (the core loop).
+// Days and nights instead of rounds: by day the team scavenges (a few walkers roam; the session's `preparing` phase
+// runs the day clock), by night the horde comes for the Core (the session's `fighting` phase, round = night number).
+// No points from kills. The Core stands where the map says (maps.json `shelter.core`, scene units) or at the player
+// spawn; zombies at night go for a ring of points round it unless a player is close, and their swipes hurt it.
+// Lose: the Core breaks, or you go down solo. Win: survive the chosen number of nights (0 = Endless).
+// Later steps (gathering, building, tiers, fixtures, player tiers, specials, other maps) build on K.shelter.
+import * as THREE from 'three';
+import { roundPopulation } from '../../rules.js';
+
+export const SHELTER_KEY='kino.mods.shelter';
+const DUSK=30,DAWN_FADE=15,CORE_MAX=2500,RING=80,PULL=260;
+const clock=s=>{s=Math.max(0,Math.ceil(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
+const read=()=>{try{const v=JSON.parse(localStorage.getItem(SHELTER_KEY));return v&&typeof v==='object'?v:{};}catch{return {};}};
+const smooth=t=>{t=Math.min(1,Math.max(0,t));return t*t*(3-2*t);};
+
+export function installShelter(api,O){
+  const {host,session,enemies,world,scene,data,toast,audio,player}=api,K=window.kino;
+  const entry=api.map??{},cfg=entry.shelter??{},mapId=entry.id??new URLSearchParams(location.search).get('map')??'kino';
+  const goal=O.shNights|0,dayScale=(O.shDay??100)/100;
+  const dayLen=n=>(n<=1?240:n<=5?210:180)*dayScale;
+  const nightCap=n=>Math.min(240,120+15*(n-1));
+  const players=()=>Math.max(1,(K.coop?.players?.size??0)+(K.coop?.id?1:0));
+  const S={day:1,night:0,coreHp:CORE_MAX,coreMax:CORE_MAX,nightT:0,carry:0,done:false,dark:0,get phase(){return session.phase==='fighting'?'night':'day';}};
+  K.shelter=S;
+  session.nextDogRound=Infinity;session.countdown=dayLen(1);
+  if(!cfg.core)setTimeout(()=>toast('Shelter on this map is a preview: the Core stands at the start (team-placed Cores come later)',7),4000);
+
+  // ---- the Core: a melon-green crystal over the map's housing, one light driven by its health -------------------
+  const sp=world.spawn?.position??new THREE.Vector3();
+  const corePos=cfg.core?new THREE.Vector3(...cfg.core):sp.clone().add(new THREE.Vector3(0,49,0));
+  const ground=cfg.core?sp.y:corePos.y-49;
+  const core=new THREE.Group();core.name='SHELTER_core';core.position.copy(corePos);core.userData.noMerge=true;core.userData.noVisCull=true;
+  const gemMat=new THREE.MeshStandardMaterial({color:0x2f6b1f,emissive:0x7cff4a,emissiveIntensity:1.6,roughness:.35,metalness:.1});
+  const ringMat=new THREE.MeshStandardMaterial({color:0x3b4045,emissive:0x7cff4a,emissiveIntensity:.5,roughness:.5,metalness:.6});
+  const gem=new THREE.Mesh(new THREE.OctahedronGeometry(15),gemMat);gem.position.y=30;gem.scale.y=1.5;
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(25,1.6,8,40),ringMat);ring.position.y=30;ring.rotation.x=Math.PI/2;
+  const glow=new THREE.PointLight(0x8dff6a,0,560,2);glow.position.y=34;   // made at setup, driven by intensity only
+  core.add(gem,ring,glow);scene.add(core);
+  Object.defineProperty(S,'dbg',{value:{session,enemies,corePos,core}});   // tests and the console
+  const GLOW=40*39.37*39.37,green=new THREE.Color(0x7cff4a),red=new THREE.Color(0xff3020);
+  let flash=0;
+
+  // ---- night targeting: a ring point per zombie round the Core, unless a player is close -----------------------
+  let innerTarget=null,innerDamage=null;
+  function ringPoint(z){
+    if(!z.shelterVictim){const a=Math.floor(Math.random()*4)*Math.PI/2+(Math.random()-.5)*.95;   // on the sides, clear of the corner bollards
+      z.shelterVictim={core:true,position:new THREE.Vector3(corePos.x+Math.cos(a)*RING,ground,corePos.z+Math.sin(a)*RING)};}
+    return z.shelterVictim;
+  }
+  const myTarget=(z,p)=>{
+    const base=innerTarget?innerTarget.call(enemies,z,p):null;
+    if(S.done||z.tempo||session.phase!=='fighting')return base;
+    const v=base??{position:p};
+    return v.position&&v.position.distanceTo(z.root.position)<PULL&&!(v.id?v.down:session.phase==='reviving')?base:ringPoint(z);
+  };
+  const myDamage=(amount,z,victim)=>victim?.core?hurtCore(amount*.5,z):innerDamage?.call(enemies,amount,z,victim);
+  function ensureWraps(){   // the co-op mod sets its own at becomeHost, which can come later (host migration)
+    if(enemies.targetFor!==myTarget){innerTarget=enemies.targetFor??null;enemies.targetFor=myTarget;}
+    if(enemies.onDamage!==myDamage){innerDamage=enemies.onDamage;enemies.onDamage=myDamage;}
+  }
+  ensureWraps();
+  let warnAt=-99;
+  function hurtCore(n){
+    if(S.done)return;S.coreHp=Math.max(0,S.coreHp-n);flash=1;
+    if(session.time-warnAt>8&&S.coreHp<S.coreMax*.6){warnAt=session.time;toast(`The Core is under attack · ${Math.round(S.coreHp/S.coreMax*100)}%`,3);}
+    if(S.coreHp<=0)finish(false,'The Core was destroyed');
+    paint();
+  }
+
+  // ---- no points from kills (materials come in step 2) -------------------------------------------------------
+  const scoreHit=session.scoreHit.bind(session);
+  session.scoreHit=(...a)=>{if(S.done)return scoreHit(...a);const p=session.points,t=session.totalScore,r=scoreHit(...a);session.points=p;session.totalScore=t;return r;};
+
+  // ---- day walkers: a few roam by day, chasing players; they don't count toward a night -------------------------
+  let walkT=4;
+  function dayWalkers(dt){
+    if((walkT-=dt)>0)return;walkT=6+Math.random()*3;
+    const alive=enemies.list.filter(z=>z.dayWalker&&z.state!=='dead').length;
+    if(alive>=4+2*(players()-1))return;
+    const ch=enemies.spawnChoices(player.getFeetPosition?.()??sp);if(!ch.length)return;
+    const z=enemies.spawn(null,ch[Math.floor(Math.random()*ch.length)].b,'zombie');
+    if(z){z.tempo=true;z.dayWalker=true;session.spawned--;}
+  }
+
+  // night zombies are spawned as a later round's (speed and health): night 1 plays like round 4, night 10 like round 18,
+  // so a horde from the town wall (about 65 m out) reaches the Core inside the night
+  const nightRound=n=>Math.round(2+n*1.6),spawn0=enemies.spawn;
+  enemies.spawn=function(...a){
+    if(S.done||session.phase!=='fighting')return spawn0.apply(this,a);
+    const r=session.round;session.round=Math.max(r,nightRound(r));try{return spawn0.apply(this,a);}finally{session.round=r;}
+  };
+
+  // ---- day and night ----------------------------------------------------------------------------------------
+  let prev=session.phase;
+  function nightStarts(){
+    S.night=session.round;S.nightT=0;S.capped=false;
+    session.spawned=enemies.list.filter(z=>!z.tempo&&z.state!=='dead').length;session.killed=0;session.total=roundPopulation(S.night+2,data.rules,players());
+  }
+  function nightEnds(){   // dawn: the night cap ran out, so the rest of the horde falls back
+    for(const z of [...enemies.list])if(!z.tempo&&z.state!=='dead')enemies.remove(z);
+    session.spawned=session.total;
+  }
+  function dawn(){
+    S.carry=S.capped?0:Math.min(60,Math.max(0,nightCap(S.night)-S.nightT));
+    if(goal&&S.night>=goal){finish(true);return;}
+    S.day=session.round;session.countdown=dayLen(S.day)+S.carry;
+    S.coreHp=Math.min(S.coreMax,S.coreHp+S.coreMax*.35);   // placeholder until repairs (step 3)
+    session.powerup?.('full_ammo');   // placeholder until Ammo Crates
+    if(S.carry>=1)toast(`Held the night early · +${Math.round(S.carry)} s of daylight`,4);
+  }
+  host.on('update',dt=>{
+    if(S.done||!api.getState?.().started)return;
+    ensureWraps();
+    const ph=session.phase;
+    if(ph!==prev){if(ph==='fighting'&&prev==='preparing')nightStarts();else if(ph==='preparing'&&prev==='fighting')dawn();prev=ph;}
+    if(S.done)return;
+    if(ph==='preparing')dayWalkers(dt);
+    else if(ph==='fighting'&&!S.capped&&(S.nightT+=dt)>=nightCap(S.night)){S.capped=true;nightEnds();}
+    // how dark it is: dusk is the day's last 30 s, the first 15 s of a day fade in from the night
+    const dl=session.countdown,full=dayLen(S.day)+S.carry;
+    S.dark=ph==='fighting'?1:ph==='preparing'?Math.max(smooth(1-dl/DUSK),S.day>1?smooth(1-(full-dl)/DAWN_FADE):0):S.dark;
+    light(dt);
+    if(++tick%10===0)paint();
+  });
+  let tick=0;
+
+  // ---- light: engine lights, sky and fog dim by night, the map's LAMP_ lights come on at dusk -------------------
+  const sky0=scene.background?.isColor?scene.background.clone():new THREE.Color(0x8f9ba3);
+  const fog0=scene.fog?{color:scene.fog.color.clone(),density:scene.fog.density??0}:null;
+  const DUSK_SKY=new THREE.Color(0x9a7458),NIGHT_SKY=new THREE.Color(0x0b1018),tmp=new THREE.Color();
+  const NIGHT_GAIN={AmbientLight:.16,HemisphereLight:.16,DirectionalLight:.06};
+  let globals=[],lamps=[];
+  function collectLights(){
+    globals=scene.children.filter(o=>NIGHT_GAIN[o.type]).map(l=>({l,base:l.intensity,set:l.intensity,k:NIGHT_GAIN[l.type]}));
+    lamps=[];scene.traverse(o=>{if(o.isLight&&o!==glow&&/LAMP/i.test(o.name+'|'+(o.parent?.name??'')))lamps.push({l:o,base:o.intensity});});
+  }
+  function light(dt){
+    const d=S.dark;
+    for(const g of globals){if(g.l.intensity!==g.set)g.base=g.l.intensity;g.set=g.l.intensity=g.base*(1-d*(1-g.k));}   // someone else changed it (power, reset): that's the new base
+    const lampOn=smooth((d-.25)/.4);for(const m of lamps)m.l.intensity=m.base*lampOn;
+    if(d<.5)tmp.copy(sky0).lerp(DUSK_SKY,d/.5*.4);else tmp.copy(sky0).lerp(DUSK_SKY,.4).lerp(NIGHT_SKY,(d-.5)/.5);
+    if(scene.background?.isColor)scene.background.copy(tmp);
+    if(fog0&&scene.fog){scene.fog.color.copy(tmp);if('density' in scene.fog)scene.fog.density=fog0.density*(1+d*2);}
+    flash=Math.max(0,flash-dt*3);const hp=S.coreHp/S.coreMax;
+    gemMat.emissive.copy(green).lerp(red,Math.max(flash,(1-hp)*.6));ringMat.emissive.copy(gemMat.emissive);
+    gemMat.emissiveIntensity=1.2+.8*hp+flash;glow.color.copy(gemMat.emissive);glow.intensity=GLOW*(.35+.65*hp)*(.5+.5*d)*(1+flash);
+    const t=session.time;gem.rotation.y=t*.6;gem.position.y=30+Math.sin(t*1.3)*3;ring.rotation.z=-t*.3;
+    gem.updateMatrix();ring.updateMatrix();core.updateMatrixWorld(true);
+  }
+
+  // ---- the engine's round banners and game-over line, in Shelter's words -------------------------------------
+  const $=id=>document.getElementById(id);
+  let fixing=false;
+  const fix=()=>{
+    if(fixing||S.done&&!lostSolo)return;fixing=true;
+    const t=$('announcement-title'),s=$('announcement-small'),m=$('menu-status');
+    if(t){const tx=t.textContent;
+      if(/^Round survived$/.test(tx)){t.textContent='Dawn';if(s)s.textContent=`DAY ${session.round} · SCAVENGE AND BUILD`;}
+      else if(/^(Round \d+|Fetch their souls)$/.test(tx)){
+        if(session.phase==='fighting'){t.textContent='Night '+session.round;if(s)s.textContent=goal?`OF ${goal} · HOLD THE CORE`:'HOLD THE CORE';}
+        else{t.textContent='Day '+session.round;if(s)s.textContent=session.round===1?'SCAVENGE BY DAY · HOLD THE CORE BY NIGHT':'SCAVENGE AND BUILD';}}}
+    if(m&&/^You survived \d+ rounds$/.test(m.textContent)){lostSolo=true;S.done=true;if(!K.cheats?.used)saveBest(Math.max(0,S.night-(S.phase==='night'?1:0)));host.emit('shelterEnd',{won:false,nights:S.night});m.textContent=S.phase==='night'?`Shelter lost · overrun on night ${S.night}`:`Shelter lost · down on day ${S.day}`;}
+    if(m&&/^Paused · Round \d+$/.test(m.textContent))m.textContent=`Paused · ${S.phase==='night'?'Night '+S.night:'Day '+S.day} · Shelter`;
+    fixing=false;
+  };
+  let lostSolo=false;
+  const watch=new MutationObserver(fix);
+  for(const id of ['announcement-title','menu-status'])if($(id))watch.observe($(id),{childList:true,characterData:true,subtree:true});
+
+  // ---- skip to night: anyone at the Core can call the dusk early ---------------------------------------------
+  (host.prompts??=[]).push({
+    find(cam){
+      if(S.done||session.phase!=='preparing'||session.countdown<=DUSK+1)return null;
+      const d=cam.position.distanceTo(corePos);if(d>170)return null;
+      return {text:'Call the night (skip to dusk)',distance:d};
+    },
+    use(){if(S.done||session.phase!=='preparing'||session.countdown<=DUSK+1)return false;session.countdown=DUSK;S.carry=0;audio?.play?.('buy');toast('Dusk falls · the night is coming',3);return true;}
+  });
+
+  // ---- HUD: DAY n · time, or NIGHT n of N · left, and the Core's health ---------------------------------------
+  const hud=document.createElement('div');hud.id='shelter-hud';
+  hud.style.cssText='position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:20;pointer-events:none;min-width:230px;padding:6px 12px 7px;background:rgba(8,10,12,.62);border:1px solid rgba(124,255,74,.4);font:600 11px/1.3 inherit;letter-spacing:2px;color:#e9e4da;text-align:center;text-transform:uppercase';
+  document.body.append(hud);
+  function paint(){
+    const night=session.phase==='fighting',hp=S.coreHp/S.coreMax,dusk=!night&&session.countdown<=DUSK;
+    const head=night?`NIGHT ${S.night}${goal?' / '+goal:''}`:`DAY ${S.day}`;
+    const sub=night?`${Math.max(0,session.total-session.killed)} left · dawn in ${clock(Math.max(0,nightCap(S.night)-S.nightT))}`:dusk?`dusk · night in ${clock(session.countdown)}`:`night in ${clock(session.countdown)}`;
+    hud.innerHTML=`<div style="color:${night||dusk?'#ff7a5c':'#7cff4a'};font-size:9px;letter-spacing:3px">SHELTER · ${head}</div>`
+      +`<div style="font-size:12px;letter-spacing:1px;margin:2px 0 4px">${sub}</div>`
+      +`<div style="height:4px;background:rgba(255,255,255,.12)"><div style="height:100%;width:${(hp*100).toFixed(1)}%;background:${hp>.5?'#7cff4a':hp>.25?'#f3c03a':'#ff4a3a'}"></div></div>`
+      +`<div style="font-size:9px;margin-top:3px;color:#a9a296">CORE ${Math.ceil(S.coreHp)} / ${S.coreMax}</div>`;
+  }
+  host.on('warmHud',on=>{if(on)paint();});
+
+  function saveBest(nights){   // best nights held per map, goal, day length and difficulty; returns the old best
+    const st=read(),key=[mapId,goal,O.shDay??100,O.difficulty??'normal'].join('|');st.best??={};const best=st.best[key]??null;
+    if(!(best>=nights)){st.best[key]=nights;try{localStorage.setItem(SHELTER_KEY,JSON.stringify(st));}catch{}}
+    return best;
+  }
+  // ---- the end ------------------------------------------------------------------------------------------------
+  function finish(won,why){
+    if(S.done)return;S.done=true;const cheat=!!K.cheats?.used;
+    const nights=won?S.night:Math.max(0,S.night-(session.phase==='fighting'?1:0));
+    const best=cheat?null:saveBest(nights);
+    session.phase='gameover';session.lastEvent=won?'Shelter held':'Shelter lost';
+    api.setActive?.(false);document.exitPointerLock?.();
+    if($('start'))$('start').innerHTML=(won?'PLAY AGAIN':'TRY AGAIN')+' <span>→</span>';if($('restart'))$('restart').hidden=true;
+    if($('menu-status'))$('menu-status').textContent=won?`Shelter held · ${goal} nights`:`Shelter lost · ${why} on night ${S.night}`;
+    if($('results')){$('results').hidden=false;$('results').textContent=`${session.kills} kills · ${session.headshots} headshots · ${nights} night${nights===1?'':'s'} held`
+      +(cheat?' · no record (cheats were used)':best!=null&&best>=nights&&!won?` · best ${best}`:nights>0?' · new best':'');}
+    host.emit('shelterEnd',{won,nights});
+    host.emit('gameOver',{round:session.round,kills:session.kills});
+    api.announce?.(won?'SHELTER HELD':'SHELTER LOST',won?`${goal} NIGHTS SURVIVED`:String(why).toUpperCase(),6);
+    paint();
+  }
+
+  host.on('ready',()=>{collectLights();ensureWraps();paint();});
+  host.on('reset',()=>{
+    Object.assign(S,{day:1,night:0,coreHp:CORE_MAX,nightT:0,carry:0,done:false,dark:0});lostSolo=false;flash=0;walkT=4;
+    session.nextDogRound=Infinity;session.countdown=dayLen(1);prev=session.phase;paint();
+  });
+  host.on('start',()=>{prev=session.phase;paint();});
+  paint();
+  return S;
+}

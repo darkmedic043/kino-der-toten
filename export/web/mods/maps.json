@@ -76,6 +76,24 @@
       "image": "mods/maps/thumbs/sandbox.jpg"
     },
     {
+      "id": "fallow",
+      "title": "Fallow Crossing",
+      "description": "A crossroads town walled in with scrap, built for Shelter: hold the Core in the town square by night, scavenge the market, the gas station, the houses and the depot by day.",
+      "modes": [
+        "zombies",
+        "explore"
+      ],
+      "defaultMode": "shelter",
+      "dir": "mods/maps/fallow/",
+      "model": "fallow.glb?v=2",
+      "scale": 39.37,
+      "background": "#8f9ba3",
+      "exposure": 0.72,
+      "fog": 0.00006,
+      "shelter": {"core": [0, 49, 0], "radius": 600},
+      "image": "mods/maps/thumbs/fallow.jpg"
+    },
+    {
       "id": "cheese-cube",
       "title": "Cheese Cube Unlimited",
       "description": "A World at War custom map ported from its compiled zones: a vertical cheese cube with eight gated zones, perks, a Mystery Box and Pack-a-Punch.",

@@ -1,0 +1,59 @@
+# Shelter mode and Fallow Crossing
+
+Shelter is the Play screen's third mode (next to Standard and Gun Game), started 2026-12-10. It is a co-op base-defence mode loosely inspired by Counter-Strike Nexon's Zombie Shelter: days to scavenge and build, nights to hold a Core against the horde. The full design (v17, every system and the build order) is in the Helm note **"Shelter mode (design draft)"** (`b9180dc182`). This file covers what is built.
+
+Build order: 1 core loop (**done**), 2 gathering, 3 building, 4 tiers and fixtures, 5 player tiers, 6 co-op, specials and bosses, 7 other maps, 8 the user's own map.
+
+## Files
+
+| File | What |
+|---|---|
+| `export/web/mods/shelter/shelter.js` | The mode: `installShelter(api, O)`, called from `mods/game-options/mod.js` when `O.mode==='shelter'` |
+| `export/web/game-options.js` | `MODES` entry, rows `shNights` (code `H`: 10 / 15 / 20 / Endless = 0) and `shDay` (code `S`, day length %), `M=s` |
+| `export/web/home.js` | A map card whose entry has `defaultMode` switches the mode when clicked (Fallow → Shelter) |
+| `export/web/mods/maps.json` | Fallow Crossing entry: `shelter: {core:[0,49,0], radius:600}`, `defaultMode: "shelter"` |
+| `.tools/make-shelter-map.py` | Blender script that builds `mods/maps/fallow/fallow.glb` (box blockout) |
+| `export/web/mods/maps/thumbs/fallow.jpg` | Map card picture (Cycles render, 960x540) |
+
+The game-options mod turns the Mystery Box, Pack-a-Punch and wall buys off in Shelter (`box:0, pap:0, walls:0`): guns will come from a Shelter kit (the player's own arsenal) in a later step. Results count as a custom game ("Shelter keeps its own records").
+
+## Step 1: the core loop
+
+The session's phases are reused: `preparing` (the countdown) is the **day**, `fighting` is the **night**, and the round number is the night number.
+
+- **Day length** `dayLen(n)`: 240 s on day 1, 210 s on days 2-5, 180 s after, times `shDay/100`. The last 30 s is dusk (`DUSK`).
+- **Skip to dusk**: prompt "Call the night" within 170 units of the Core by day while more than 31 s remain; sets the countdown to 30 and drops the carry.
+- **Night cap** `nightCap(n) = min(240, 120 + 15(n-1))` s. If the horde isn't dead by then, `nightEnds` removes the rest and dawn comes with no carry (`S.capped`).
+- **Carry**: a night cleared early adds the time left (up to 60 s) to the next day.
+- **Night population** `roundPopulation(night+2, rules, players)`; night zombies spawn at the speed of round `round(2 + 1.6n)` (the `enemies.spawn` wrap raises `session.round` for the call). Dog rounds off (`nextDogRound = Infinity`).
+- **Day walkers**: every 6-9 s, up to `4 + 2(players-1)` roaming zombies; `tempo` (they don't hold up the round) and not counted in `spawned`.
+- **No points from kills**: a `scoreHit` wrap puts `points`/`totalScore` back. Materials replace them in step 2.
+- **Core**: `CORE_MAX` 2500 HP. At night every non-tempo zombie targets its own point on a ring of radius 80 round the Core (`targetFor` wrap), unless a living player is within 260 of it. A swipe on the Core does half damage (`onDamage` wrap → `hurtCore`). Toast under 60%, at most every 8 s. Both wraps are re-applied every frame (`ensureWraps`), because the multiplayer mod re-sets them when it becomes host.
+- **Dawn**: heals the Core 35% and drops a Max Ammo (both placeholders until repairs and supply crates exist).
+- **Win**: survive `goal` nights (0 = Endless). **Lose**: the Core breaks, or the solo player goes down (the engine's "You survived N rounds" is rewritten).
+- **Best**: nights held per `map|goal|shDay|difficulty` in localStorage `kino.mods.shelter` (`best`), not saved after cheats. Event `shelterEnd {won, nights}`.
+- **Text**: a MutationObserver rewrites the engine's banners and menu status ("Round 3" → "Night 3 · OF 10 · HOLD THE CORE", "Round survived" → "Dawn", pause line).
+- **HUD** `#shelter-hud`, top centre: day/night, time left, zombies left, Core bar. Painted in `warmHud`.
+- **Darkness** `S.dark` (0 day, 1 night; the dusk ramp and a 15 s dawn fade): the engine's ambient/hemisphere/sun lights scale down to 16/16/6%, `LAMP_` lights fade in, sky and fog go warm-grey then near-black, fog density up to 3x. Lights are only driven, never added or toggled (CLAUDE.md lighting rule).
+- **Core visual**: an octahedron and a ring over the map's housing, one point light; colour goes from melon green to red with damage, flashes on hits. Its group is `noMerge` / `noVisCull` (it moves).
+
+State is on `kino.shelter` (`day, night, coreHp, coreMax, nightT, carry, done, dark, phase`; non-enumerable `dbg` with `session, enemies, corePos, core`).
+
+On a map with no `shelter.core` the Core stands at the player spawn, and a toast says it is a preview (team-placed Cores come in step 7).
+
+## Fallow Crossing (`fallow`)
+
+Original map, a box blockout from `.tools/make-shelter-map.py` (run with `blender -b -P .tools/make-shelter-map.py`; 742 boxes, 17 markers, 11 `LAMP_` lights, about 560 KB). A crossroads hamlet: the Core housing in the middle of a paved square (concrete base, metal top at 49 units, four bollards), buildings and yards round it, open ground for building, `ZSPAWN` markers at the edges. Scale 39.37, `exposure` 0.72, fog 0.00006. After a rebuild bump `?v=` in maps.json and run `node .tools/build-gz.mjs`. It needs a real art pass (Blender models, textures) later; the layout is what step 1 needed.
+
+## Testing
+
+- `MAP=fallow QS='opts=M%3Ds' ~/.local/bin/lowpri node .tools/warm-check.mjs`: ready in about 23 s, renderer about 1.3 GB, 145 programs.
+- `MAP=fallow PLAY=scratch/shelter/play.js` (or `play2.js`) with `.tools/map-test.mjs` and `QS='opts=M%3Ds'` plays a match (the phone profile: the desktop one passed the 3 GB watchdog while loading). Renderer about 1.24 GB steady, 1.9 GB peak while loading.
+- Measured (2026-12-10): night 1 = 13 zombies at speed 71-81, reaching the Core about 40 s in; an undefended Core falls about 70 s into night 1.
+- Frame grabs at night came out black from a rAF grab: grab in a `queueMicrotask` from a `kino.mods.on('update')` handler.
+
+## Known gaps (step 1)
+
+- Co-op: the Core's HP and the day clock are not synced between players yet (step 6).
+- The dawn heal and Max Ammo are placeholders.
+- No guns beyond the loadout yet (box, Pack-a-Punch and wall buys are off).

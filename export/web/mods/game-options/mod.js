@@ -8,9 +8,11 @@ import { weaponClass } from '../weapon-levels/camo.js';
 import { PERKS } from '../terminal-booth/desktop.js';
 import { addDropDefs, installDrops, DROP_DEFS } from './drops.js';
 import { installGunGame } from './gungame.js';
+import { installShelter } from '../shelter/shelter.js';
 
 const O=readOpts(),R=rewards(O),D=DIFFICULTY[O.difficulty]??DIFFICULTY.normal,LABEL=describe(O);
 if(O.mode==='gungame')Object.assign(O,{box:0,pap:0,walls:0});   // Gun Game: the ladder hands out every gun (gungame.js)
+if(O.mode==='shelter')Object.assign(O,{box:0,pap:0,walls:0});   // Shelter: guns come from the kit and the fixtures the team places (mods/shelter)
 const OWN_DROPS=O.drops.filter(id=>DROP_DEFS[id]&&!(id==='bonfire_sale'&&!O.pap));   // this mod's power-ups in the picked set (no Bonfire Sale without Pack-a-Punch)
 const isPistol=(data,id)=>{const d=data.weapons?.[id];return !!d&&weaponClass(d)==='Pistol';};
 
@@ -135,8 +137,9 @@ export default async function setup(api){
   if(OWN_DROPS.length)installDrops(api,OWN_DROPS,O.dur/100);
   // Gun Game (after the wall buy and box wraps: its own giveWeapon wrap lets the ladder's guns through)
   if(O.mode==='gungame'&&installGunGame(api,O))await api.equipView?.();
+  if(O.mode==='shelter')installShelter(api,O);   // Shelter: days and nights, the Core (mods/shelter/shelter.js)
   // CUSTOM GAME on the pause menu and the results
-  const tag=document.createElement('div');tag.id='custom-game';tag.textContent=(O.mode==='gungame'?'GUN GAME · ':'CUSTOM GAME · ')+LABEL;
+  const tag=document.createElement('div');tag.id='custom-game';tag.textContent=(O.mode==='gungame'?'GUN GAME · ':O.mode==='shelter'?'SHELTER · ':'CUSTOM GAME · ')+LABEL;
   tag.style.cssText='font-size:9px;letter-spacing:3px;color:#f3a33a;margin:10px 0 -4px';
   document.getElementById('menu-status')?.before(tag);
   host.on('gameOver',()=>queueMicrotask(()=>{const r=document.getElementById('results');if(r&&!/CUSTOM GAME/.test(r.textContent))r.textContent+=' · custom game'+(R.notes.length?' ('+R.notes.join(', ')+')':'');}));

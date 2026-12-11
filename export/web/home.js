@@ -324,7 +324,7 @@ function renderMaps(){
     const card=document.createElement('button');card.className='map-card'+(m.id===selectedMap?' active':'');
     card.innerHTML=`<div class="art"></div><div class="meta"><div class="badges">${modesOf(m).map(x=>`<span class="badge ${x}">${x.toUpperCase()}</span>`).join('')}</div><strong>${esc(m.title)}</strong></div>`;
     art(card.querySelector('.art'),m);
-    card.addEventListener('click',()=>{selectedMap=m.id;store.set('kino.menu.map',m.id);renderMaps();renderHero();$('map-grid').querySelector('.map-card.active')?.focus();});
+    card.addEventListener('click',()=>{const selectedMapWas=selectedMap;selectedMap=m.id;store.set('kino.menu.map',m.id);if(m.defaultMode&&m.id!==selectedMapWas&&!optsLocked()&&curOpts().mode!==m.defaultMode)setOpts({...curOpts(),mode:m.defaultMode});renderMaps();renderHero();$('map-grid').querySelector('.map-card.active')?.focus();});
     card.addEventListener('dblclick',()=>{location.href=modesOf(m).includes('zombies')?zombiesUrl(m):exploreUrl(m);});
     grid.append(card);
   }
