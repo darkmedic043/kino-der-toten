@@ -137,6 +137,25 @@ export function installDefences(api,S,ctx){
     },
   };
 
+  // ---- floodlights: FL_N spot lights made now (the light count is in every lit program), lent to the powered floodlights nearest
+  // the player at night; every powered one marks the zombies in its cone (shLit), who take FLOOD_DMG more from anyone
+  const FL_N=2,FL_RANGE=700,FL_I=60*39.37*39.37,FL_COS=Math.cos(.55),FL_DMG=1.2,FL_Y=142,FRONT=[[0,1],[1,0],[0,-1],[-1,0]];
+  const flood=[...Array(FL_N)].map(()=>{const l=new THREE.SpotLight(0xfff0d0,0,FL_RANGE*1.3,.6,.55,2);l.castShadow=false;root.add(l);root.add(l.target);return {l,p:null,k:0};});
+  let floodT=0;
+  function floods(dt,feet){
+    const night=session.phase==='fighting'&&!S.done,list=night?S.pieces.filter(p=>p.kind==='flood'&&!p.off&&powered(p)):[];
+    if((floodT-=dt)<=0){floodT=.25;
+      const want=list.map(p=>({p,d:Math.hypot(p.x-feet.x,p.z-feet.z)})).sort((a,b)=>a.d-b.d).slice(0,FL_N).map(o=>o.p);
+      for(const f of flood)if(f.p&&!want.includes(f.p))f.p=null;   // let go first, then hand the free lights out
+      for(const p of want)if(!flood.some(f=>f.p===p)){const f=flood.find(f=>!f.p&&f.k<.05)??flood.find(f=>!f.p);if(!f)break;f.p=p;
+        const [fx,fz]=FRONT[p.rot&3];f.l.position.set(p.x+fx*10,p.y+FL_Y,p.z+fz*10);f.l.target.position.set(p.x+fx*380,p.y,p.z+fz*380);f.l.updateMatrixWorld(true);f.l.target.updateMatrixWorld(true);}
+      if(list.length)for(const z of enemies.list){if(!alive(z))continue;const v=z.root.position;
+        for(const p of list){const [fx,fz]=FRONT[p.rot&3],dx=v.x-p.x,dz=v.z-p.z,d=Math.hypot(dx,dz);if(d>FL_RANGE||d<1)continue;
+          if((dx*fx+dz*fz)/d>=FL_COS){z.shLit=session.time+.4;break;}}}}
+    for(const f of flood){f.k+=((f.p?1:0)-f.k)*Math.min(1,dt*4);f.l.intensity=f.k<.01?0:f.k*FL_I;}
+  }
+  host.on('beforeEnemyDamage',e=>{if(e.enemy?.shLit>session.time)e.amount*=FL_DMG;});   // co-op: every player's own hits, as roles.js does
+
   // ---- MEDIC and RADIO ----------------------------------------------------------------------------------------------
   const afford=c=>Object.entries(c).every(([k,n])=>(S.mats[k]|0)>=n),pay=c=>{for(const [k,n] of Object.entries(c))S.mats[k]-=n;};
   const medicWhy=()=>S.done?'The match is over':(S.tier|0)<2?'Unlocks at Outpost':S.medic?'You carry a MEDIC kit':S.medicDay===S.day?'One kit a day: the next at dawn':!afford(MEDIC)?`Needs ${fmtMats(MEDIC)}`:'';
@@ -170,11 +189,11 @@ export function installDefences(api,S,ctx){
     if((powerT-=dt)<=0){powerT=.5;powerLook();}
     const feet=B.feet();
     for(const [k,H] of Object.entries(heads))for(const t of H.live)turretTick(k,t,dt,feet);
-    spikes(dt);
+    spikes(dt);floods(dt,feet);
     if(tracers.length){let n=0;for(let i=tracers.length-1;i>=0;i--){const r=tracers[i];if((r.t-=dt)<=0){tracers.splice(i,1);continue;}tPos.set([r.a.x,r.a.y,r.a.z,r.b.x,r.b.y,r.b.z],n*6);n++;}
       tGeo.attributes.position.needsUpdate=true;tGeo.setDrawRange(0,n*2);}else if(tGeo.drawRange.count)tGeo.setDrawRange(0,0);
   });
-  host.on('reset',()=>{for(const [z,s] of slowed)z.speed=s;slowed.clear();tracers.length=0;tGeo.setDrawRange(0,0);S.medic=0;S.radio=false;S.medicDay=S.radioDay=null;
+  host.on('reset',()=>{for(const f of flood){f.p=null;f.k=0;f.l.intensity=0;}for(const [z,s] of slowed)z.speed=s;slowed.clear();tracers.length=0;tGeo.setDrawRange(0,0);S.medic=0;S.radio=false;S.medicDay=S.radioDay=null;
     for(const H of Object.values(heads))for(const t of H.live){t.p.head=null;}sync();});
-  return {landed,heads,powered,gens,stats,buyMedic,callRadio,medicWhy,radioWhy,tracers};
+  return {landed,flood,heads,powered,gens,stats,buyMedic,callRadio,medicWhy,radioWhy,tracers};
 }

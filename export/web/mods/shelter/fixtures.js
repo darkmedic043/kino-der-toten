@@ -1,9 +1,11 @@
-// Shelter mode, step 5 (fixtures): the shop the team builds. Four pieces in the BUILD menu (PIECES / FIX_LIMIT in build.js),
+// Shelter mode, step 5 (fixtures): the shop the team builds. Five pieces in the BUILD menu (PIECES / FIX_LIMIT in build.js),
 // placed like walls, with their own limit per kind and tier:
 //   Weapon Mount  sells one kit gun for Parts by rarity (the tier sets the rarities), ammo for Scrap
 //   Perk Machine  one perk each (G picks it while placing, each perk once), a drink costs Parts; retune by day for 5 Parts
 //   Mystery Box   a roll for 6 Parts from the roller's own box list; the teddy bear locks it till dawn
 //   Pack-a-Punch  30 Parts an upgrade, through the engine's own pack (shop.usePack)
+//   Perk Mixer    one per base from Stronghold: offers each player 3 perks they lack (every drinkable perk), look at a bottle
+//                 and drink it for 1.5x a machine's price; the offer rerolls after each drink
 // A fixture never breaks: at 0 HP it goes offline until repaired (build.js). S.fx is the interface build.js and the
 // SHELTER app read: choice/next/choiceLabel/none while placing, placed/removed, prompt/use near a placed one.
 // The kit (the guns mounts can sell): each player's Shelter kit, up to 6 own guns picked in the menu (game-options.js readKit,
@@ -23,7 +25,7 @@ const RARS=['common','uncommon','rare','epic','legendary'],MOUNT_PARTS={common:3
 const AMMO_SCRAP=3,PERK_BASE=6,PERK_STEP=3,RETUNE={parts:5},RETUNE_S=10,BOX={parts:6},BOX_SPIN=3,BOX_OFFER=10,PAP={parts:30};
 
 export function installFixtures(api,S,ctx){
-  const {host,session,data,shop,toast,audio,equipView,scene}=api,K=window.kino;
+  const {host,session,data,shop,toast,audio,equipView,scene,camera}=api,K=window.kino;
   const perkInfo=api.perkInfo??{};
   let config={weapons:[],rarities:[]};
   const cfgReady=fetch('/mods/progression/progression.json').then(r=>r.json()).then(c=>{config=c;}).catch(()=>{});
@@ -82,6 +84,30 @@ export function installFixtures(api,S,ctx){
     h.position.set(p.x,p.y,p.z);h.rotation.y=p.rot*Math.PI/2;shelf.add(h);hung.set(p,h);h.updateMatrixWorld(true);
     h.traverse(c=>{if(!c.isMesh)return;if(c.isSkinnedMesh)c.computeBoundingSphere();else c.geometry.boundingSphere||c.geometry.computeBoundingSphere();c.frustumCulled=true;});   // rigged models load uncullable; this one never moves
   }
+  // ---- the Perk Mixer's three bottles: plain meshes in the shelf group, coloured by this player's offer ----
+  const bottleGeo=(()=>{const a=new THREE.CylinderGeometry(4.2,4.2,16,10),b=new THREE.CylinderGeometry(1.6,2.6,6,8);b.translate(0,11,0);a.translate(0,0,0);
+    const g=new THREE.BufferGeometry(),pa=[...a.attributes.position.array,...b.attributes.position.array],na=[...a.attributes.normal.array,...b.attributes.normal.array],n0=a.attributes.position.count;
+    g.setAttribute('position',new THREE.Float32BufferAttribute(pa,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(na,3));g.setIndex([...a.index.array,...[...b.index.array].map(i=>i+n0)]);a.dispose();b.dispose();return g;})();
+  const BAYS=[-26,0,26],BOTTLE_Y=26,MIX_D=38,_c=new THREE.Color(),mixMat=()=>new THREE.MeshStandardMaterial({color:0x444444,emissive:0x000000,roughness:.25,metalness:.1});
+  function dressMixer(p){
+    unhang(p);const g=new THREE.Group();g.name='SHELTER_mixer_bottles';g.userData.bottles=BAYS.map(x=>{const m=new THREE.Mesh(bottleGeo,mixMat());m.position.set(x,BOTTLE_Y,MIX_D/2+5);g.add(m);return m;});
+    g.position.set(p.x,p.y,p.z);g.rotation.y=p.rot*Math.PI/2;shelf.add(g);hung.set(p,g);g.updateMatrixWorld(true);paintMix(p);}
+  host.warmObjects?.push(new THREE.Mesh(bottleGeo,mixMat()));   // its program at load
+  const offers=new Map();   // mixer piece -> this player's 3 perk ids
+  function offerOf(p){
+    let o=offers.get(p);if(o&&o.every(id=>!session.perks.has(id)))return o;
+    const pool=perks().filter(id=>!session.perks.has(id)&&!(id==='specialty_quickrevive'&&session.revives>=3));o=[];
+    while(o.length<3&&pool.length)o.push(pool.splice(Math.floor(Math.random()*pool.length),1)[0]);
+    offers.set(p,o);paintMix(p,o);return o;}
+  const _r=new THREE.Ray(),_pl=new THREE.Plane(),_v=new THREE.Vector3(),_n=new THREE.Vector3();
+  function slotOf(p){   // the bay the camera looks at: the ray against the cabinet's front plane, thirds of its width
+    const a=p.rot*Math.PI/2,c=Math.cos(a),sn=Math.sin(a);_n.set(sn,0,c);camera.getWorldPosition(_r.origin);camera.getWorldDirection(_r.direction);
+    _pl.setFromNormalAndCoplanarPoint(_n,_v.set(p.x+sn*MIX_D/2,0,p.z+c*MIX_D/2));
+    const hit=_r.intersectPlane(_pl,_v);if(!hit)return 1;const lx=(hit.x-p.x)*c-(hit.z-p.z)*sn;return lx<-13?0:lx>13?2:1;}
+  function paintMix(p,o=offers.get(p),sel=-1){const g=hung.get(p);if(!g?.userData.bottles)return;
+    g.userData.bottles.forEach((m,i)=>{const id=o?.[i],col=_c.set(id?perkInfo[id]?.color??'#ffffff':'#333333');m.visible=!!id;
+      m.material.color.copy(col);m.material.emissive.copy(col).multiplyScalar(i===sel?.9:.35);m.scale.setScalar(i===sel?1.15:1);});}
+  const mixPrice=()=>({parts:Math.ceil(fx.perkPrice().parts*1.5)});
   const warmGuns=Promise.all(readKit().slice(0,6).map(id=>gunModel(id).then(h=>{if(h)host.warmObjects?.push(h);}))).catch(()=>{});   // their programs and textures at load, not at the first mount
   (host.pending??=[]).push(warmGuns);
   S.dbg&&(S.dbg.hung=hung);
@@ -102,13 +128,13 @@ export function installFixtures(api,S,ctx){
     placed(p){
       if(p.kind==='perk'&&p.sel)p.col=new THREE.Color(perkInfo[p.sel]?.color??'#ffffff').lerp(new THREE.Color(1,1,1),.15);
       if(p.kind==='mount'&&p.sel)p.col=new THREE.Color(rarCol(p.sel)).lerp(new THREE.Color(1,1,1),.35);
-      if(p.kind==='mount')hang(p);host.emit('shelterFixture',{kind:p.kind,sel:p.sel});
+      if(p.kind==='mount')hang(p);if(p.kind==='mixer')dressMixer(p);host.emit('shelterFixture',{kind:p.kind,sel:p.sel});
     },
-    removed(p){if(p.kind==='box')box.roll=null;if(p.kind==='mount')unhang(p);},
+    removed(p){if(p.kind==='box')box.roll=null;if(p.kind==='mount'||p.kind==='mixer')unhang(p);offers.delete(p);},
     moved(p){const h=hung.get(p);if(h){h.position.set(p.x,p.y,p.z);h.rotation.y=p.rot*Math.PI/2;h.updateMatrixWorld(true);h.traverse(c=>{if(c.isSkinnedMesh)c.computeBoundingSphere();});}if(p.kind==='box'&&box.roll)box.roll=null;host.emit('shelterFixture',{kind:p.kind,sel:p.sel,moved:true});},
     prompt,use,
     perkPrice:()=>({parts:PERK_BASE+PERK_STEP*session.perks.size}),
-    status:()=>({mounts:placedOf('mount').map(p=>p.sel),perks:placedOf('perk').map(p=>p.sel),box:placedOf('box').length,pap:placedOf('pap').length,boxLock:box.lock}),
+    status:()=>({mounts:placedOf('mount').map(p=>p.sel),perks:placedOf('perk').map(p=>p.sel),box:placedOf('box').length,pap:placedOf('pap').length,mixer:placedOf('mixer').length,boxLock:box.lock}),
   };
 
   // ---- the box: its own roll (the map's Mystery Box is off in Shelter) ----
@@ -130,6 +156,10 @@ export function installFixtures(api,S,ctx){
   const ammoOf=(w,id)=>{const d=data.weapons[id];return w.upgraded?d.upgrade?.maxAmmo??d.maxAmmo:d.maxAmmo;};
 
   function prompt(p){
+    if(p.kind==='mixer'){
+      const o=offerOf(p);if(!o.length)return 'You hold every perk';const i=Math.min(slotOf(p),o.length-1);paintMix(p,o,i);
+      return `Perk Mixer · ${perkInfo[o[i]]?.name??o[i]} (${i+1}/${o.length}) · ${fmtMats(mixPrice())}`;
+    }
     if(p.kind==='mount'){
       if(!p.sel)return '';const w=session.inventory.find(x=>x.id===p.sel&&!x.lost);
       if(w)return w.reserve>=ammoOf(w,p.sel)?`${name(p.sel)} · ammo full`:`Ammo · ${name(p.sel)} · ${w.upgraded?AMMO_SCRAP*2:AMMO_SCRAP} Scrap`;
@@ -154,6 +184,10 @@ export function installFixtures(api,S,ctx){
     return '';
   }
   function use(p){
+    if(p.kind==='mixer'){
+      const o=offerOf(p);if(!o.length)return false;const id=o[Math.min(slotOf(p),o.length-1)],c=mixPrice();if(!afford(c))return needs(c);
+      if(!free(()=>shop.buyPerk(id)))return false;pay(c);offers.delete(p);host.emit('shelterShop',{kind:'mixer',id});return true;
+    }
     if(p.kind==='mount'){
       if(!p.sel)return false;const w=session.inventory.find(x=>x.id===p.sel&&!x.lost);
       if(w){const max=ammoOf(w,p.sel),c={scrap:w.upgraded?AMMO_SCRAP*2:AMMO_SCRAP};if(w.reserve>=max)return false;if(!afford(c))return needs(c);
@@ -202,7 +236,7 @@ export function installFixtures(api,S,ctx){
     }
   });
   host.on('shelterDawn',()=>{if(box.lock){box.lock=false;box.uses=0;}});
-  host.on('reset',()=>{box.roll=null;box.uses=0;box.lock=false;idx.mount=idx.perk=0;arm(false);});
+  host.on('reset',()=>{offers.clear();box.roll=null;box.uses=0;box.lock=false;idx.mount=idx.perk=0;arm(false);});
   cfgReady.then(()=>arm(true));   // progression (loaded first) has handed out the loadout gun by now; ownership needs the config
   return fx;
 }

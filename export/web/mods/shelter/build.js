@@ -23,6 +23,7 @@ export const PIECES={
   perk:{label:'Perk Machine',w:44,h:100,d:36,cost:{parts:15,fuel:2},hp:1600,block:true,fix:true,pick:true},   // one perk, chosen when placed
   box:{label:'Mystery Box',w:76,h:40,d:36,cost:{scrap:20,parts:10},hp:1600,block:true,fix:true},
   pap:{label:'Pack-a-Punch',w:72,h:92,d:48,cost:{scrap:40,parts:30,fuel:5},hp:2500,block:true,fix:true},
+  mixer:{label:'Perk Mixer',w:84,h:96,d:38,cost:{scrap:20,parts:25,fuel:3},hp:1800,block:true,fix:true},   // offers each player 3 perks they lack; look at a bottle to choose (fixtures.js)
   // defences (defences.js): tier-gated structures, and turrets and generators as fixtures; power: runs only near a running generator
   gate:{label:'Gate',w:128,h:128,d:14,cost:{scrap:10},hp:1400,block:true,tier:2,gate:true},   // the use key swings it open (no collider) and shut
   spikes:{label:'Spike strip',w:128,h:10,d:32,cost:{scrap:6,parts:2},hp:700,block:false,tier:2,tab:2},   // zombies cross it slowed and bleeding; it wears down
@@ -30,17 +31,18 @@ export const PIECES={
   turret:{label:'Light turret',w:40,h:56,d:40,cost:{scrap:14,parts:6},hp:1200,block:true,fix:true,tab:2},
   twin:{label:'Twin turret',w:48,h:62,d:48,cost:{scrap:22,parts:14,fuel:2},hp:1800,block:true,fix:true,power:true,tab:2},
   heavy:{label:'Heavy turret',w:64,h:74,d:64,cost:{scrap:35,parts:28,fuel:4},hp:2600,block:true,fix:true,power:true,tab:2},
+  flood:{label:'Floodlight',w:40,h:150,d:40,cost:{scrap:16,parts:10,fuel:1},hp:1000,block:true,fix:true,power:true,tab:2},   // lights a cone at night; zombies in it take more damage (defences.js)
   gen:{label:'Generator',w:72,h:56,d:44,cost:{scrap:25,parts:15,fuel:2},hp:2000,block:true,fix:true,tab:2},   // burns 1 Fuel from the stores each dusk
 };
-for(const k of ['mount','perk','box','pap'])PIECES[k].tab=1;
+for(const k of ['mount','perk','box','pap','mixer'])PIECES[k].tab=1;
 export const TABS=['Structures','Shop','Defences'];
 export const TURRET_Y={turret:38,twin:44,heavy:52};   // the turning head's pivot height (defences.js)
-export const FIX_LIMIT={mount:[0,2,4,6,8],perk:[0,0,2,4,6],box:[0,0,1,1,1],pap:[0,0,0,0,1],turret:[0,0,2,3,4],twin:[0,0,0,2,3],heavy:[0,0,0,0,2],gen:[0,0,0,1,2]};   // per Core tier (index = tier)
+export const FIX_LIMIT={mount:[0,2,4,6,8],perk:[0,0,2,4,6],box:[0,0,1,1,1],pap:[0,0,0,0,1],mixer:[0,0,0,1,1],flood:[0,0,0,2,4],turret:[0,0,2,3,4],twin:[0,0,0,2,3],heavy:[0,0,0,0,2],gen:[0,0,0,1,2]};   // per Core tier (index = tier)
 export const TIERS=[null,   // the Core's level: projects at the terminal (tiers.js) raise it
   {name:'Camp',radius:600,limit:40,core:2500,unlocks:['2 Weapon Mounts (Common, Uncommon guns)']},
   {name:'Outpost',cost:{scrap:60,parts:10},radius:900,limit:70,core:3500,unlocks:['Sheet metal: upgrade walls and barricades with Parts (1.8x health)','4 Weapon Mounts (+ Rare), 2 Perk Machines, the Mystery Box','Gates, Spike strips, 2 Light turrets','The MEDIC kit (SHELTER app)']},
-  {name:'Stronghold',cost:{scrap:120,parts:30,fuel:5},radius:1200,limit:100,core:5000,unlocks:['Ammo Crates also refill grenades','Repairs restore 40% instead of 25%','6 Weapon Mounts (+ Epic), 4 Perk Machines','A Generator (1 Fuel a night) powering Electric fences and 2 Twin turrets','The RADIO supply drop (SHELTER app)']},
-  {name:'Fortress',cost:{scrap:200,parts:60,fuel:15},radius:1500,limit:140,core:7000,unlocks:['Concrete: upgrade sheet metal with Scrap and Parts (3x health)','8 Weapon Mounts (+ Legendary), 6 Perk Machines, Pack-a-Punch','2 Heavy turrets, a second Generator, 4 Light and 3 Twin turrets']},
+  {name:'Stronghold',cost:{scrap:120,parts:30,fuel:5},radius:1200,limit:100,core:5000,unlocks:['Ammo Crates also refill grenades','Repairs restore 40% instead of 25%','6 Weapon Mounts (+ Epic), 4 Perk Machines, the Perk Mixer','A Generator (1 Fuel a night) powering Electric fences and 2 Twin turrets','The RADIO supply drop (SHELTER app)','2 Floodlights (powered): zombies in their light take 20% more damage']},
+  {name:'Fortress',cost:{scrap:200,parts:60,fuel:15},radius:1500,limit:140,core:7000,unlocks:['Concrete: upgrade sheet metal with Scrap and Parts (3x health)','8 Weapon Mounts (+ Legendary), 6 Perk Machines, Pack-a-Punch','2 Heavy turrets, a second Generator, 4 Light and 3 Twin turrets','4 Floodlights']},
 ];
 export const GRADES=[{name:'Wood',hp:1},{name:'Sheet metal',hp:1.8,tier:2},{name:'Concrete',hp:3,tier:4}];   // upgrade in place (the use key on a whole piece)
 const GRADED={wall:'wall',half:'half wall',barricade:'barricade'};
@@ -91,6 +93,10 @@ function model(kind,grade=0){   // original plank-and-post pieces, vertex colour
     parts.push(boxGeo(w,h-6,d,0,(h-6)/2+6,0,0xd8d8d8),boxGeo(w+2,6,d+2,0,3,0,0x2a2a2a),boxGeo(w-8,40,1.5,0,h-34,d/2+.6,0xf2f2f2));
     parts.push(boxGeo(w-12,10,1.5,0,h-66,d/2+.6,0x1c1c1c),boxGeo(16,8,3,w/2-14,30,d/2+1,0x2a2a2a),boxGeo(w+1,6,d+1,0,h-4,0,0xbdbdbd));
     for(let i=0;i<4;i++)parts.push(boxGeo(5,9,5,-12+i*8,h-34,d/2+3,0xe0e0e0));   // bottles behind the glass
+  }else if(kind==='mixer'){   // a wide dark cabinet: three bottle bays (their bottles are fixtures.js meshes), a shaker drum on top
+    parts.push(boxGeo(w,h-30,d,0,(h-30)/2+4,0,0x2b2f36),boxGeo(w+2,4,d+2,0,2,0,0x1a1a1a),boxGeo(w+2,4,d+2,0,h-26,0,0x8a8f96));
+    for(const x of [-26,0,26])parts.push(boxGeo(22,40,2,x,h-58,d/2+.4,0x15171a),boxGeo(24,3,4,x,h-80,d/2+1.5,0x8a8f96),boxGeo(10,6,2,x,h-33,d/2+1.2,0xd6b23a));
+    parts.push(boxGeo(30,22,30,0,h-13,0,0x6b7079),boxGeo(34,3,34,0,h-2,0,0x8a8f96),boxGeo(w-10,6,1.5,0,9,d/2+.6,0xc8a0e0));
   }else if(kind==='box'){   // a long crate with iron bands and question marks
     parts.push(boxGeo(w,h-6,d,0,(h-6)/2,0,0x6b4a2c),boxGeo(w+2,6,d+2,0,h-3,0,0x5e4128));
     for(const x of [-w/2+6,0,w/2-6])parts.push(boxGeo(4,h+.4,d+.6,x,h/2,0,0x2f2f2f));
@@ -116,6 +122,11 @@ function model(kind,grade=0){   // original plank-and-post pieces, vertex colour
     for(let i=0;i<3;i++){const a=i*Math.PI*2/3+.5;parts.push(boxGeo(4*s,top+6,4*s,Math.cos(a)*w*.24,top/2,-Math.sin(a)*w*.24,0x34383b,a,.32),boxGeo(9*s,2,9*s,Math.cos(a)*w*.38,1,-Math.sin(a)*w*.38,0x2a2a2a));}
     parts.push(boxGeo(14*s,8,14*s,0,top,0,0x2b2f31),boxGeo(10*s,10*s,7*s,0,top-16,0,0x3d4a2c));
     if(kind==='heavy')for(let i=0;i<6;i++){const a=i*Math.PI/3;parts.push(boxGeo(22,10,12,Math.cos(a)*(w/2-8),5,-Math.sin(a)*(w/2-8),0x8a7a58,a+Math.PI/2));}   // sandbags
+  }else if(kind==='flood'){   // a work-light tower: tripod feet, a pole, a cross bar with two lamp heads facing +z
+    for(const a of [0,2.094,4.189])parts.push(boxGeo(30,4,5,Math.sin(a)*12,3,Math.cos(a)*12,0x34383b,a+Math.PI/2));
+    parts.push(boxGeo(8,10,8,0,6,0,0x2a2a2a),boxGeo(5,h-20,5,0,(h-20)/2+8,0,0x8a8f96),boxGeo(36,4,5,0,h-14,0,0x5d666c));
+    for(const x of [-11,11])parts.push(boxGeo(16,14,10,x,h-8,2,0xd6b23a),boxGeo(13,11,1.2,x,h-8,7.6,0xfff2c8));
+    parts.push(boxGeo(10,14,6,0,40,4,0x2f2f2f));
   }else if(kind==='gen'){   // a skid-mounted generator: engine, fuel tank, exhaust, a panel with two lamps
     parts.push(boxGeo(w,5,d,0,2.5,0,0x2a2a2a),boxGeo(w*.55,30,d*.7,-w*.18,20,0,0xb8862a),boxGeo(w*.38,24,d*.6,w*.28,17,0,0x6b7a3a));
     parts.push(boxGeo(w*.5,14,d*.8,-w*.18,42,0,0xc79430),boxGeo(5,22,5,w*.3,40,-d*.2,0x2f2f2f),boxGeo(7,4,7,w*.3,52,-d*.2,0x1f1f1f));
