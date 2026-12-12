@@ -9,7 +9,7 @@ import { applyGlow, tickGlow } from './mods/bo3-weapons/glow.js';
 import { poseIdle } from './mods/bo3-weapons/pose.js';
 import { renderSettings } from './settings.js';
 import { startSocial, onSocial, request, accept, decline, cancel, remove, statusText, setPartyMe, partyInvite, partyJoin, partyLeave, partyKick, partyMap, partyOpts, partyStart, partyCancel } from './social.js';
-import { OPTIONS, MUTATORS, EXCLUSIVE, POWERUPS, STD_DROPS, GOOD_DROPS, powerupIcon, defaults, encodeOpts, decodeOpts, describe, rewards, shown, MODES, GG_PACKS, GG_CUSTOM, GG_KEY, ladderOf, SH_KIT_MAX, readKit, saveKit } from './game-options.js';   // the Play screen's GAME OPTIONS (menu revamp phase 3)
+import { OPTIONS, MUTATORS, EXCLUSIVE, POWERUPS, STD_DROPS, GOOD_DROPS, powerupIcon, defaults, encodeOpts, decodeOpts, describe, rewards, shown, MODES, MODE_INFO, GG_PACKS, GG_CUSTOM, GG_KEY, ladderOf, SH_KIT_MAX, readKit, saveKit } from './game-options.js';   // the Play screen's GAME OPTIONS (menu revamp phase 3)
 import { mergePatch, resolveWeapons, withCore, isCoreMod } from './mod-loader.js';
 import { loadProfile, saveProfile, loadProgression, soonLocked, packLocked, passLocked, ownsItem, xpToNext, levelNeed, unlocks, validLoadout, cloudReady, unlockLevel, unlockLvl, gunsmithLevel, rarityOf, isPistol, isRelic, relicLocked, noBox, boxItems, setBoxItem, boxMin } from './profile.js';
 import { loadCatalog as loadGunsmith, renderGunsmith, GUNSMITH_CSS } from './mods/weapon-levels/gunsmith.js';
@@ -368,7 +368,7 @@ $('play-start').addEventListener('click',()=>launch('start'));
 for(const b of document.querySelectorAll('#tab-play [data-act]'))b.addEventListener('click',()=>b.dataset.act==='map'?openPicker():launch(b.dataset.act));
 $('mp-back').addEventListener('click',closePicker);
 $('credits-link').addEventListener('click',()=>showTab('credits'));
-addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.getElementById('gsv')&&(ggEdit||!$('map-picker').hidden||!$('opts-panel').hidden)){e.preventDefault();closePackEditor()||closePicker()||closeOpts();}});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.getElementById('gsv')&&(ggEdit||!$('map-picker').hidden||!$('opts-panel').hidden||!$('mode-panel').hidden)){e.preventDefault();closePackEditor()||closePicker()||closeOpts()||closeModes();}});
 // ---- Party (menu revamp phase 2, 2026-12-08): the server keeps the party on the friends socket (social.js). Members sit at
 // the campfire (seats 1-3), the leader's map and game options are everyone's, START counts down 5 s for the whole party,
 // then the leader's page opens the co-op room (&mp=host&party=&pn=) and the others follow into it. Signed out: phase 1's
@@ -449,8 +449,8 @@ function renderStart(){   // members wait for the leader; the leader's START bec
   b.firstChild.textContent=inGroup()&&!isLeader()?'WAITING FOR LEADER ':P?.countdownAt>Date.now()&&isLeader()?'CANCEL START ':z?'START MATCH ':'EXPLORE ';
   const h=document.querySelector('#play-actions [data-act=host] small');if(h)h.textContent=lastSoc?.signedIn?'to your party':'opens a co-op lobby';
   const o=curOpts();$('pa-opts-sum').textContent=describe(o);
-  const sw=$('play-mode');if(sw){sw.innerHTML=MODES.map(([k,label,tip])=>`<button type="button" data-mode="${k}" class="${o.mode===k?'on':''}" title="${esc(tip)}"${optsLocked()?' disabled':''}>${esc(label.toUpperCase())}</button>`).join('');
-    for(const b of sw.querySelectorAll('[data-mode]'))b.onclick=()=>{if(curOpts().mode!==b.dataset.mode)setOpts({...curOpts(),mode:b.dataset.mode});};}
+  const md=MODES.find(m=>m[0]===o.mode)??MODES[0];$('pmode-title').textContent=md[1];$('pmode-tag').textContent=MODE_INFO[md[0]]?.tag??md[2];$('pmode-art').innerHTML=modeIcon(md[0]);
+  if(!$('mode-panel').hidden)renderModes();
 }
 
 // ---- Game options (menu revamp phase 3): the leader's rules for the match, ?opts= on the game page (game-options.js) ----
@@ -602,6 +602,27 @@ function renderOpts(){
   for(const b of el.querySelectorAll('[data-m]'))b.onclick=()=>{const o=curOpts(),id=b.dataset.m;const off=EXCLUSIVE.flatMap(p=>p.includes(id)?p.filter(x=>x!==id):[]);setOpts({...o,mut:o.mut.includes(id)?o.mut.filter(x=>x!==id):[...o.mut.filter(x=>!off.includes(x)),id]});};
 }
 function setOpts(o){if(optsLocked())return;o=withLadder(o);store.set('kino.menu.opts',encodeOpts(o));if(isLeader())partyOpts(encodeOpts(o));renderOpts();renderStart();}
+// ---- Mode menu (2026-12-12): the mode is picked on its own full screen of cards, each telling the basics (MODE_INFO) ----
+function modeIcon(k){const I={   // hoisted: renderStart may run before this part of the module
+  survival:'<path d="M10 14v36M20 14v36M30 14v36M40 14v36M4 42 46 20" stroke-width="5"/>',   // the round tally
+  shelter:'<path d="M8 30 32 10l24 20M14 26v26h36V26" stroke-width="4"/><circle cx="32" cy="40" r="6" stroke-width="4"/>',   // a shelter round the Core
+  gungame:'<path d="M10 54h12V42h12V30h12V18h10" stroke-width="5"/><path d="M48 10l8 8-8 8" stroke-width="4"/>',   // the ladder
+};
+  return `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-linecap="square">${I[k]??''}</svg>`;}
+function renderModes(){
+  const o=curOpts(),lock=optsLocked();
+  $('mode-cards').innerHTML=MODES.map(([k,label,tip])=>{const I=MODE_INFO[k]??{basics:[tip],notes:[]},on=o.mode===k;
+    return `<button type="button" class="mode-card${on?' on':''}" data-mode="${k}"${lock&&!on?' disabled':''}><span class="mc-icon">${modeIcon(k)}</span><span class="mc-name">${esc(label)}</span><span class="mc-tag">${esc(I.tag??tip)}</span>`
+      +`<span class="mc-h">THE BASICS</span><ul>${I.basics.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`
+      +(I.goal?`<span class="mc-h">TO WIN</span><p class="mc-goal">${esc(I.goal)}</p>`:'')
+      +`<span class="mc-notes">${(I.notes??[]).map(x=>`<small>${esc(x)}</small>`).join('')}</span><b class="mc-pick">${on?'SELECTED':lock?'':'PLAY '+esc(label.toUpperCase())}</b></button>`;}).join('');
+  $('mode-foot').innerHTML=lock?'The party leader picks the mode.':'Only Survival sets best-round records. Each mode\'s own settings are in <b>Game Options</b>.';
+  for(const b of $('mode-cards').querySelectorAll('[data-mode]'))b.onclick=()=>{if(optsLocked())return closeModes();if(curOpts().mode!==b.dataset.mode)setOpts({...curOpts(),mode:b.dataset.mode});closeModes();};
+}
+function openModes(){$('mode-panel').hidden=false;camp?.setActive(false);renderModes();($('mode-cards').querySelector('.mode-card.on')??$('mode-cards').querySelector('button'))?.focus();}
+function closeModes(){if($('mode-panel').hidden)return false;$('mode-panel').hidden=true;camp?.setActive($('tab-play').classList.contains('active'));$('play-modeb').focus();return true;}
+$('play-modeb').addEventListener('click',openModes);
+$('mode-back').addEventListener('click',closeModes);
 function openOpts(){$('opts-panel').hidden=false;camp?.setActive(false);renderOpts();$('opts-panel').querySelector('button:not([disabled])')?.focus();}
 function closeOpts(){if($('opts-panel').hidden)return false;$('opts-panel').hidden=true;camp?.setActive($('tab-play').classList.contains('active'));$('play-start').focus();return true;}
 $('opts-done').addEventListener('click',closeOpts);

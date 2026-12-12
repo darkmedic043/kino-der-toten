@@ -202,3 +202,25 @@ button.pslot.open:hover,button.pslot.open:focus-visible{outline:0;color:var(--te
 /* Shelter kit (2026-12-12): the options row with its EDIT KIT button and the editor's note (home.js openKitEditor) */
 .opt-row.kit-row{grid-template-columns:170px 1fr auto}.gg-edit .kit-note{font-size:11px;color:var(--dim);letter-spacing:1px}
 @media (max-width:820px){.opt-row.kit-row{grid-template-columns:1fr}}
+
+/* ---- Mode menu (2026-12-12): the mode button on the Play screen and its full screen of cards (home.js renderModes) ---- */
+.play-modeb{height:64px}.play-modeb .pm-art{width:64px;color:#f3a33a;font-size:0;background:#0b0c0c}.play-modeb .pm-art svg{width:34px;height:34px}
+.play-modeb .pm-info strong{font-size:22px}
+.mode-panel .tab-head{display:flex;align-items:center;gap:16px}
+.mode-panel{background:#040505f7}
+.mode-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;max-width:1180px;width:100%;flex:1;align-content:start}
+.mode-card{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:22px 22px 18px;text-align:left;background:#0a0b0bf5;border:1px solid #ffffff1c;border-top:3px solid #ffffff18;color:var(--text);cursor:pointer;transition:border-color .15s,background .15s,transform .15s;min-height:440px}
+.mode-card:hover:not([disabled]),.mode-card:focus-visible{border-color:var(--red-hi);background:#140b09f5;outline:0;transform:translateY(-2px)}
+.mode-card.on{border-color:#f3a33a88;border-top-color:#f3a33a;background:#170c09f5}
+.mode-card[disabled]{cursor:default;opacity:.5}
+.mc-icon{color:#f3a33a}.mc-icon svg{width:46px;height:46px;display:block}
+.mc-name{font-family:Impact,'Arial Narrow',Arial,sans-serif;font-size:34px;letter-spacing:.5px;line-height:1}
+.mc-tag{font-size:12px;color:#f3c27a;letter-spacing:.5px}
+.mc-h{margin-top:8px;font-size:9px;font-weight:700;letter-spacing:4px;color:var(--dim)}
+.mode-card ul{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:6px}.mode-card li{font-size:12px;line-height:1.45;color:#d6cfc3}
+.mc-goal{margin:0;font-size:12px;line-height:1.45;color:#d6cfc3}
+.mc-notes{display:flex;flex-direction:column;gap:3px;margin-top:auto;padding-top:10px}.mc-notes small{font-size:10px;color:var(--muted);letter-spacing:.5px}
+.mc-pick{align-self:stretch;margin-top:8px;padding:9px 0;text-align:center;font-size:11px;letter-spacing:3px;border:1px solid var(--line-strong);color:var(--muted)}
+.mode-card:hover .mc-pick,.mode-card:focus-visible .mc-pick{background:#932e25;border-color:#b03f31;color:#fff}.mode-card.on .mc-pick{border-color:#f3a33a;color:#f3a33a;background:none}
+.mc-pick:empty{display:none}
+@media (max-width:820px){.mode-card{min-height:0}}

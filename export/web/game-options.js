@@ -30,6 +30,15 @@ export const OPTIONS=[
 ];
 // Modes (2026-12-09): the Play screen's switch. A mode other than survival sets no best-round records.
 export const MODES=[['survival','Survival','Survive the night, round after round'],['shelter','Shelter','Scavenge and build by day, hold the Core by night'],['gungame','Gun Game','Climb a ladder of guns: earn points on each to move to the next; the last gun wins']];
+// The Play screen's mode menu (2026-12-12, home.js openModes): what each mode is about, in a few lines for a new player.
+export const MODE_INFO={
+  survival:{tag:'The classic: hold out round after round',basics:['Zombies come in rounds, each bigger and faster than the last.','Kills, hits and boarding up windows earn points: spend them on doors, wall guns, perks and the Mystery Box.','Pack-a-Punch your guns, grab power-ups, and chase the map\'s Easter egg if it has one.','Go down and a teammate can revive you. When everyone is down, the game is over.'],
+    goal:'Survive as long as you can. Your best round on each map is saved.',notes:['Solo or co-op, up to 4 players','Game Options: rules, mutators and power-ups']},
+  shelter:{tag:'Build a base by day, hold the Core by night',basics:['Day: head out and gather Scrap, Parts and Fuel from piles around the map, then carry it home to the Core.','Press B to build: walls, barricades, gates, turrets, weapon mounts and perk machines on a grid around the Core.','Night: the horde comes for the Core, with special zombies, surges and a boss. Zombies tear at anything in their way.','Hold F to put barricade boards back, repair walls with Scrap, and raise the Core\'s tier at the terminal to unlock more.'],
+    goal:'Keep the Core standing for the nights you chose. If it breaks, the shelter falls.',notes:['Solo or co-op, up to 4 players; the team shares one stockpile','Pick up to 6 of your guns for the Weapon Mounts to sell (Game Options)']},
+  gungame:{tag:'A race up a ladder of guns',basics:['You hold one gun at a time. Points you earn with it (kills and hits) fill its bar.','Fill the bar and you move up to the next gun on the ladder; Pack-a-Punched rungs come already upgraded.','No Mystery Box, wall buys or Pack-a-Punch: the ladder hands out every gun.','Spend points on doors and perks freely: spending never sets you back.'],
+    goal:'Earn the points on the last gun to win. Your best time per map and ladder is saved.',notes:['In co-op it is a race: everyone climbs their own ladder, the first to finish wins','Pick a pack (by game or your own), its length and order in Game Options']},
+};
 // Gun Game packs: presets by game (the guns home.js finds for that game in games.json, sorted pistols first, wonder weapons
 // last) and three custom packs (kino.mods.gungame packs[i]). The match gets the ladder itself in `ladder` (L=), so the
 // game page never needs the pack logic: ids in order, '!' after an id = that entry Pack-a-Punched.

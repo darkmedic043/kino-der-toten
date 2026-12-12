@@ -64,7 +64,8 @@
 <main>
   <section id="tab-play" class="tab active">
     <div class="play-col">
-      <div class="play-kicker"><span>ZOMBIES</span><span class="play-mode" id="play-mode"></span><b id="play-party-n">SOLO</b></div>
+      <div class="play-kicker"><span>ZOMBIES</span><b id="play-party-n">SOLO</b></div>
+      <button type="button" id="play-modeb" class="play-map play-modeb"><span class="pm-art" id="pmode-art"></span><span class="pm-info"><span class="eyebrow">MODE</span><strong id="pmode-title">&mdash;</strong><small id="pmode-tag"></small></span><i>CHANGE</i></button>
       <button type="button" id="play-map" class="play-map" data-act="map"><span class="pm-art" id="pm-art"></span><span class="pm-info"><span class="eyebrow">MAP</span><strong id="pm-title">&mdash;</strong><small id="pm-best"></small></span><i>CHANGE</i></button>
       <nav id="play-actions" class="play-actions">
         <button type="button" id="play-start" class="pa-start">START MATCH <span>&rarr;</span></button>
@@ -87,6 +88,11 @@
       <header class="tab-head"><span class="eyebrow">GAME OPTIONS</span></header>
       <div id="opts-body" class="opts-body"></div>
       <footer><p id="opts-foot"></p><button type="button" id="opts-reset">RESET</button><button type="button" id="opts-done" class="primary">DONE</button></footer>
+    </div>
+    <div id="mode-panel" class="opts-panel mode-panel" hidden>
+      <header class="tab-head"><button type="button" class="mp-back" id="mode-back">&larr; BACK</button><span class="eyebrow">SELECT A MODE</span></header>
+      <div id="mode-cards" class="mode-cards"></div>
+      <footer><p id="mode-foot"></p></footer>
     </div>
     <div id="map-picker" class="map-picker" hidden>
       <header class="tab-head"><button type="button" class="mp-back" id="mp-back">&larr; BACK</button><span class="eyebrow">SELECT A MAP</span><div class="chips" id="map-filter"><button data-filter="all" class="active">ALL</button><button data-filter="zombies">ZOMBIES</button><button data-filter="explore">EXPLORE</button></div></header>

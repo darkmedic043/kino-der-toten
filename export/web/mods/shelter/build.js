@@ -52,6 +52,9 @@ const ORDER=Object.keys(PIECES),KEYS=ORDER.flatMap(k=>GRADED[k]?[k,k+1,k+2]:[k])
 const DOWN=new THREE.Vector3(0,-1,0);
 const STACK=new Set(['wall','half']),STACK_LV=[0,0,0,1,2];   // walls stack on walls: levels above the ground allowed per Core tier (Stronghold two high, Fortress three)
 
+export const BOARDS=6;   // a barricade's boards, as on a zombies window: each is a sixth of its health; zombies pull them one at a time, players hold F to nail them back
+const BOARD_POSE=[[8,-2.5,.04,60],[17,2.5,-.05,60],[26,-2.5,.03,60],[35,2.5,-.04,60],[22,-6.6,.55,66],[22,6.6,-.55,66]],BOARD_TONE=[1,.86,1.08,.9,.82,.96];   // [y, z, tilt, length]; torn from the end of the list
+function boardGeo(g){return g===2?boxGeo(1,10,6,0,0,0,0x9c9a93):g===1?boxGeo(1,9,2.6,0,0,0,0x7b858c):boxGeo(1,9,4,0,0,0,0x7a5634);}   // one board, 1 long (scaled per pose): wood plank, steel strip, concrete slab
 function rng(seed){let s=seed;return()=>(s=(s*16807)%2147483647)/2147483647;}
 function model(kind,grade=0){   // original plank-and-post pieces, vertex coloured, base at y=0, length along x; grade 1 sheet metal, 2 concrete
   const P=PIECES[kind],r=rng(kind.length*7919+11+grade*31),parts=[],{w,h,d}=P,wood=[0x7a5634,0x6b4a2c,0x84603a,0x5e4128,0x73512f];
@@ -68,20 +71,16 @@ function model(kind,grade=0){   // original plank-and-post pieces, vertex colour
       for(let i=0;i<=n;i++){let x0=-w/2+i*bw-shift,x1=x0+bw;x0=Math.max(x0,-w/2);x1=Math.min(x1,w/2);if(x1-x0<4)continue;
         parts.push(boxGeo(x1-x0-1.2,bh-1.2,d,(x0+x1)/2,j*bh+bh/2,0,conc[(i+j+(r()*2|0))%4]));}}   // block courses, offset joints
     parts.push(boxGeo(w,6,d+3,0,h-3,0,0x7d7b75),boxGeo(w-2,1.2,d+.4,0,1.2,0,0x5c5a55));   // cap and footing line
-  }else if(grade&&kind==='barricade'){
-    if(grade===1){for(const sd of [-1,1])parts.push(boxGeo(7,h,7,sd*(w/2-4.5),h/2,0,0x34383b));
-      [10,22,34].forEach((y,i)=>parts.push(boxGeo(w-3,10,3,0,y,0,steel[i])));parts.push(boxGeo(w*1.02,5,3,0,h*.5,3.5,0x3d4246,0,.55),boxGeo(w*1.02,5,3,0,h*.5,-3.5,0x3d4246,0,-.55),boxGeo(16,12,3.4,-12,20,0,rust[0]));}
-    else{parts.push(boxGeo(w,h*.62,d,0,h*.31,0,conc[0]),boxGeo(w,h*.4,d*.55,0,h*.62+h*.2,0,conc[2]),boxGeo(w+.2,2.4,d+.2,0,6,0,0x6e6c66));}   // a jersey barrier
+  }else if(kind==='barricade'){   // the frame only: two posts and a sill; its boards are their own instances (BOARDS), torn off and put back one by one
+    const post=[0x46301d,0x34383b,conc[1]][grade],pw=[8,7,11][grade];
+    for(const s of [-1,1])parts.push(boxGeo(pw,h+4,pw+(grade===2?3:0),s*(w/2-pw/2-1),(h+4)/2,0,post));
+    parts.push(boxGeo(w,3,d-4,0,1.5,0,[0x3c2a19,0x2c3033,0x7d7b75][grade]));
   }else if(kind==='wall'||kind==='half'){
     const n=Math.round(w/21),pw=w/n;
     for(let i=0;i<n;i++){const ph=h-r()*7;parts.push(boxGeo(pw-1.4,ph,d*.62,-w/2+pw*(i+.5),ph/2,0,wood[i%5],0,(r()-.5)*.02));}
     for(const y of [h*.22,h*.74])for(const s of [-1,1])parts.push(boxGeo(w-6,10,3,0,y,s*(d*.31+1.5),0x4f3822));   // battens both sides
     for(const s of [-1,1])parts.push(boxGeo(8,h+3,d,s*(w/2-4),(h+3)/2,0,0x46301d));   // end posts
     parts.push(boxGeo(w*.98,6,2.5,0,h*.48,d*.31+3.2,0x5a4026,0,Math.atan2(h*.5,w)*.9));   // a diagonal brace in front
-  }else if(kind==='barricade'){
-    for(const s of [-1,1])parts.push(boxGeo(8,h,8,s*(w/2-5),h/2,0,0x46301d));
-    [9,21,33].forEach((y,i)=>parts.push(boxGeo(w-2,9,6,0,y,(r()-.5)*5,wood[i],0,(r()-.5)*.08)));
-    parts.push(boxGeo(w*1.02,7,4,0,h*.5,-5,0x5a4026,0,.55),boxGeo(w*1.02,7,4,0,h*.5,5,0x5e4128,0,-.55));   // crossed braces
   }else if(kind==='floor'){
     const n=8,pd=d/n;for(let i=0;i<n;i++)parts.push(boxGeo(w-r()*3,h-1,pd-1,0,(h-1)/2,-d/2+pd*(i+.5),wood[i%5]));
     for(const s of [-1,0,1])parts.push(boxGeo(6,1.2,d-4,s*(w/2-8),h-.4,0,0x3c3a37));   // nail strips
@@ -153,6 +152,8 @@ export function installBuilding(api,S,ctx){
     for(let i=0;i<im.count;i++){im.setMatrixAt(i,zero);im.setColorAt(i,white);}   // instanceColor exists from load: no recompile on the first damage tint
     meshes[k]=im;free[k]=[...Array(im.count).keys()].reverse();root.add(im);
   }
+  const boardMesh=[0,1,2].map(g=>{const im=new THREE.InstancedMesh(boardGeo(g),mat,meshes['barricade'+(g||'')].count*BOARDS),c=new THREE.Color();   // board i of barricade slot n: instance n*BOARDS+i
+    im.frustumCulled=false;im.castShadow=im.receiveShadow=true;im.userData.noMerge=true;for(let i=0;i<im.count;i++){im.setMatrixAt(i,zero);im.setColorAt(i,c.setScalar(BOARD_TONE[i%BOARDS]));}root.add(im);return im;});
   // the ghost (one mesh, geometry swapped per piece; colour by validity) and the build radius ring: made now, hidden
   const ghostMat=new THREE.MeshBasicMaterial({color:0x7cff4a,transparent:true,opacity:.38,depthWrite:false});
   const ghost=new THREE.Mesh(geos.wall,ghostMat);ghost.visible=false;ghost.renderOrder=5;root.add(ghost);
@@ -219,6 +220,12 @@ export function installBuilding(api,S,ctx){
       for(const c of lx){const d=Math.abs(c-px);if(d<dax){dax=d;ax=c;}}for(const c of lz){const d=Math.abs(c-pz);if(d<daz){daz=d;az=c;}}}   // else: in line with a piece's edge or centre
     return best??{x:dax<C?ax:Math.round(px),z:daz<C?az:Math.round(pz)};
   }
+  const JOIN=new Set(['wall','half','barricade','gate','fence']);
+  function joint(kind,rot,box,p){   // two thin pieces crossing square at a corner, a T or a cross: they may share the post where they meet
+    if(!JOIN.has(kind)||!JOIN.has(p.kind)||rot%2===p.rot%2)return false;
+    const t=Math.max(PIECES[kind].d,PIECES[p.kind].d)+1,ox=Math.min(box.max.x,p.box.max.x)-Math.max(box.min.x,p.box.min.x),oz=Math.min(box.max.z,p.box.max.z)-Math.max(box.min.z,p.box.min.z);
+    return ox<=t&&oz<=t;
+  }
   function check(kind,rot,point,o,mv){   // -> {ok, why, x, y, z, rot, box}; a hanging piece (mount) may turn to its wall; mv: the piece being moved (no cost, limit or overlap with itself)
     const P=PIECES[kind],T=tier(),out={ok:false,why:'',x:0,y:0,z:0,box:null};
     if(S.place?.carrying){out.why='Set the Core down first';return out;}
@@ -238,12 +245,14 @@ export function installBuilding(api,S,ctx){
     const cx=Math.max(box.min.x,Math.min(corePos.x,box.max.x)),cz=Math.max(box.min.z,Math.min(corePos.z,box.max.z));
     if(Math.hypot(cx-corePos.x,cz-corePos.z)<CLEAR){out.why='Too close to the Core';return out;}
     for(const [dx,dz] of [[-1,-1],[1,-1],[-1,1],[1,1]]){const hy=heightAt(out.x+dx*(s.x/2-3),out.z+dz*(s.z/2-3),y+40,kind);if(hy==null||Math.abs(hy-y)>(sup?.5:14)){out.why=sup?'Needs a wall under both ends':'Ground too uneven';return out;}}
-    const ax=s.x>=s.z,len=(ax?s.x:s.z)-4,dirV=ax?new THREE.Vector3(1,0,0):new THREE.Vector3(0,0,1);
-    for(const hy of P.h>40?[18,Math.min(P.h-8,90)]:[Math.max(3,P.h-3)])for(const off of [-1,0,1]){
+    const ax=s.x>=s.z,len=(ax?s.x:s.z)-4,dirV=ax?new THREE.Vector3(1,0,0):new THREE.Vector3(0,0,1),mine=S.pieces.filter(p=>p.dyn.enabled);
+    for(const p of mine)p.dyn.enabled=false;   // the map only: our own pieces are the overlap test's (joints allowed)
+    try{for(const hy of P.h>40?[18,Math.min(P.h-8,90)]:[Math.max(3,P.h-3)])for(const off of [-1,0,1]){
       const side=(ax?s.z:s.x)/2-2,start=new THREE.Vector3(out.x,y+hy,out.z).addScaledVector(dirV,-len/2);if(ax)start.z+=off*side;else start.x+=off*side;
-      if(levelRay(start,dirV,len)){out.why='Something is in the way';return out;}}
+      if(levelRay(start,dirV,len)){out.why='Something is in the way';return out;}}}
+    finally{for(const p of mine)p.dyn.enabled=true;}
     const shrunk=box.clone().expandByScalar(-1);
-    for(const p of S.pieces)if(p!==mv&&p.box.intersectsBox(shrunk)){out.why='Overlaps another piece';return out;}
+    for(const p of S.pieces)if(p!==mv&&p.box.intersectsBox(shrunk)&&!joint(kind,rot,box,p)){out.why='Overlaps another piece';return out;}
     for(const e of world.dynamic??[])if(e!==mv?.dyn&&e.enabled!==false&&e.box&&!/^shelter (?!pile)/.test(e.name??'')&&e.box.intersectsBox(shrunk)){out.why='Something is in the way';return out;}   // piles, the terminal, doors: anything else that collides
     const f=feet();if(f.x>box.min.x-16&&f.x<box.max.x+16&&f.z>box.min.z-16&&f.z<box.max.z+16&&f.y<box.max.y&&f.y+70>box.min.y){out.why='You are standing there';return out;}
     for(const z of enemies.list){const p=z.root.position;if(p.x>box.min.x-ZR&&p.x<box.max.x+ZR&&p.z>box.min.z-ZR&&p.z<box.max.z+ZR&&p.y<box.max.y&&p.y+70>box.min.y){out.why='A zombie is in the way';return out;}}
@@ -256,14 +265,38 @@ export function installBuilding(api,S,ctx){
   const mk=p=>p.kind+(p.grade||'');
   function setMatrix(p){const a0=p.rot*Math.PI/2,a=a0+(p.open?Math.PI/2:0),W=PIECES[p.kind].w/2,pos=new THREE.Vector3(p.x,p.y,p.z);
     if(p.open){pos.x+=W*(Math.cos(a)-Math.cos(a0));pos.z+=W*(Math.sin(a0)-Math.sin(a));}   // an open gate turns about its left post
-    q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP,a);meshes[mk(p)].setMatrixAt(p.i,m4.compose(pos,q,one));meshes[mk(p)].instanceMatrix.needsUpdate=true;}
+    q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP,a);meshes[mk(p)].setMatrixAt(p.i,m4.compose(pos,q,one));meshes[mk(p)].instanceMatrix.needsUpdate=true;
+    if(p.kind==='barricade'&&p.nb!=null)for(let j=0;j<p.nb;j++)boardSet(p,j);}
   function tint(p,c){meshes[mk(p)].setColorAt(p.i,c);meshes[mk(p)].instanceColor.needsUpdate=true;}
-  function unslot(p){meshes[mk(p)].setMatrixAt(p.i,zero);meshes[mk(p)].instanceMatrix.needsUpdate=true;tint(p,white);free[mk(p)].push(p.i);}
+  function unslot(p){if(p.kind==='barricade'){for(let j=0;j<BOARDS;j++)boardHide(p,j);p.nb=null;}meshes[mk(p)].setMatrixAt(p.i,zero);meshes[mk(p)].instanceMatrix.needsUpdate=true;tint(p,white);free[mk(p)].push(p.i);}
   function regrade(p,g){   // sheet metal or concrete in place: the same box, more health, another model
     const i=free[p.kind+(g||'')].pop();if(i==null)return false;const k=p.hp/p.max;unslot(p);
     p.grade=g;p.i=i;p.max=Math.round(PIECES[p.kind].hp*GRADES[g].hp);p.hp=Math.max(p.hp,p.max*k);setMatrix(p);shade(p);return true;}
   const dmgCol=new THREE.Color(),hurt=new THREE.Color(.42,.3,.26),hot=new THREE.Color(1.6,.9,.5);
-  const offCol=new THREE.Color(.22,.22,.24),shade=p=>{if(p.off){tint(p,offCol);return;}const k=p.hp/p.max;tint(p,dmgCol.copy(hurt).lerp(p.col??white,Math.min(1,.25+.75*k)));};   // p.col: a perk machine's colour
+  const offCol=new THREE.Color(.22,.22,.24),shade=p=>{if(p.kind==='barricade')boards(p);if(p.off){tint(p,offCol);return;}const k=p.hp/p.max;tint(p,dmgCol.copy(hurt).lerp(p.col??white,Math.min(1,.25+.75*k)));};   // p.col: a perk machine's colour
+  // ---- barricade boards ------------------------------------------------------------------------------------------------
+  const bm=new THREE.Matrix4(),pm=new THREE.Matrix4(),bq=new THREE.Quaternion(),bp=new THREE.Vector3(),bs=new THREE.Vector3(),be=new THREE.Euler(),anims=[];
+  function boardSet(p,j,k=0,side=1){   // board j of a barricade in place; k 0..1: that far off it toward side (local z), tipping onto the ground
+    const im=boardMesh[p.grade|0],[y,z,rz,len]=BOARD_POSE[j];
+    q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP,p.rot*Math.PI/2);pm.compose(bp.set(p.x,p.y,p.z),q,one);
+    bp.set(0,y+(3-y)*k*k+14*k*(1-k),z+side*30*k);bq.setFromEuler(be.set(side*k*1.45,0,rz*(1-k)));bm.compose(bp,bq,bs.set(len,1,1));
+    im.setMatrixAt(p.i*BOARDS+j,pm.multiply(bm));im.instanceMatrix.needsUpdate=true;}
+  function boardHide(p,j){const im=boardMesh[p.grade|0];im.setMatrixAt(p.i*BOARDS+j,zero);im.instanceMatrix.needsUpdate=true;}
+  const boardsOf=p=>p.hp<=0?0:Math.min(BOARDS,Math.ceil(p.hp/(p.max/BOARDS)-1e-6));
+  const sideOf=(p,v)=>{if(!v)return 1;const a=p.rot*Math.PI/2;return Math.sign((v.x-p.x)*Math.sin(a)+(v.z-p.z)*Math.cos(a))||1;};   // which face of the barricade v is on
+  function animBoard(p,j,out,side){for(let a=anims.length;a--;)if(anims[a].p===p&&anims[a].j===j)anims.splice(a,1);anims.push({p,j,out,side,t:0,len:out?.6:.28,i:p.i,g:p.grade|0});}
+  function boards(p,side=1){   // the boards follow the health: a torn one falls toward side, a new one flies in from it; none left: open, zombies walk through
+    const n=boardsOf(p),was=p.nb;p.nb=n;p.dyn.enabled=n>0&&!p.off;
+    if(was==null){for(let j=0;j<BOARDS;j++)j<n?boardSet(p,j):boardHide(p,j);return;}
+    for(let j=n;j<was;j++)animBoard(p,j,true,side);
+    for(let j=was;j<n;j++)animBoard(p,j,false,side);
+  }
+  function stepBoards(dt){
+    for(let a=anims.length;a--;){const A=anims[a],p=A.p;A.t+=dt;const k=Math.min(1,A.t/A.len);
+      if(p.i!==A.i||(p.grade|0)!==A.g||!S.pieces.includes(p)){anims.splice(a,1);continue;}   // regraded or gone: its boards were redrawn
+      if(A.out){if(k<1)boardSet(p,A.j,k,A.side);else{if(A.j>=p.nb)boardHide(p,A.j);anims.splice(a,1);}}
+      else{const e=1-k;boardSet(p,A.j,e*e,A.side);if(k>=1)anims.splice(a,1);}}
+  }
   function add(kind,x,y,z,rot,sel){
     const P=PIECES[kind],i=free[kind].pop();if(i==null)return null;
     const box=boxOf(kind,x,y,z,rot),sz=box.getSize(new THREE.Vector3()),g=new THREE.BoxGeometry(sz.x,sz.y,sz.z);g.translate(...box.getCenter(new THREE.Vector3()).toArray());
@@ -286,8 +319,10 @@ export function installBuilding(api,S,ctx){
     if(why==='broken'&&!S.client){const fall=above(p).filter(q=>!held(q,p));if(fall.length){for(const q of fall)remove(q,'broken');toast('A stacked wall came down with it',2);}}   // co-op guests see it in the host's snapshot
     if(target===p)target=null;paintBar();
   }
-  function damage(p,n){if(p.hp<=0||S.client)return;   // co-op: the host's copy takes the damage; a guest sees it in the snapshot (coop.js)
- p.hp-=n;
+  function damage(p,n,from){if(p.hp<=0||S.client)return;   // co-op: the host's copy takes the damage; a guest sees it in the snapshot (coop.js)
+    if(p.kind==='barricade'){p.hp=Math.max(0,p.hp-n);boards(p,sideOf(p,from));shade(p);   // a barricade is never lost: at no boards it stands open until rebuilt
+      if(!p.nb){if(session.time-brokeToast>4){brokeToast=session.time;toast('A barricade is open · hold F by it to rebuild',2.2);}host.emit('shelterBreak',{kind:p.kind,open:true});paintBar();}return;}
+    p.hp-=n;
     if(p.hp>0){shade(p);return;}
     if(!PIECES[p.kind].fix){remove(p,'broken');return;}
     p.hp=0;p.off=true;p.dyn.enabled=false;shade(p);audio?.play?.('board',.9);toast(`The ${PIECES[p.kind].label} is offline · repair it with Scrap`,2.4);host.emit('shelterBreak',{kind:p.kind,fixture:true});paintBar();   // fixtures go offline, never lost
@@ -379,12 +414,22 @@ export function installBuilding(api,S,ctx){
   const repairCost=p=>{if(PIECES[p.kind].fix)return {scrap:Math.max(2,Math.ceil(Object.values(PIECES[p.kind].cost).reduce((a,b)=>a+b,0)*REPAIR))};const c={};for(const [k,n] of Object.entries(PIECES[p.kind].cost))c[k]=Math.max(1,Math.ceil(n*REPAIR*(1+(p.grade|0)*.5)));return c;};
   const canGrade=p=>GRADED[p.kind]&&(p.grade|0)<2&&S.tier>=GRADES[(p.grade|0)+1].tier;
   const ammoFull=()=>{const w=session.weapon,d=session.def;if(!w||!d)return true;return w.reserve>=(w.upgraded?d.upgrade?.maxAmmo??d.maxAmmo:d.maxAmmo)&&(S.tier<3||session.grenades>=4);};
+  const rebuildable=p=>p.kind==='barricade'&&boardsOf(p)<BOARDS,REB=90;   // as close as to a window in regular zombies
+  let rebAt=-9,useHeld=false;
+  function rebuild(p){   // one board back on (free); points for it as at a window, up to 50 x the night per barricade per night
+    if(session.time<rebAt)return false;rebAt=session.time+.75;
+    const to=Math.min(p.max,(boardsOf(p)+1)*p.max/BOARDS),heal=to-p.hp;p.hp=to;boards(p,sideOf(p,feet()));shade(p);
+    const n=Math.max(1,S.night|0);if(p.rewardNight!==n){p.rewardNight=n;p.reward=0;}if(p.reward<50*n){session.addPoints?.(10);p.reward+=10;}
+    audio?.play?.('board',.8);host.emit('shelterRepair',{kind:p.kind,cost:{},p,heal,board:true});paint();return true;}
+  const useKey=c=>c==='KeyF'||c==='KeyE'||c===binds().use;
+  addEventListener('keydown',e=>{if(useKey(e.code))useHeld=true;});addEventListener('keyup',e=>{if(useKey(e.code))useHeld=false;});addEventListener('blur',()=>{useHeld=false;});
   (host.prompts??=[]).push({
     find(){if(on||S.done)return null;
       const fx=nearPiece(60,p=>PIECES[p.kind].fix&&!p.off&&p.hp>=p.max*.5);if(fx){const t=S.fx?.prompt(fx.p);if(t)return {text:t,distance:fx.d};}   // a fixture's own use first, unless it needs repair
       const g=nearPiece(70,p=>PIECES[p.kind].gate&&p.hp>=p.max*.5);if(g)return {text:g.p.open?'Close the gate':'Open the gate',distance:g.d};
       const a=nearPiece(60,p=>PIECES[p.kind].ammo);if(a&&!ammoFull())return {text:`Ammo Crate · refill ammo (${PIECES.ammo.ammo} Scrap)`,distance:a.d};
-      const r=nearPiece(50,p=>p.hp<p.max);if(r)return {text:`Repair ${pieceLabel(r.p)} ${Math.round(100*r.p.hp/r.p.max)}% (${fmtMats(repairCost(r.p))})`,distance:r.d};
+      const b=nearPiece(REB,rebuildable);if(b)return {text:`Hold F to rebuild barricade (${boardsOf(b.p)}/${BOARDS})`,distance:b.d};
+      const r=nearPiece(50,p=>p.hp<p.max&&p.kind!=='barricade');if(r)return {text:`Repair ${pieceLabel(r.p)} ${Math.round(100*r.p.hp/r.p.max)}% (${fmtMats(repairCost(r.p))})`,distance:r.d};
       const u=nearPiece(50,canGrade);if(u)return {text:`Upgrade ${pieceLabel(u.p)} to ${GRADES[(u.p.grade|0)+1].name.toLowerCase()} (${fmtMats(gradeCost(u.p))})`,distance:u.d};
       return null;},
     use(){
@@ -393,7 +438,8 @@ export function installBuilding(api,S,ctx){
       const a=nearPiece(60,p=>PIECES[p.kind].ammo);
       if(a&&!ammoFull()){if((S.mats.scrap|0)<PIECES.ammo.ammo){toast(`Needs ${PIECES.ammo.ammo} Scrap`,2);return false;}
         S.mats.scrap-=PIECES.ammo.ammo;const w=session.weapon,d=session.def;w.reserve=w.upgraded?d.upgrade?.maxAmmo??d.maxAmmo:d.maxAmmo;if(S.tier>=3)session.grenades=Math.max(session.grenades,4);audio?.play?.('buy',.7);toast('Ammo refilled',1.4);paint();return true;}
-      const r=nearPiece(50,p=>p.hp<p.max);
+      const b=nearPiece(REB,rebuildable);if(b)return rebuild(b.p);
+      const r=nearPiece(50,p=>p.hp<p.max&&p.kind!=='barricade');
       if(!r){const u=nearPiece(50,canGrade);if(!u)return false;const c=gradeCost(u.p);
         if(!afford(c)){toast(`Needs ${fmtMats(c)}`,2);return false;}
         if(!regrade(u.p,(u.p.grade|0)+1))return false;pay(c);audio?.play?.('buy',.7);toast(`${pieceLabel(u.p)} · ${u.p.max} health`,1.6);host.emit('shelterUpgrade',{kind:u.p.kind,grade:u.p.grade,cost:c,p:u.p});paint();return true;}
@@ -420,20 +466,23 @@ export function installBuilding(api,S,ctx){
       const v=enemies.targetFor?.(z,feet())??{position:feet()},tp=v.position;   // a player close by on this side pulls it off the wall
       if(tp&&!v.core&&tp.distanceTo(z.root.position)<70&&world.lineClear(z.root.position.clone().setY(z.root.position.y+45),tp.clone().setY(tp.y+40))){stopBash(z);return;}
       z.shT-=dt;
-      if(!z.shHit&&z.shT<BASH-.55){z.shHit=true;damage(b,(z.tempo?.5:1)*(18+3*Math.max(0,S.night-1))*(z.kind==='dog'?.6:1)*(S.def?.bashHit?.(z,b)??1)*(S.spec?.bash?.(z)??1));const d=b.box.getCenter(new THREE.Vector3()).distanceTo(feet());if(d<900&&session.time-boardAt>.3&&(boardAt=session.time))audio?.play?.('board',Math.max(.15,.7-d/1400));}
+      if(!z.shHit&&z.shT<BASH-.55){z.shHit=true;if(b.kind==='barricade')damage(b,Math.min(3,Math.ceil((S.spec?.bash?.(z)??1)/2))*PIECES.barricade.hp/BOARDS*(S.def?.bashHit?.(z,b)??1),z.root.position);   // one board a pull (a Breaker two, the Wrecker three); sheet metal and concrete boards take 2 and 3 pulls
+        else damage(b,(z.tempo?.5:1)*(18+3*Math.max(0,S.night-1))*(z.kind==='dog'?.6:1)*(S.def?.bashHit?.(z,b)??1)*(S.spec?.bash?.(z)??1));const d=b.box.getCenter(new THREE.Vector3()).distanceTo(feet());if(d<900&&session.time-boardAt>.3&&(boardAt=session.time))audio?.play?.('board',Math.max(.15,.7-d/1400));}
       if(z.shT<=0){z.shT=BASH;z.shHit=false;z.rig.play('attack',false);}
     };
   }
-  host.on('update',()=>{
+  host.on('update',(dt=1/60)=>{
     if(!api.getState?.().started)return;
     if(on){if(!live())setOn(false);else updateGhost();}
     if(on||warmBar)paintSoon();
+    if(anims.length)stepBoards(Math.min(dt,.1));
+    if(useHeld&&!on&&!S.done&&session.time>=rebAt){const b=nearPiece(REB,rebuildable);if(b)rebuild(b.p);}
     if(!S.pieces.length||S.client){for(const z of enemies.list)z.shPrev=null;return;}   // a guest's zombies are the host's: they bash there
     for(const z of enemies.list){
       const pos=z.root.position;
       if(z.ai||z.state!=='chase'||z.hop){z.shPrev=null;continue;}
       for(const p of S.pieces){
-        if(!PIECES[p.kind].block||p.off||p.open||!inside(p,pos,ZR))continue;
+        if(!PIECES[p.kind].block||p.off||p.open||p.hp<=0||!inside(p,pos,ZR))continue;   // an open barricade (no boards): walk through
         if(S.spec?.over?.(z,p))break;   // specials.js: a Climber goes over instead
         const prev=z.shPrev;
         if(prev&&!inside(p,prev,ZR))pos.copy(prev);   // walked into it this frame: back to where it was
@@ -447,5 +496,5 @@ export function installBuilding(api,S,ctx){
   host.on('warmHud',on2=>{warmBar=!!on2;if(on2){last={ok:false,why:'aim at the ground'};}lastBar='';paintBar();});
   host.on('reset',()=>{for(const p of [...S.pieces])remove(p,'reset');setOn(false);S.tier=1;});
   setTimeout(()=>{if(!S.done)toast(`Press ${kname(key('build','KeyB'))} to build · walls cost Scrap from the Core`,5);},9000);
-  return {get on(){return on;},pieces:S.pieces,add,remove,move,lift,get carry(){return carry?.p??null;},damage,check,shade,fixWhy,structures,swing,mat,feet,nearPiece,place:()=>place(),setOn,regrade,bump:id=>{uid=Math.max(uid,id);},above,ring:()=>ringMesh.scale.setScalar(tier().radius),recenter:()=>ringMesh.position.set(corePos.x,ctx.ground+3,corePos.z),get on(){return on;},get loose(){return loose;},set loose(v){loose=!!v;},set kind(k){kind=k;},set rot(r){rot=r;},aim,recycle};
+  return {get on(){return on;},pieces:S.pieces,add,remove,move,lift,get carry(){return carry?.p??null;},damage,check,shade,fixWhy,structures,swing,mat,feet,nearPiece,place:()=>place(),setOn,regrade,bump:id=>{uid=Math.max(uid,id);},above,ring:()=>ringMesh.scale.setScalar(tier().radius),recenter:()=>ringMesh.position.set(corePos.x,ctx.ground+3,corePos.z),get loose(){return loose;},set loose(v){loose=!!v;},set kind(k){kind=k;},set rot(r){rot=r;},aim,recycle};
 }
