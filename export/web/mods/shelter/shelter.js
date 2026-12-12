@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { roundPopulation } from '../../rules.js';
 import { installGathering } from './gather.js';
+import { installBuilding } from './build.js';
 
 export const SHELTER_KEY='kino.mods.shelter';
 const DUSK=30,DAWN_FADE=15,CORE_MAX=2500,RING=80,PULL=260;
@@ -42,6 +43,7 @@ export function installShelter(api,O){
   Object.defineProperty(S,'dbg',{value:{session,enemies,corePos,core}});   // tests and the console
   const gather=installGathering(api,S,{corePos,ground,entry,paint});   // step 2: Scrap, Parts, Fuel (gather.js)
   S.dbg.gather=gather;
+  S.dbg.build=installBuilding(api,S,{corePos,ground,paint});   // step 4: walls, barricades, floors, Ammo Crates (build.js)
   const GLOW=40*39.37*39.37,green=new THREE.Color(0x7cff4a),red=new THREE.Color(0xff3020);
   let flash=0;
 

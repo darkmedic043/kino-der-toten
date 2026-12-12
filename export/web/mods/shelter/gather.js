@@ -6,6 +6,7 @@
 // Materials aren't spent yet: building (step 4) and the tiers (step 5) spend S.mats.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { CollisionWorld } from '../../collision-world.js';
 
 export const KINDS={
   scrap:{label:'Scrap heap',hits:3,size:2,r:50,give:()=>({scrap:2+(Math.random()<.5)})},
@@ -19,7 +20,7 @@ export const sumMats=m=>MATS.reduce((a,k)=>a+(m[k]|0),0);
 export const fmtMats=m=>MATS.filter(k=>m[k]>0).map(k=>`${m[k]} ${NAME[k]}`).join(' · ');
 
 // ---- models: boxes with vertex colours, one merged geometry per kind, drawn as one InstancedMesh each ------------
-function boxGeo(w,h,d,x,y,z,col,ry=0,rz=0){
+export function boxGeo(w,h,d,x,y,z,col,ry=0,rz=0){
   const g=new THREE.BoxGeometry(w,h,d);g.rotateZ(rz);g.rotateY(ry);g.translate(x,y,z);
   const c=new THREE.Color(col),n=g.attributes.position.count,a=new Float32Array(n*3);
   for(let i=0;i<n;i++){a[i*3]=c.r;a[i*3+1]=c.g;a[i*3+2]=c.b;}
@@ -71,9 +72,19 @@ export function installGathering(api,S,ctx){
     }
   }
   function place(s){   // a heap shrinks as it is picked over
+    collide(s);
     if(s.hits<=0){s.mesh.setMatrixAt(s.i,hidden);return;}
     const k=.55+.45*s.hits/s.max;q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP,s.yaw);
     s.mesh.setMatrixAt(s.i,m4.compose(s.pos,q,v.set(.8+.2*k,k,.8+.2*k)));
+  }
+  // collision (players and bullets, not the zombies' routes): one box round the bulk of the pile, shrinking with it
+  const COL={scrap:[36,14,36,0],wreck:[72,26,36,.3],crate:[36,27,26,0]};   // local w, h, d before KINDS.size, and the model's own turn
+  function collide(s){
+    if(s.dyn){const j=world.dynamic.indexOf(s.dyn);if(j>=0)world.dynamic.splice(j,1);s.dyn=null;}
+    const c=COL[s.kind];if(!c||s.hits<=0)return;
+    const k=.55+.45*s.hits/s.max,sz=KINDS[s.kind].size,xz=(.8+.2*k)*sz,h=c[1]*k*sz;
+    const g=new THREE.BoxGeometry(c[0]*xz,h,c[2]*xz);g.translate(0,h/2,0);g.rotateY(s.yaw+c[3]);g.translate(s.pos.x,s.pos.y,s.pos.z);g.computeBoundingBox();
+    s.dyn={name:'shelter pile',collider:new CollisionWorld(g),box:g.boundingBox.clone(),enabled:true,window:true,shoot:true};world.dynamic.push(s.dyn);
   }
   const ready=(async()=>{
     let spots=null;

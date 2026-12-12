@@ -1,0 +1,248 @@
+// Shelter step 4, building (2026-12-11, docs/fork/shelter.md). B toggles build mode: a ghost of the chosen piece
+// follows your aim, snapped to a 32-unit grid anchored at the Core (so every base lines up and walls meet at their
+// ends), green where it can go and red (with the reason) where it can't. Click places it for Scrap from the team pool,
+// R or the mouse wheel turns it 90 degrees, 1-5 or Q picks the piece, F on a piece of yours recycles it (day only,
+// half back). Out of build mode, F on a damaged piece repairs it, and on an Ammo Crate refills the gun in hand.
+// Pieces block players and bullets (world.dynamic colliders) but not the zombies' routes: a zombie walking into one
+// stops and tears at it until it breaks, then walks on (enemies.js `z.ai`). The tier (step 5) sets the radius and limit.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { CollisionWorld } from '../../collision-world.js';
+import { binds } from '../../settings.js';
+import { boxGeo, fmtMats } from './gather.js';
+
+export const GRID=32;
+export const PIECES={
+  wall:{label:'Wood wall',w:128,h:128,d:12,cost:{scrap:6},hp:1400,block:true},
+  half:{label:'Half wall',w:64,h:128,d:12,cost:{scrap:3},hp:800,block:true},
+  barricade:{label:'Barricade',w:64,h:44,d:16,cost:{scrap:4},hp:1100,block:true},   // waist high: players hop it, zombies tear through
+  floor:{label:'Floor',w:128,h:8,d:128,cost:{scrap:5},hp:900,block:false},   // zombies walk over it
+  ammo:{label:'Ammo Crate',w:48,h:36,d:32,cost:{scrap:8},hp:600,block:true,ammo:2},   // F: refill the gun in hand for 2 Scrap
+};
+export const TIERS=[null,{name:'Camp',radius:600,limit:40}];   // step 5 adds Outpost, Stronghold, Fortress
+const ORDER=Object.keys(PIECES),MAX=96,REACH=440,CLEAR=130,ZR=15,BASH=1.15,REPAIR=.25;
+const DOWN=new THREE.Vector3(0,-1,0);
+
+function rng(seed){let s=seed;return()=>(s=(s*16807)%2147483647)/2147483647;}
+function model(kind){   // original plank-and-post pieces, vertex coloured, base at y=0, length along x
+  const P=PIECES[kind],r=rng(kind.length*7919+11),parts=[],{w,h,d}=P,wood=[0x7a5634,0x6b4a2c,0x84603a,0x5e4128,0x73512f];
+  if(kind==='wall'||kind==='half'){
+    const n=Math.round(w/21),pw=w/n;
+    for(let i=0;i<n;i++){const ph=h-r()*7;parts.push(boxGeo(pw-1.4,ph,d*.62,-w/2+pw*(i+.5),ph/2,0,wood[i%5],0,(r()-.5)*.02));}
+    for(const y of [h*.22,h*.74])for(const s of [-1,1])parts.push(boxGeo(w-6,10,3,0,y,s*(d*.31+1.5),0x4f3822));   // battens both sides
+    for(const s of [-1,1])parts.push(boxGeo(8,h+3,d,s*(w/2-4),(h+3)/2,0,0x46301d));   // end posts
+    parts.push(boxGeo(w*.98,6,2.5,0,h*.48,d*.31+3.2,0x5a4026,0,Math.atan2(h*.5,w)*.9));   // a diagonal brace in front
+  }else if(kind==='barricade'){
+    for(const s of [-1,1])parts.push(boxGeo(8,h,8,s*(w/2-5),h/2,0,0x46301d));
+    [9,21,33].forEach((y,i)=>parts.push(boxGeo(w-2,9,6,0,y,(r()-.5)*5,wood[i],0,(r()-.5)*.08)));
+    parts.push(boxGeo(w*1.02,7,4,0,h*.5,-5,0x5a4026,0,.55),boxGeo(w*1.02,7,4,0,h*.5,5,0x5e4128,0,-.55));   // crossed braces
+  }else if(kind==='floor'){
+    const n=8,pd=d/n;for(let i=0;i<n;i++)parts.push(boxGeo(w-r()*3,h-1,pd-1,0,(h-1)/2,-d/2+pd*(i+.5),wood[i%5]));
+    for(const s of [-1,0,1])parts.push(boxGeo(6,1.2,d-4,s*(w/2-8),h-.4,0,0x3c3a37));   // nail strips
+  }else{   // ammo crate: an olive box with a yellow band and two cans on the lid
+    parts.push(boxGeo(44,24,28,0,12,0,0x3d4a2c),boxGeo(46,4,30,0,26,0,0x2e3822),boxGeo(10,8,28.6,0,15,0,0xd6b23a));
+    parts.push(boxGeo(13,9,9,-10,32.5,0,0x4b5320),boxGeo(13,9,9,10,32.5,0,0x4b5320),boxGeo(5,2,2,-10,38,0,0x2a2a2a),boxGeo(5,2,2,10,38,0,0x2a2a2a));
+  }
+  const g=mergeGeometries(parts);for(const p of parts)p.dispose();return g;
+}
+
+export function installBuilding(api,S,ctx){
+  const {host,session,enemies,world,scene,toast,audio,player,camera}=api,K=window.kino;
+  const {corePos,ground,paint}=ctx;
+  S.tier??=1;S.pieces=[];
+  const tier=()=>TIERS[Math.min(S.tier,TIERS.length-1)];
+  const root=new THREE.Group();root.name='SHELTER_build';root.userData.noMerge=true;root.userData.noVisCull=true;scene.add(root);
+  const mat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.86,metalness:.02});
+  const geos={},meshes={},free={},m4=new THREE.Matrix4(),q=new THREE.Quaternion(),one=new THREE.Vector3(1,1,1),zero=new THREE.Matrix4().makeScale(0,0,0),white=new THREE.Color(1,1,1);
+  for(const k of ORDER){
+    geos[k]=model(k);const im=new THREE.InstancedMesh(geos[k],mat,MAX);im.frustumCulled=false;im.castShadow=im.receiveShadow=true;im.userData.noMerge=true;
+    for(let i=0;i<MAX;i++){im.setMatrixAt(i,zero);im.setColorAt(i,white);}   // instanceColor exists from load: no recompile on the first damage tint
+    meshes[k]=im;free[k]=[...Array(MAX).keys()].reverse();root.add(im);
+  }
+  // the ghost (one mesh, geometry swapped per piece; colour by validity) and the build radius ring: made now, hidden
+  const ghostMat=new THREE.MeshBasicMaterial({color:0x7cff4a,transparent:true,opacity:.38,depthWrite:false});
+  const ghost=new THREE.Mesh(geos.wall,ghostMat);ghost.visible=false;ghost.renderOrder=5;root.add(ghost);
+  const ringMat=new THREE.MeshBasicMaterial({color:0x7cff4a,transparent:true,opacity:.3,depthWrite:false,side:THREE.DoubleSide});
+  const ringMesh=new THREE.Mesh(new THREE.RingGeometry(1-4/600,1+4/600,128),ringMat);ringMesh.rotation.x=-Math.PI/2;ringMesh.position.set(corePos.x,ground+3,corePos.z);ringMesh.visible=false;root.add(ringMesh);
+
+  // ---- geometry helpers ------------------------------------------------------------------------------------------
+  const size=(kind,rot)=>{const P=PIECES[kind];return rot%2?{x:P.d,z:P.w}:{x:P.w,z:P.d};};
+  const boxOf=(kind,x,y,z,rot)=>{const s=size(kind,rot);return new THREE.Box3(new THREE.Vector3(x-s.x/2,y,z-s.z/2),new THREE.Vector3(x+s.x/2,y+PIECES[kind].h,z+s.z/2));};
+  const levelRay=(o,dir,far)=>world.collision?.rayIntersect(new THREE.Ray(o,dir),0,far)||null;
+  function heightAt(x,z,from){   // the map's ground or the top of one of our floors, under (x, z), from a height down
+    const h=levelRay(new THREE.Vector3(x,from,z),DOWN,from-ground+400);let y=h?h.point.y:null;
+    for(const p of S.pieces)if(p.kind==='floor'&&x>=p.box.min.x&&x<=p.box.max.x&&z>=p.box.min.z&&z<=p.box.max.z&&p.box.max.y<=from&&(y==null||p.box.max.y>y))y=p.box.max.y;
+    return y;
+  }
+  const snap=v=>Math.round(v/GRID)*GRID;
+  const feet=()=>player.getFeetPosition?.()??camera.position;
+  const afford=c=>Object.entries(c).every(([k,n])=>(S.mats[k]|0)>=n);
+  const pay=c=>{for(const [k,n] of Object.entries(c))S.mats[k]-=n;};
+
+  // ---- what the aim points at: a spot for the ghost, or one of our pieces ----------------------------------------
+  function aim(){
+    const o=camera.getWorldPosition(new THREE.Vector3()),dir=camera.getWorldDirection(new THREE.Vector3()),ray=new THREE.Ray(o,dir);
+    const lh=levelRay(o,dir,REACH);let best=lh?lh.distance:Infinity,piece=null;const at=new THREE.Vector3();
+    for(const p of S.pieces)if(ray.intersectBox(p.box,at)){const t=at.distanceTo(o);if(t<best&&t<REACH){best=t;piece=p;}}
+    const point=Number.isFinite(best)?o.clone().addScaledVector(dir,best):o.clone().addScaledVector(dir.clone().setY(Math.min(dir.y,-.15)).normalize(),REACH*.6);
+    return {piece,point,o,dir};
+  }
+  function check(kind,rot,point,o){   // -> {ok, why, x, y, z, box}
+    const P=PIECES[kind],T=tier(),out={ok:false,why:'',x:0,y:0,z:0,box:null};
+    // a point on a wall face: pull it back toward the player so the piece lands in front of the wall, not inside it
+    const back=point.clone().sub(o).setY(0);if(back.lengthSq()>1)point=point.clone().addScaledVector(back.normalize(),-Math.min(P.d,P.w)/2);
+    out.x=corePos.x+snap(point.x-corePos.x);out.z=corePos.z+snap(point.z-corePos.z);
+    const y=heightAt(out.x,out.z,point.y+70);if(y==null){out.why='No ground here';return out;}
+    out.y=y;const box=out.box=boxOf(kind,out.x,y,out.z,rot),s=size(kind,rot);
+    if(Math.hypot(out.x-corePos.x,out.z-corePos.z)>T.radius){out.why=`Outside the build radius (${T.name})`;return out;}
+    const cx=Math.max(box.min.x,Math.min(corePos.x,box.max.x)),cz=Math.max(box.min.z,Math.min(corePos.z,box.max.z));
+    if(Math.hypot(cx-corePos.x,cz-corePos.z)<CLEAR){out.why='Too close to the Core';return out;}
+    for(const [dx,dz] of [[-1,-1],[1,-1],[-1,1],[1,1]]){const hy=heightAt(out.x+dx*(s.x/2-3),out.z+dz*(s.z/2-3),y+40);if(hy==null||Math.abs(hy-y)>14){out.why='Ground too uneven';return out;}}
+    const ax=s.x>=s.z,len=(ax?s.x:s.z)-4,dirV=ax?new THREE.Vector3(1,0,0):new THREE.Vector3(0,0,1);
+    for(const hy of P.h>40?[18,Math.min(P.h-8,90)]:[Math.max(3,P.h-3)])for(const off of [-1,0,1]){
+      const side=(ax?s.z:s.x)/2-2,start=new THREE.Vector3(out.x,y+hy,out.z).addScaledVector(dirV,-len/2);if(ax)start.z+=off*side;else start.x+=off*side;
+      if(levelRay(start,dirV,len)){out.why='Something is in the way';return out;}}
+    const shrunk=box.clone().expandByScalar(-1);
+    for(const p of S.pieces)if(p.box.intersectsBox(shrunk)){out.why='Overlaps another piece';return out;}
+    const f=feet();if(f.x>box.min.x-16&&f.x<box.max.x+16&&f.z>box.min.z-16&&f.z<box.max.z+16&&f.y<box.max.y&&f.y+70>box.min.y){out.why='You are standing there';return out;}
+    for(const z of enemies.list){const p=z.root.position;if(p.x>box.min.x-ZR&&p.x<box.max.x+ZR&&p.z>box.min.z-ZR&&p.z<box.max.z+ZR&&p.y<box.max.y&&p.y+70>box.min.y){out.why='A zombie is in the way';return out;}}
+    if(S.pieces.length>=T.limit){out.why=`Build limit reached (${T.limit} at ${T.name})`;return out;}
+    if(!afford(P.cost)){out.why=`Needs ${fmtMats(P.cost)}`;return out;}
+    out.ok=true;return out;
+  }
+
+  // ---- pieces ------------------------------------------------------------------------------------------------------
+  function setMatrix(p){q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP,p.rot*Math.PI/2);meshes[p.kind].setMatrixAt(p.i,m4.compose(new THREE.Vector3(p.x,p.y,p.z),q,one));meshes[p.kind].instanceMatrix.needsUpdate=true;}
+  function tint(p,c){meshes[p.kind].setColorAt(p.i,c);meshes[p.kind].instanceColor.needsUpdate=true;}
+  const dmgCol=new THREE.Color(),hurt=new THREE.Color(.42,.3,.26),hot=new THREE.Color(1.6,.9,.5);
+  const shade=p=>{const k=p.hp/p.max;tint(p,dmgCol.copy(hurt).lerp(white,Math.min(1,.25+.75*k)));};
+  function add(kind,x,y,z,rot){
+    const P=PIECES[kind],i=free[kind].pop();if(i==null)return null;
+    const box=boxOf(kind,x,y,z,rot),sz=box.getSize(new THREE.Vector3()),g=new THREE.BoxGeometry(sz.x,sz.y,sz.z);g.translate(...box.getCenter(new THREE.Vector3()).toArray());
+    const dyn={name:'shelter '+kind,collider:new CollisionWorld(g),box,enabled:true,window:true,shoot:true};   // window: the navmesh stays whole (zombies tear at it instead); shoot: bullets stop on it
+    world.dynamic.push(dyn);
+    const p={kind,x,y,z,rot,i,hp:P.hp,max:P.hp,box,dyn,id:++uid};S.pieces.push(p);setMatrix(p);shade(p);return p;
+  }
+  let uid=0,brokeToast=-99,boardAt=-9;
+  function remove(p,why){
+    const k=S.pieces.indexOf(p);if(k<0)return;S.pieces.splice(k,1);p.hp=0;
+    const j=world.dynamic.indexOf(p.dyn);if(j>=0)world.dynamic.splice(j,1);
+    meshes[p.kind].setMatrixAt(p.i,zero);meshes[p.kind].instanceMatrix.needsUpdate=true;tint(p,white);free[p.kind].push(p.i);
+    if(why==='broken'){audio?.play?.('board',.9);if(session.time-brokeToast>4){brokeToast=session.time;toast(`A ${PIECES[p.kind].label.toLowerCase()} went down`,2);}host.emit('shelterBreak',{kind:p.kind});}
+    if(target===p)target=null;paintBar();
+  }
+  function damage(p,n){if(p.hp<=0)return;p.hp-=n;if(p.hp<=0)remove(p,'broken');else shade(p);}
+
+  // ---- build mode: input, ghost, bar --------------------------------------------------------------------------------
+  let on=false,kind='wall',rot=0,last=null,target=null,warmBar=false;
+  const bar=document.createElement('div');bar.id='shelter-build';bar.hidden=true;
+  bar.style.cssText='position:fixed;bottom:118px;left:50%;transform:translateX(-50%);z-index:20;pointer-events:none;padding:6px 12px 7px;background:rgba(8,10,12,.66);border:1px solid rgba(124,255,74,.4);font:600 10px/1.35 inherit;letter-spacing:1px;color:#e9e4da;text-align:center;text-transform:uppercase';
+  document.body.append(bar);
+  const key=(a,d)=>binds()[a]??d,kname=c=>String(c).replace(/^Key|^Digit/,'');
+  function paintBar(){
+    if(!on&&!warmBar){bar.hidden=true;return;}bar.hidden=false;
+    const T=tier(),row=ORDER.map((k,i)=>`<span style="padding:1px 6px;${k===kind?'background:rgba(124,255,74,.25);color:#fff':'color:#a9a296'}">${i+1} ${PIECES[k].label} <span style="color:#d8c49a">${fmtMats(PIECES[k].cost)}</span></span>`).join('');
+    const state=target?`<span style="color:#f3c03a">${PIECES[target.kind].label} ${Math.ceil(target.hp)}/${target.max} · ${kname(key('use','KeyF'))} recycle${session.phase==='fighting'?' (day only)':` (+${fmtMats(refund(target))||'nothing'})`}</span>`
+      :last?.ok?`<span style="color:#7cff4a">click to place · ${kname(key('reload','KeyR'))} / wheel turn</span>`:`<span style="color:#ff7a5c">${last?.why||'aim at the ground'}</span>`;
+    bar.innerHTML=`<div style="color:#7cff4a;font-size:9px;letter-spacing:3px">BUILD · ${T.name.toUpperCase()} · ${S.pieces.length} / ${T.limit} · ${kname(key('build','KeyB'))} to leave</div><div style="margin:3px 0">${row}</div><div>${state}</div>`;
+  }
+  let lastBar='';const paintSoon=()=>{const sig=[on,kind,rot,last?.ok,last?.why,target?.id,target&&Math.ceil(target.hp),S.pieces.length,S.mats.scrap].join('|');if(sig!==lastBar){lastBar=sig;paintBar();}};
+  function setOn(v){on=v;ghost.visible=false;ringMesh.visible=v;if(!v&&target){shade(target);target=null;}lastBar='';paintBar();if(v)audio?.play?.('board',.3);}
+  const refund=p=>{const out={};for(const [k,n] of Object.entries(PIECES[p.kind].cost))out[k]=Math.floor(n*.5*p.hp/p.max);return out;};
+  function place(){
+    if(!last?.ok)return false;
+    const c=check(kind,rot,last.point,last.o);if(!c.ok)return false;   // re-check: the pool may have changed this frame
+    pay(PIECES[kind].cost);const p=add(kind,c.x,c.y,c.z,rot);if(!p)return false;
+    audio?.play?.('buy',.7);host.emit('shelterBuild',{kind,cost:PIECES[kind].cost});paint();return true;
+  }
+  function recycle(p){
+    if(session.phase==='fighting'){toast('Recycling is day work',2);return false;}
+    const back=refund(p);for(const [k,n] of Object.entries(back))S.mats[k]+=n;remove(p,'recycled');audio?.play?.('board',.6);
+    toast(`Recycled · +${fmtMats(back)||'nothing'}`,1.6);paint();return true;
+  }
+  const live=()=>!!(K.debug?.getState?.().active&&api.getState?.().started&&!S.done);
+  addEventListener('keydown',e=>{
+    if(e.repeat&&e.code!==key('build','KeyB'))return;
+    if(e.code===key('build','KeyB')){if(!live())return;e.stopImmediatePropagation();if(!e.repeat)setOn(!on);return;}
+    if(!on||!live())return;
+    const n=/^Digit([1-9])$/.exec(e.code)?.[1];
+    if(n&&ORDER[n-1]){kind=ORDER[n-1];e.stopImmediatePropagation();return;}
+    if(e.code===key('swap','KeyQ')){kind=ORDER[(ORDER.indexOf(kind)+1)%ORDER.length];e.stopImmediatePropagation();return;}
+    if(e.code===key('reload','KeyR')){rot=(rot+1)%4;e.stopImmediatePropagation();return;}
+    if(e.code===key('use','KeyF')){e.stopImmediatePropagation();if(target)recycle(target);return;}
+  },true);
+  addEventListener('mousedown',e=>{if(!on||!live()||e.button!==0)return;e.stopImmediatePropagation();place();},true);
+  addEventListener('wheel',e=>{if(!on||!live())return;e.stopImmediatePropagation();rot=(rot+(e.deltaY>0?1:3))%4;},{capture:true,passive:true});
+  const prevHold=host.holdFire;host.holdFire=Object.assign(()=>on||!!prevHold?.(),prevHold,{shelter:true});   // no shooting while the hands are building
+  function updateGhost(){
+    const a=aim();
+    if(a.piece&&a.piece!==target){if(target)shade(target);target=a.piece;tint(target,hot);}
+    else if(!a.piece&&target){shade(target);target=null;}
+    if(target){ghost.visible=false;last=null;return;}
+    last=check(kind,rot,a.point,a.o);last.point=a.point;last.o=a.o;
+    if(ghost.geometry!==geos[kind])ghost.geometry=geos[kind];
+    ghost.position.set(last.x,last.y+.3,last.z);ghost.rotation.y=rot*Math.PI/2;ghost.visible=!!last.box;
+    ghostMat.color.setHex(last.ok?0x7cff4a:0xff4a3a);
+  }
+  ringMesh.scale.setScalar(tier().radius);
+
+  // ---- repair and ammo (the use key, out of build mode) ------------------------------------------------------------
+  const nearPiece=(maxD,pred)=>{const f=feet();let best=null,bd=maxD;for(const p of S.pieces){if(!pred(p))continue;
+    const dx=Math.max(p.box.min.x-f.x,0,f.x-p.box.max.x),dz=Math.max(p.box.min.z-f.z,0,f.z-p.box.max.z),d=Math.hypot(dx,dz);if(d<bd&&f.y<p.box.max.y+40){bd=d;best=p;}}return best&&{p:best,d:bd};};
+  const repairCost=p=>{const c={};for(const [k,n] of Object.entries(PIECES[p.kind].cost))c[k]=Math.max(1,Math.ceil(n*REPAIR));return c;};
+  const ammoFull=()=>{const w=session.weapon,d=session.def;if(!w||!d)return true;return w.reserve>=(w.upgraded?d.upgrade?.maxAmmo??d.maxAmmo:d.maxAmmo);};
+  (host.prompts??=[]).push({
+    find(){if(on||S.done)return null;
+      const a=nearPiece(60,p=>PIECES[p.kind].ammo);if(a&&!ammoFull())return {text:`Ammo Crate · refill ammo (${PIECES.ammo.ammo} Scrap)`,distance:a.d};
+      const r=nearPiece(50,p=>p.hp<p.max);if(r)return {text:`Repair ${PIECES[r.p.kind].label} ${Math.round(100*r.p.hp/r.p.max)}% (${fmtMats(repairCost(r.p))})`,distance:r.d};
+      return null;},
+    use(){
+      const a=nearPiece(60,p=>PIECES[p.kind].ammo);
+      if(a&&!ammoFull()){if((S.mats.scrap|0)<PIECES.ammo.ammo){toast(`Needs ${PIECES.ammo.ammo} Scrap`,2);return false;}
+        S.mats.scrap-=PIECES.ammo.ammo;const w=session.weapon,d=session.def;w.reserve=w.upgraded?d.upgrade?.maxAmmo??d.maxAmmo:d.maxAmmo;audio?.play?.('buy',.7);toast('Ammo refilled',1.4);paint();return true;}
+      const r=nearPiece(50,p=>p.hp<p.max);if(!r)return false;const c=repairCost(r.p);
+      if(!afford(c)){toast(`Needs ${fmtMats(c)}`,2);return false;}
+      pay(c);r.p.hp=Math.min(r.p.max,r.p.hp+r.p.max*REPAIR);shade(r.p);audio?.play?.('board',.6);host.emit('shelterRepair',{kind:r.p.kind,cost:c});paint();return true;}
+  });
+
+  // ---- zombies: one walking into a piece stops there and tears at it -----------------------------------------------
+  const inside=(p,v,pad)=>v.x>p.box.min.x-pad&&v.x<p.box.max.x+pad&&v.z>p.box.min.z-pad&&v.z<p.box.max.z+pad&&v.y<p.box.max.y-6&&v.y+60>p.box.min.y;
+  const nearOn=(p,v)=>new THREE.Vector3(Math.max(p.box.min.x,Math.min(v.x,p.box.max.x)),v.y,Math.max(p.box.min.z,Math.min(v.z,p.box.max.z)));
+  function stopBash(z){z.ai=null;z.shBash=null;z.state='chase';z.repath=0;z.path=[];z.rig.play('walk');}
+  function bash(z,p){
+    z.shBash=p;z.shT=.2;z.shHit=false;z.state='chase';z.vel=0;
+    z.ai=dt=>{
+      const b=z.shBash;if(!b||b.hp<=0||S.done){stopBash(z);return;}
+      const at=nearOn(b,z.root.position),want=Math.atan2(-(at.z-z.root.position.z),at.x-z.root.position.x);
+      let dy=((want-z.root.rotation.y+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;z.root.rotation.y+=dy*Math.min(1,dt*6);
+      const v=enemies.targetFor?.(z,feet())??{position:feet()},tp=v.position;   // a player close by on this side pulls it off the wall
+      if(tp&&!v.core&&tp.distanceTo(z.root.position)<70&&world.lineClear(z.root.position.clone().setY(z.root.position.y+45),tp.clone().setY(tp.y+40))){stopBash(z);return;}
+      z.shT-=dt;
+      if(!z.shHit&&z.shT<BASH-.55){z.shHit=true;damage(b,(z.tempo?.5:1)*(18+3*Math.max(0,S.night-1))*(z.kind==='dog'?.6:1));const d=b.box.getCenter(new THREE.Vector3()).distanceTo(feet());if(d<900&&session.time-boardAt>.3&&(boardAt=session.time))audio?.play?.('board',Math.max(.15,.7-d/1400));}
+      if(z.shT<=0){z.shT=BASH;z.shHit=false;z.rig.play('attack',false);}
+    };
+  }
+  host.on('update',()=>{
+    if(!api.getState?.().started)return;
+    if(on){if(!live())setOn(false);else updateGhost();}
+    if(on||warmBar)paintSoon();
+    if(!S.pieces.length){for(const z of enemies.list)z.shPrev=null;return;}
+    for(const z of enemies.list){
+      const pos=z.root.position;
+      if(z.ai||z.state!=='chase'||z.hop){z.shPrev=null;continue;}
+      for(const p of S.pieces){
+        if(!PIECES[p.kind].block||!inside(p,pos,ZR))continue;
+        const prev=z.shPrev;
+        if(prev&&!inside(p,prev,ZR))pos.copy(prev);   // walked into it this frame: back to where it was
+        else{const c=p.box.getCenter(new THREE.Vector3()),e={x:(p.box.max.x-p.box.min.x)/2+ZR+1,z:(p.box.max.z-p.box.min.z)/2+ZR+1},dx=pos.x-c.x,dz=pos.z-c.z;   // already inside (placed on it, a hitch): out by the shallow side
+          if(e.x-Math.abs(dx)<e.z-Math.abs(dz))pos.x=c.x+Math.sign(dx||1)*e.x;else pos.z=c.z+Math.sign(dz||1)*e.z;}
+        bash(z,p);break;
+      }
+      if(!z.ai)(z.shPrev??=new THREE.Vector3()).copy(pos);
+    }
+  });
+  host.on('warmHud',on2=>{warmBar=!!on2;if(on2){last={ok:false,why:'aim at the ground'};}lastBar='';paintBar();});
+  host.on('reset',()=>{for(const p of [...S.pieces])remove(p,'reset');setOn(false);S.tier=1;});
+  setTimeout(()=>{if(!S.done)toast(`Press ${kname(key('build','KeyB'))} to build · walls cost Scrap from the Core`,5);},9000);
+  return {pieces:S.pieces,add,remove,damage,check,place:()=>place(),setOn,get on(){return on;},set kind(k){kind=k;},set rot(r){rot=r;},aim,recycle};
+}

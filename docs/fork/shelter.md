@@ -2,13 +2,14 @@
 
 Shelter is the Play screen's third mode (next to Standard and Gun Game), started 2026-12-10. It is a co-op base-defence mode loosely inspired by Counter-Strike Nexon's Zombie Shelter: days to scavenge and build, nights to hold a Core against the horde. The full design (v17, every system and the build order) is in the Helm note **"Shelter mode (design draft)"** (`b9180dc182`). This file covers what is built.
 
-Build order (refining the map added as step 3 on 2026-12-11, user's request): 1 core loop (**done**), 2 gathering (**done**), 3 refine Fallow Crossing (art pass), 4 building, 5 tiers and fixtures, 6 player tiers, 7 co-op, specials and bosses, 8 other maps, 9 the user's own map.
+Build order (refining the map added as step 3 on 2026-12-11, user's request): 1 core loop (**done**), 2 gathering (**done**), 3 refine Fallow Crossing (art pass), 4 building (**done**), 5 tiers and fixtures, 6 player tiers, 7 co-op, specials and bosses, 8 other maps, 9 the user's own map.
 
 ## Files
 
 | File | What |
 |---|---|
 | `export/web/mods/shelter/gather.js` | Step 2: piles, backpack, delivery, day-kill drops, dawn refill (`installGathering`, called from shelter.js) |
+| `export/web/mods/shelter/build.js` | Step 4: build mode, pieces, colliders, zombies bashing, repair, recycle, Ammo Crate (`installBuilding`, called from shelter.js) |
 | `export/web/mods/shelter/shelter.js` | The mode: `installShelter(api, O)`, called from `mods/game-options/mod.js` when `O.mode==='shelter'` |
 | `export/web/game-options.js` | `MODES` entry, rows `shNights` (code `H`: 10 / 15 / 20 / Endless = 0) and `shDay` (code `S`, day length %), `M=s` |
 | `export/web/home.js` | A map card whose entry has `defaultMode` switches the mode when clicked (Fallow → Shelter) |
@@ -53,9 +54,32 @@ On a map with no `shelter.core` the Core stands at the player spawn, and a toast
 - **Going down** (`goingDown`, co-op): the pack drops where you fell as a bigger pickup that doesn't expire.
 - **Dawn** (`shelterDawn {night, day}` from shelter.js): emptied piles refill if they are further than `(night-1) * 4 m` from the Core (at most 55% of the furthest pile), so the inner ones stay picked clean and the team goes further out each day.
 - **Spots**: a Shelter map lists them in `<dir>/<entry.shelter.piles>` (`{scale, piles:[[x, z, kind]]}` in metres; y from a ray down). Other maps get 28 spots off the navmesh 250-2500 units from the Core (`autoSpots`, rough; step 8 refines it).
-- **Drawing**: one InstancedMesh per kind (box models with vertex colours, merged, scaled by `KINDS[k].size`), one shared material; the pickups are a pool of 14 meshes made at load, each of the three pickup materials on one of them so all compile at load. Piles have no collision yet.
+- **Drawing**: one InstancedMesh per kind (box models with vertex colours, merged, scaled by `KINDS[k].size`), one shared material; the pickups are a pool of 14 meshes made at load, each of the three pickup materials on one of them so all compile at load.
+- **Collision** (since step 4): each pile but a Fuel can has one turned box collider in `world.dynamic` (`COL`: local width, height, depth and the model's own turn), shrinking with the pile (`.55+.45*hits/max` of its height) and removed when it empties; `window:true` (navmesh untouched), `shoot:true` (bullets stop on it).
 - Fallow Crossing has 30 spots: 13 Scrap heaps, 4 Wrecks against the town wall, 8 Parts crates (market, depot, houses, gas station shop), 5 Fuel cans (gas station, depot, a house yard). The nearest is 28 m from the Core.
 - Debug: `kino.shelter.dbg.gather` (`piles`, `take()` = the use key, `drop(at, mats)`, `refill(night)`).
+
+## Step 4: building
+
+`build.js` (`installBuilding(api, S, {corePos, ground, paint})`, debug `kino.shelter.dbg.build`). Pieces cost Scrap from the Core's pool (`S.mats`), placed pieces are in `S.pieces`.
+
+| Piece (`PIECES`) | Size (w x h x d) | Cost | HP | |
+|---|---|---|---|---|
+| Wood wall | 128 x 128 x 12 | 6 Scrap | 1400 | |
+| Half wall | 64 x 128 x 12 | 3 Scrap | 800 | |
+| Barricade | 64 x 44 x 16 | 4 Scrap | 1100 | low: shoot over it |
+| Floor | 128 x 8 x 128 | 5 Scrap | 900 | doesn't block zombies |
+| Ammo Crate | 48 x 36 x 32 | 8 Scrap | 600 | use: refill your gun's reserve for 2 Scrap |
+
+- **Build mode**: B (`build` in Settings → Keybinds; `ACTIONS` in settings.js) toggles it while the match runs. 1-5 or Q pick the piece, R or the wheel turn it 90°, click places, F recycles the piece you look at (day only, refunds half the cost scaled by its HP). The gun can't fire in build mode (`host.holdFire`). Bar `#shelter-build` at the bottom: tier, count / limit, pieces and costs, then "click to place", the reason it can't, or the targeted piece. A green or red ghost shows the spot, a ring the build radius.
+- **Placing** (`check`): the aim ray hits the level or a piece's top; the spot snaps to a 32-unit grid anchored at the Core; y from a ray down (or a floor's top). Refused when outside the tier's radius, within 130 of the Core (zombies on the ring at 80 must still reach it), on ground uneven by more than 14, with level geometry in the way (rays along the piece at 18 and up to 90 up), overlapping another piece, on the player or a zombie, at the tier's limit, or unaffordable. Only 90° turns, so every piece is an axis-aligned box.
+- **Tiers** (`TIERS`): only Camp (radius 600, 40 pieces) so far; step 5 adds the rest.
+- **Colliders**: each piece is one box in `world.dynamic` with `window:true` (the square's navmesh polygons are huge, cutting them would close the whole square) and `shoot:true` (bullets and zombie swipes stop on it).
+- **Zombies**: in the `update` handler a chasing zombie (no `ai`, not mid-hop) that walks into a blocking piece is put back where it was and starts bashing it (`z.ai`): faces the box, hits every 1.15 s for `18 + 3 x (night-1)` (half for tempo walkers, .6 for dogs), board sound at most every .3 s. It goes back to chasing when its target (a player, not the Core) is within 70 with a clear line. A piece that breaks plays `board`, toasts "A … went down" (4 s apart) and emits `shelterBreak`. A piece's colour darkens with its HP.
+- **Repair**: the use key on a damaged piece within 50: +25% HP for a quarter of its cost (rounded up). Emits `shelterRepair`; `shelterBuild` on placing.
+- **Drawing**: one InstancedMesh per kind (plank-and-post vertex-colour models, 96 each) under `SHELTER_build` (`noMerge`, `noVisCull`); ghost and ring are hidden meshes made at setup, so nothing compiles mid-game (147 programs before and after building, measured).
+- Reset (new game) removes every piece and sets the tier back to Camp.
+- Measured (2026-12-11, `scratch/shelter/play4.js`): a 512-unit box of 16 walls round the Core held all of night 1's first minute: 9 of 13 zombies bashing, none inside, the Core untouched, the weakest wall at 37%. The player walking into a wall stops at its face.
 
 ## Fallow Crossing (`fallow`)
 
@@ -66,6 +90,7 @@ Original map, a box blockout from `.tools/make-shelter-map.py` (run with `python
 - `MAP=fallow QS='opts=M%3Ds' ~/.local/bin/lowpri node .tools/warm-check.mjs`: ready in about 23 s, renderer about 1.3 GB, 145 programs.
 - `MAP=fallow PLAY=scratch/shelter/play.js` (or `play2.js`) with `.tools/map-test.mjs` and `QS='opts=M%3Ds'` plays a match (the phone profile: the desktop one passed the 3 GB watchdog while loading). Renderer about 1.24 GB steady, 1.9 GB peak while loading.
 - Measured (2026-12-10): night 1 = 13 zombies at speed 71-81, reaching the Core about 40 s in; an undefended Core falls about 70 s into night 1.
+- `scratch/shelter/play4.js` checks building (placing and refusals, recycle, collision, a night against a walled Core, repair, Ammo Crate).
 - `scratch/shelter/play3.js` checks gathering (melee and use, full pack, delivery, a forced day-kill drop, the dawn refill); `look2.js` grabs a frame of each pile kind. Renderer peak about 1.1 GB.
 - Frame grabs at night came out black from a rAF grab: grab in a `queueMicrotask` from a `kino.mods.on('update')` handler.
 
@@ -75,4 +100,5 @@ Original map, a box blockout from `.tools/make-shelter-map.py` (run with `python
 - The dawn heal and Max Ammo are placeholders.
 - No guns beyond the loadout yet (box, Pack-a-Punch and wall buys are off).
 - Materials, piles and dropped packs are per player until co-op sync (step 7); a teammate can't pick up your dropped pack.
-- Day walkers don't guard the big piles yet; piles have no collision.
+- Day walkers don't guard the big piles yet.
+- Pieces are per player until co-op sync (step 7). No doors or stairs yet; floors only matter on uneven ground.
