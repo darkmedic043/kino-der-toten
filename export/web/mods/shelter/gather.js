@@ -45,14 +45,14 @@ function model(kind){
 
 export function installGathering(api,S,ctx){
   const {host,session,world,scene,toast,audio,player,camera}=api,K=window.kino;
-  const {corePos,ground,entry,paint}=ctx;
+  const {corePos,entry,paint}=ctx;
   S.mats={scrap:0,parts:0,fuel:0};S.pack={scrap:0,parts:0,fuel:0};S.packMax=PACK;
   const piles=[];S.piles=piles;
   const mat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.85,metalness:.15});
   const root=new THREE.Group();root.name='SHELTER_piles';root.userData.noMerge=true;root.userData.noVisCull=true;scene.add(root);
   const meshes={},hidden=new THREE.Matrix4().makeScale(0,0,0),m4=new THREE.Matrix4(),q=new THREE.Quaternion(),v=new THREE.Vector3();
   const down=new THREE.Vector3(0,-1,0);
-  const floorAt=p=>{const hit=world.raycast?.(new THREE.Ray(new THREE.Vector3(p.x,ground+90,p.z),down),0,400);return hit?.position?hit.position.y:ground;};
+  const floorAt=p=>{const hit=world.raycast?.(new THREE.Ray(new THREE.Vector3(p.x,ctx.ground+90,p.z),down),0,400);return hit?.position?hit.position.y:ctx.ground;};
 
   // drops (day kills) and dropped packs: a small pool of pickups made at setup
   const dropGeo=new THREE.OctahedronGeometry(6),dropMats={scrap:new THREE.MeshStandardMaterial({color:0x8a7a5a,emissive:0xb08a3a,emissiveIntensity:.9}),
@@ -89,7 +89,7 @@ export function installGathering(api,S,ctx){
   const ready=(async()=>{
     let spots=null;
     if(entry?.dir&&entry?.shelter?.piles){try{const r=await fetch(entry.dir+entry.shelter.piles);if(r.ok){const j=await r.json(),sc=j.scale??1;
-      spots=j.piles.map(([x,z,kind])=>({kind,x,z,pos:new THREE.Vector3(x*sc,ground,z*sc)}));}}catch(e){console.warn('[shelter] piles',e);}}
+      spots=j.piles.map(([x,z,kind])=>({kind,x,z,pos:new THREE.Vector3(x*sc,ctx.ground,z*sc)}));}}catch(e){console.warn('[shelter] piles',e);}}
     build(spots??autoSpots());
   })();
   (host.pending??=[]).push(ready);
@@ -97,7 +97,7 @@ export function installGathering(api,S,ctx){
   function autoSpots(){   // a map not made for Shelter: spots off the navmesh round the Core, kept apart (step 8 refines this)
     const out=[],kinds=['scrap','scrap','scrap','crate','scrap','wreck','crate','fuel'];
     for(let tries=0;tries<400&&out.length<28;tries++){
-      const a=Math.random()*Math.PI*2,r=300+Math.random()*2200,p=world.closest?.(new THREE.Vector3(corePos.x+Math.cos(a)*r,ground,corePos.z+Math.sin(a)*r),{x:120,y:400,z:120});
+      const a=Math.random()*Math.PI*2,r=300+Math.random()*2200,p=world.closest?.(new THREE.Vector3(corePos.x+Math.cos(a)*r,ctx.ground,corePos.z+Math.sin(a)*r),{x:120,y:400,z:120});
       if(!p||Math.hypot(p.x-corePos.x,p.z-corePos.z)<250||out.some(o=>o.pos.distanceTo(p)<220))continue;
       out.push({kind:kinds[out.length%kinds.length],x:p.x,z:p.z,pos:p});
     }
@@ -151,7 +151,7 @@ export function installGathering(api,S,ctx){
     const f=feet(),now=session.time;
     const m=session.meleeLeft??0;if(m>lastMelee+.05)swingAt=now+SWING_DELAY;lastMelee=m;
     if(swingAt>0&&now>=swingAt){swingAt=-1;takeFrom(nearest(REACH,true));}
-    if(sumMats(S.pack)>0&&session.phase!=='reviving'&&Math.hypot(f.x-corePos.x,f.z-corePos.z)<DELIVER&&Math.abs(f.y-ground)<150){
+    if(sumMats(S.pack)>0&&session.phase!=='reviving'&&Math.hypot(f.x-corePos.x,f.z-corePos.z)<DELIVER&&Math.abs(f.y-ctx.ground)<150){
       const d={...S.pack};for(const k of MATS){S.mats[k]+=S.pack[k];S.pack[k]=0;}
       audio?.play?.('buy',.8);toast(`Delivered ${fmtMats(d)} to the Core`,2.5);host.emit('shelterDeliver',d);paint();
     }

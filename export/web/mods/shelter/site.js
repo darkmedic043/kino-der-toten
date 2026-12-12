@@ -3,35 +3,46 @@
 //     spawn that walk back to it with the doors shut, far from the zombies' barriers, flat and open round about, not on a
 //     machine or wall buy; the SHELTER terminal stands about 200 away in the most open direction, facing the Core. Writes
 //     api.map.shelter {core, ground, terminal, auto:true} once (terminal-booth's setup and installShelter both call it).
+//   siteTools(api): the checks behind it (start area, flat, open, off the machines), also used by place.js.
 //   scrapDoors(api,S): the map's bought doors cost Scrap instead of points (1 Scrap per 50 points, at least 5); electric
 //     and scripted doors are left as they are. The map's own perk machines lose their prompts.
 import * as THREE from 'three';
 const V=(x,y,z)=>new THREE.Vector3(x,y,z);
 
-export function shelterSite(api){
-  const map=api.map??{},world=api.world;
-  if(map.shelter?.core)return map.shelter;
-  if(!world?.query||!world.closest)return null;   // Kino and Moon: the old preview at the spawn
-  const t0=performance.now(),sp=world.spawn?.position??V(0,0,0);
-  const start=world.closest(sp,{x:120,y:220,z:120});if(!start)return null;
+export function siteTools(api){   // the checks a Core spot must pass, shared by shelterSite and the team placement (place.js)
+  const world=api.world;if(!world?.query||!world.closest)return null;   // Kino and Moon: the old preview at the spawn
+  const sp=world.spawn?.position??V(0,0,0),start=world.closest(sp,{x:120,y:220,z:120});if(!start)return null;
   const bars=(world.barriers??[]).flatMap(b=>[b.inside,b.outside].filter(Boolean));
-  const spots=(world.interactions??[]).filter(e=>e.kind!=='door').map(e=>e.position?.isVector3?e.position:e.position?V(...e.position):null).filter(Boolean);
+  const spots=(world.interactions??[]).filter(e=>e.kind!=='door'&&!e.shelterDoor).map(e=>e.position?.isVector3?e.position:e.position?V(...e.position):null).filter(Boolean);
   const down=V(0,-1,0),ray=new THREE.Ray();
   const hitDist=(o,d,far)=>{ray.origin.copy(o);ray.direction.copy(d);return world.raycast(ray,0,far)?.distance??Infinity;};
   const reaches=p=>{const pa=world.path(p,start);return pa.length>0&&pa.at(-1).distanceTo(start)<40;};
   const DIRS=12,dirs=Array.from({length:DIRS},(_,k)=>{const a=k/DIRS*Math.PI*2;return V(Math.cos(a),0,Math.sin(a));});
+  function judge(p){   // a navmesh point -> {ok, why, open, avg, minOpen, bar, thing}
+    const r={ok:false,why:'',p};
+    if(Math.abs(p.y-start.y)>400||!reaches(p)){r.why='Outside the start area';return r;}   // walks back to the spawn with the doors shut
+    for(let k=0;k<DIRS;k+=2){const d=dirs[k],h=hitDist(V(p.x+d.x*110,p.y+70,p.z+d.z*110),down,200);if(!(Math.abs(70-h)<22)){r.why='The ground is not flat here';return r;}}   // a ring of floor 110 out, within 22 of the spot's height
+    r.open=dirs.map(d=>Math.min(600,hitDist(V(p.x,p.y+40,p.z),d,600)));
+    r.minOpen=Math.min(...r.open);r.avg=r.open.reduce((s,v)=>s+v,0)/DIRS;if(r.minOpen<110){r.why='Too cramped here';return r;}
+    r.bar=bars.length?Math.min(...bars.map(b=>Math.hypot(b.x-p.x,b.z-p.z))):1500;r.thing=spots.length?Math.min(...spots.map(s=>Math.hypot(s.x-p.x,s.z-p.z))):999;
+    if(r.thing<140){r.why='Too close to a machine';return r;}
+    r.ok=true;return r;
+  }
+  return {world,sp,start,dirs,hitDist,reaches,judge};
+}
+
+export function shelterSite(api){
+  const map=api.map??{};
+  if(map.shelter?.core)return map.shelter;
+  const T=siteTools(api);if(!T)return null;
+  const t0=performance.now(),{world,sp,dirs,reaches}=T;
   const cands=[];const seen=new Set();
   for(let r=0;r<=2000;r+=125)for(let k=0;k<(r?16:1);k++){
     const a=k/16*Math.PI*2+r*.001,p=world.closest(V(sp.x+Math.cos(a)*r,sp.y,sp.z+Math.sin(a)*r),{x:70,y:260,z:70});if(!p)continue;
     const key=Math.round(p.x/60)+','+Math.round(p.z/60);if(seen.has(key))continue;seen.add(key);
-    if(Math.abs(p.y-start.y)>400||!reaches(p))continue;
-    let flat=true;for(const d of dirs){if(dirs.indexOf(d)%2)continue;const h=hitDist(V(p.x+d.x*110,p.y+70,p.z+d.z*110),down,200);if(!(Math.abs(70-h)<22)){flat=false;break;}}   // a ring of floor 110 out, within 22 of the spot's height
-    if(!flat)continue;
-    const open=dirs.map(d=>Math.min(600,hitDist(V(p.x,p.y+40,p.z),d,600)));
-    const minOpen=Math.min(...open),avg=open.reduce((s,v)=>s+v,0)/DIRS;if(minOpen<110)continue;
-    const bar=bars.length?Math.min(...bars.map(b=>Math.hypot(b.x-p.x,b.z-p.z))):1500,thing=spots.length?Math.min(...spots.map(s=>Math.hypot(s.x-p.x,s.z-p.z))):999;
-    const spawnD=Math.hypot(p.x-sp.x,p.z-sp.z);if(thing<140||spawnD<120)continue;   // not on a machine, not on the players' spawn
-    cands.push({p,open,avg,minOpen,bar,score:avg+.6*Math.min(bar,1400)-(bar<600?600:0)-.15*spawnD});
+    const c=T.judge(p);if(!c.ok)continue;
+    const spawnD=Math.hypot(p.x-sp.x,p.z-sp.z);if(spawnD<120)continue;   // not on the players' spawn
+    cands.push({...c,score:c.avg+.6*Math.min(c.bar,1400)-(c.bar<600?600:0)-.15*spawnD});
   }
   if(!cands.length){console.warn('[shelter] no open spot for the Core: it stands at the spawn');return null;}
   cands.sort((a,b)=>b.score-a.score);const c=cands[0],p=c.p;

@@ -56,6 +56,7 @@ export function installCoop(api,S,ctx){
     S.radio=!!m.radio;S.radioDay=m.rday;
     if(m.pc)pieces(m.pc,a);
     if(m.ph)piles(m.ph);
+    if(m.cp&&!pending.some(o=>o.a==='place'))S.place?.sync?.(m.cp);   // place.js: where the team set the Core
     if(m.sp)spLast=m.sp;if(spLast.length)S.spec?.apply?.(spLast);   // every snapshot: a mirror made after the list arrived gets its look too
     stats.applied++;ctx.paint?.();
   }
@@ -88,7 +89,7 @@ export function installCoop(api,S,ctx){
   }
 
   // ---- host: the snapshot and the ops -----------------------------------------------------------------------------
-  const ack=new Map();let spLast=[],snapT=0,fullT=0,lastPc='',lastPh='',lastSp='';
+  const ack=new Map();let spLast=[],snapT=0,fullT=0,lastPc='',lastPh='',lastSp='',lastCp='';
   function snap(full){
     const pc=S.pieces.filter(p=>p.id>0).map(p=>[p.id,p.kind,p.x,p.y,p.z,p.rot,Math.round(p.hp*10)/10,p.max,p.grade|0,(p.off?1:0)|(p.open?2:0)|(p.run===false?4:0),p.sel??null,p.retune?[p.retune.to,Math.round(p.retune.t*10)/10]:0]);
     const ph=(S.piles??[]).map(s=>s.hits),pcs=JSON.stringify(pc),phs=ph.join(',');
@@ -96,6 +97,7 @@ export function installCoop(api,S,ctx){
       proj:S.project?[S.project.tier,Math.round(S.project.t*10)/10,S.project.need,S.project.paused?1:0]:0,radio:S.radio?1:0,rday:S.radioDay??null,ack:Object.fromEntries(ack)};
     if(full||pcs!==lastPc){m.pc=pc;lastPc=pcs;}
     if(full||phs!==lastPh){m.ph=ph;lastPh=phs;}
+    const cp=S.place?.snap?.();if(cp){const cps=cp.join(',');if(full||cps!==lastCp){m.cp=cp;lastCp=cps;}}
     const sp=S.spec?.list?.()??[],sps=JSON.stringify(sp);if(full||sps!==lastSp){m.sp=sp;lastSp=sps;}   // specials.js: which zombies are special
     return m;
   }
@@ -116,6 +118,7 @@ export function installCoop(api,S,ctx){
       case 'night':S.callNight?.();break;
       case 'call':if(!S.radio){S.radio=true;S.radioDay=S.day;}break;
       case 'wave':ctx.roles?.wave?.(true);break;
+      case 'place':if([m.x,m.y,m.z].every(Number.isFinite))S.place?.place?.(m.x,m.y,m.z);break;
     }
     ctx.paint?.();
   }
@@ -145,6 +148,6 @@ export function installCoop(api,S,ctx){
     const full=(fullT-=1/RATE)<=0;if(full)fullT=FULL_S;
     send('all',snap(full));
   });
-  host.on('reset',()=>{pending.length=0;shown=null;ack.clear();lastPc=lastPh=lastSp='';spLast=[];});
+  host.on('reset',()=>{pending.length=0;shown=null;ack.clear();lastPc=lastPh=lastSp=lastCp='';spLast=[];});
   return {op,snap,apply,hostOp,stats,pending,ack,subscribe};
 }

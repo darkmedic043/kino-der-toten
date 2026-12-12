@@ -130,7 +130,7 @@ function model(kind,grade=0){   // original plank-and-post pieces, vertex colour
 
 export function installBuilding(api,S,ctx){
   const {host,session,enemies,world,scene,toast,audio,player,camera}=api,K=window.kino;
-  const {corePos,ground,paint}=ctx;
+  const {corePos,paint}=ctx;
   S.tier??=1;S.pieces=[];
   const tier=()=>TIERS[Math.min(S.tier,TIERS.length-1)];
   const root=new THREE.Group();root.name='SHELTER_build';root.userData.noMerge=true;root.userData.noVisCull=true;scene.add(root);
@@ -145,14 +145,14 @@ export function installBuilding(api,S,ctx){
   const ghostMat=new THREE.MeshBasicMaterial({color:0x7cff4a,transparent:true,opacity:.38,depthWrite:false});
   const ghost=new THREE.Mesh(geos.wall,ghostMat);ghost.visible=false;ghost.renderOrder=5;root.add(ghost);
   const ringMat=new THREE.MeshBasicMaterial({color:0x7cff4a,transparent:true,opacity:.3,depthWrite:false,side:THREE.DoubleSide});
-  const ringMesh=new THREE.Mesh(new THREE.RingGeometry(1-4/600,1+4/600,128),ringMat);ringMesh.rotation.x=-Math.PI/2;ringMesh.position.set(corePos.x,ground+3,corePos.z);ringMesh.visible=false;root.add(ringMesh);
+  const ringMesh=new THREE.Mesh(new THREE.RingGeometry(1-4/600,1+4/600,128),ringMat);ringMesh.rotation.x=-Math.PI/2;ringMesh.position.set(corePos.x,ctx.ground+3,corePos.z);ringMesh.visible=false;root.add(ringMesh);
 
   // ---- geometry helpers ------------------------------------------------------------------------------------------
   const size=(kind,rot)=>{const P=PIECES[kind];return rot%2?{x:P.d,z:P.w}:{x:P.w,z:P.d};};
   const boxOf=(kind,x,y,z,rot)=>{const s=size(kind,rot);return new THREE.Box3(new THREE.Vector3(x-s.x/2,y,z-s.z/2),new THREE.Vector3(x+s.x/2,y+PIECES[kind].h,z+s.z/2));};
   const levelRay=(o,dir,far)=>world.collision?.rayIntersect(new THREE.Ray(o,dir),0,far)||null;
   function heightAt(x,z,from){   // the map's ground or the top of one of our floors, under (x, z), from a height down
-    const h=levelRay(new THREE.Vector3(x,from,z),DOWN,from-ground+400);let y=h?h.point.y:null;
+    const h=levelRay(new THREE.Vector3(x,from,z),DOWN,from-ctx.ground+400);let y=h?h.point.y:null;
     for(const p of S.pieces)if(p.kind==='floor'&&x>=p.box.min.x&&x<=p.box.max.x&&z>=p.box.min.z&&z<=p.box.max.z&&p.box.max.y<=from&&(y==null||p.box.max.y>y))y=p.box.max.y;
     return y;
   }
@@ -180,6 +180,7 @@ export function installBuilding(api,S,ctx){
   }
   function check(kind,rot,point,o){   // -> {ok, why, x, y, z, box}
     const P=PIECES[kind],T=tier(),out={ok:false,why:'',x:0,y:0,z:0,box:null};
+    if(S.place?.carrying){out.why='Set the Core down first';return out;}
     if(P.fix&&(out.why=fixWhy(kind)))return out;
     if(!P.fix&&P.tier>S.tier){out.why=`Unlocks at ${TIERS[P.tier].name}`;return out;}
     // a point on a wall face: pull it back toward the player so the piece lands in front of the wall, not inside it
@@ -375,5 +376,5 @@ export function installBuilding(api,S,ctx){
   host.on('warmHud',on2=>{warmBar=!!on2;if(on2){last={ok:false,why:'aim at the ground'};}lastBar='';paintBar();});
   host.on('reset',()=>{for(const p of [...S.pieces])remove(p,'reset');setOn(false);S.tier=1;});
   setTimeout(()=>{if(!S.done)toast(`Press ${kname(key('build','KeyB'))} to build · walls cost Scrap from the Core`,5);},9000);
-  return {pieces:S.pieces,add,remove,damage,check,shade,fixWhy,structures,swing,mat,feet,nearPiece,place:()=>place(),setOn,regrade,bump:id=>{uid=Math.max(uid,id);},ring:()=>ringMesh.scale.setScalar(tier().radius),get on(){return on;},set kind(k){kind=k;},set rot(r){rot=r;},aim,recycle};
+  return {pieces:S.pieces,add,remove,damage,check,shade,fixWhy,structures,swing,mat,feet,nearPiece,place:()=>place(),setOn,regrade,bump:id=>{uid=Math.max(uid,id);},ring:()=>ringMesh.scale.setScalar(tier().radius),recenter:()=>ringMesh.position.set(corePos.x,ctx.ground+3,corePos.z),get on(){return on;},set kind(k){kind=k;},set rot(r){rot=r;},aim,recycle};
 }
