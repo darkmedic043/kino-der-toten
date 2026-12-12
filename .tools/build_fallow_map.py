@@ -73,7 +73,7 @@ MATS = {
     'paving': ('paving', 'paving_n', 4.4, .88, 0), 'concrete': ('concrete', 'concrete_n', 3, .9, 0),
     'brick': ('brick', 'brick_n', 2.2, .9, 0), 'plaster': ('plaster', 'plaster_n', 3, .92, 0),
     'siding': ('siding', 'siding_n', 2.2, .85, 0), 'wood': ('wood', 'wood_n', 1.8, .88, 0),
-    'tin': ('tin', 'tin_n', 1.6, .6, .2), 'rust': ('rust', None, 1.6, .8, .1), 'paint': ('paint', None, 1.6, .55, .05),
+    'tin': ('tin', 'tin_n', 1.6, .6, .2), 'rust': ('rust', 'rust_n', 1.6, .8, .1), 'paint': ('paint', None, 1.6, .55, .05),
     'shingle': ('shingle', 'shingle_n', 2.6, .9, 0), 'hazard': ('hazard', None, .9, .7, 0),
     'foliage': ('foliage', None, 2, .9, 0), 'tuft': ('tuft', None, 1, .9, 0),
     'rubber': (None, None, 1, .85, 0), 'glass': (None, None, 1, .12, .3), 'flat': (None, None, 1, .7, 0),
@@ -84,7 +84,8 @@ TILE = {k: v[2] for k, v in MATS.items()}
 B = {}
 CH = 40
 def bucket(mat, c):
-    k = (mat, int(math.floor((c[0] + 120) / CH)), int(math.floor((c[2] + 120) / CH)))
+    if max(abs(c[0]), abs(c[2])) > 125: k = (mat, 100 + int(math.floor(c[0] / 250)), 100 + int(math.floor(c[2] / 250)))   # past the ground square: big cells (the hills and windbreaks)
+    else: k = (mat, int(math.floor((c[0] + 120) / CH)), int(math.floor((c[2] + 120) / CH)))
     b = B.get(k)
     if b is None: b = B[k] = {'p': [], 'n': [], 't': [], 'c': [], 'i': [], 'd': {}}
     return b
@@ -291,10 +292,33 @@ for i in range(-GROUND, GROUND, S):
         for p in pts: b['p'].append(p); b['n'].append((0, 1, 0)); b['t'].append((p[0] / TILE['grass'], p[2] / TILE['grass'])); b['c'].append(lin(ground_col(p[0], p[2])))
         b['i'] += (base, base + 2, base + 1, base, base + 3, base + 2)
 col_box((-GROUND, -1, -GROUND), (GROUND, 0, GROUND))
-for k in range(4):   # far fields to the horizon, trapezoids round the ground square (no collision: nobody gets past the wall)
+def far_h(x, z):   # the land past the ground square: flat at its edge, rising to low rolling hills by 300-700 m (the camera sees 760 m)
+    d = max(abs(x), abs(z)); t = min(1, max(0, (d - 118) / 160)); t = t * t * (3 - 2 * t)
+    if t <= 0: return -.06
+    a = math.atan2(z, x)
+    hill = .5 + .5 * (math.sin(a * 3 + 1.1) * .55 + math.sin(a * 7 - .4 + d * .004) * .3 + math.sin(a * 13 + d * .011) * .15)
+    roll = .5 + .5 * math.sin(x * .021 + 1.7) * math.cos(z * .017 - .6)
+    return -.06 + t * (2 + (8 + 30 * min(1, max(0, (d - 260) / 300))) * (.35 * roll + .65 * hill ** 1.6))
+def far_col(x, z, y):
+    g = gnoise(x * .3, z * .3); c = lerp((1, .9, .6), (.82, .86, .56), max(0, min(1, .5 + .5 * g)))   # stubble gold and patches of green
+    return lin(lerp(c, (.86, .9, .82), min(1, max(0, y - 14) / 30) * .5))   # hilltops paler, as if further in the haze
+FAR_D = [GROUND, 122, 138, 158, 182, 212, 250, 296, 350, 412, 482, 560, 650, 760, 1200]
+FAR_T = 28
+for k in range(4):   # far fields to the horizon round the ground square (no collision: nobody gets past the wall)
     xf = X((0, 0, 0), 90 * k)
-    for d0, d1 in ((GROUND, 200), (200, 450), (450, 4000)):
-        poly('grass', [xf.p((-d0, -.06, -d0)), xf.p((d0, -.06, -d0)), xf.p((d1, -.06, -d1)), xf.p((-d1, -.06, -d1))], lin((1, .9, .6)), hint=(0, 1, 0))
+    grid = []
+    for d in FAR_D:
+        row = []
+        for i in range(FAR_T + 1):
+            u = -1 + 2 * i / FAR_T; px, _, pz = xf.p((u * d, 0, -d)); row.append((px, far_h(px, pz), pz))
+        grid.append(row)
+    def fn(p, e=4.0):
+        hx = far_h(p[0] + e, p[2]) - far_h(p[0] - e, p[2]); hz = far_h(p[0], p[2] + e) - far_h(p[0], p[2] - e)
+        return nrm((-hx, 2 * e, -hz))
+    for a in range(len(FAR_D) - 1):
+        for i in range(FAR_T):
+            q = [grid[a][i], grid[a][i + 1], grid[a + 1][i + 1], grid[a + 1][i]]
+            poly('grass', q, far_col(*centroid(q)[::2], centroid(q)[1]), normals=[fn(p) for p in q], hint=(0, 1, 0))
 
 def patch(mat, x0, z0, x1, z1, y, step=4, jit=.9, seed=1, color=WHITE):
     """A ground patch with ragged edges: a grid whose border vertices are pushed in and out."""
@@ -603,11 +627,11 @@ def prop(name, x, z, yaw=0, y=0, tint_c=WHITE, s=1.0, col=None, shade=WHITE):
     return xf
 
 
-def tree(x, z, h=None, seed=0, col=True):
+def tree(x, z, h=None, seed=0, col=True, y0=0):
     r = random.Random(seed); h = h or r.uniform(6, 9)
-    cyl('wood', .22, .14, h * .6, 7, lin((.45, .36, .3)), X((x, -.05, z), r.uniform(0, 90)), caps=(False, False))
+    cyl('wood', .22, .14, h * .6, 7, lin((.45, .36, .3)), X((x, y0 - .05 - (.4 if y0 else 0), z), r.uniform(0, 90)), caps=(False, False))
     for k in range(3):
-        y = h * (.55 + .17 * k); rad = h * (.28 - .05 * k) * r.uniform(.85, 1.15)
+        y = y0 + h * (.55 + .17 * k); rad = h * (.28 - .05 * k) * r.uniform(.85, 1.15)
         g = r.uniform(.62, .9)
         blob('foliage', (x + r.uniform(-.6, .6), y, z + r.uniform(-.6, .6)), rad, rad * .75, rad, lin((g, min(1, g * 1.05), .55 * g)), seed=seed * 7 + k)
     if col: col_cbox(x, z, .4, h * .5, .4)
@@ -949,14 +973,20 @@ def barricade_run(axis, fixed, a, b, r):
             if kind == 'door': xf = X((x, r.choice((0, 1.4)), z), yaw, roll=r.uniform(-5, 5))
             scrap_piece(xf, wd + .12, h, kind, r)
             u += wd
-    k = a
-    while k <= b:   # I-beam posts
+    k = a; inside = -1 if fixed > 0 else 1
+    while k <= b:   # I-beam posts, most propped from inside by a timber brace (drawn later, clear of the piles)
         x, z = W(k, 0)
         cbox('rust', x, z, .22, 4.6 + r.uniform(-.3, .3), .22, yaw=yaw)
+        if r.random() < .65: BRACES.append((axis, fixed, k + r.uniform(-.3, .3), inside, r.uniform(2.4, 3.1), r.uniform(1.5, 2.0)))
         k += r.uniform(2.6, 3.4)
+    u = a + 1
+    while u < b - 3:   # stretches of sandbags along the inside foot
+        if r.random() < .16: BAGRUNS.append((axis, fixed, u, min(b - .5, u + r.uniform(2.5, 4.5)), inside))
+        u += 4.5
     # a base of jersey-ish blocks and sandbags here and there
     p0, p1 = W(a, -.45), W(b, .45)
     col_box((min(p0[0], p1[0]), 0, min(p0[1], p1[1])), (max(p0[0], p1[0]), 4.3, max(p0[1], p1[1])))
+BRACES, BAGRUNS = [], []
 road_gaps = [(0, GAP)]; field = {'n': -38, 's': 38, 'w': 38, 'e': -38}
 rr = random.Random(21)
 for side, axis, fixed in [('n', 'x', -R), ('s', 'x', R), ('w', 'z', -R), ('e', 'z', R)]:
@@ -1022,20 +1052,61 @@ for k in range(-56, 57, 9):
         else:
             crate(*xf.p((-.5, 0, 0))[::2], s=.9, col=False); crate(*xf.p((.5, 0, .1))[::2], s=.8, col=False, yaw=20)
         col_box((-1.3, 0, -.55), (1.3, 1.2, .75), xf)
+def wpt(axis, fixed, u, w, y=0): return (u, y, fixed + w) if axis == 'x' else (fixed + w, y, u)
+braces = bags = 0
+for axis, fixed, u, inside, top, reach in BRACES:   # a raking timber prop: from high on the wall's inside face to a foot block on the ground
+    hi, lo = wpt(axis, fixed, u, inside * .32, top), wpt(axis, fixed, u, inside * (.32 + reach), .06)
+    if not clear(lo[0], lo[2], .3): continue
+    c = lin((.58, .48, .38) if braces % 3 else (.5, .42, .34))
+    rod('wood', hi, lo, .07, 4, c); cbox('wood', lo[0], lo[2], .3, .12, .3, yaw=0 if axis == 'x' else 90, color=tint(c, .85))
+    braces += 1
+br = random.Random(31)
+for axis, fixed, u0, u1, inside in BAGRUNS:   # two courses of sandbags, staggered, against the inside foot
+    m0, m1 = wpt(axis, fixed, u0, inside * .65), wpt(axis, fixed, u1, inside * .65)
+    if not (clear(m0[0], m0[2], .5) and clear(m1[0], m1[2], .5)): continue
+    yaw = 0 if axis == 'x' else 90
+    for layer in range(2):
+        u = u0 + layer * .3
+        while u + .6 <= u1 - layer * .3:
+            x, _, z = wpt(axis, fixed, u + .3, inside * (.62 - layer * .04) + br.uniform(-.03, .03))
+            place('sandbag', X((x, layer * .15, z), yaw + br.uniform(-6, 6))); bags += 1; u += .62
+    lo, hi = wpt(axis, fixed, u0, inside * .45), wpt(axis, fixed, u1, inside * .8, .32)
+    col_box((min(lo[0], hi[0]), 0, min(lo[2], hi[2])), (max(lo[0], hi[0]), .32, max(lo[2], hi[2])))
+print('wall braces', braces, 'sandbags', bags)
+# ploughed fields outside the wall (zombies come in along the roads and the field gaps, so the corners are free)
+FIELDS = [(84, 86, 8, 30, 34), (-86, 84, -12, 32, 30), (85, -85, -6, 28, 32), (-84, -86, 14, 30, 30)]
+def in_field(x, z, pad=2):
+    for cx, cz, yw, w, d in FIELDS:
+        a = math.radians(-yw); dx, dz = x - cx, z - cz
+        lx, lz = dx * math.cos(a) + dz * math.sin(a), -dx * math.sin(a) + dz * math.cos(a)   # rotate into the field's frame
+        if abs(lx) < w / 2 + pad and abs(lz) < d / 2 + pad: return True
+    return False
+for fi, (cx, cz, yw, w, d) in enumerate(FIELDS):   # furrows across the field's width, ridges along its depth, a few ragged ends
+    xf = X((cx, 0, cz), yw); fr = random.Random(50 + fi); pitch = .9; n = int(w / pitch)
+    for i in range(n):
+        u = -w / 2 + i * pitch; e0, e1 = fr.uniform(-.6, .4), fr.uniform(-.4, .6)
+        segs = [(-d / 2 + e0) + (d + e1 - e0) * k / 4 for k in range(5)]
+        for k in range(4):
+            v0, v1 = segs[k], segs[k + 1]
+            for (a0, y0), (a1, y1), shade in (((u, -.03), (u + pitch / 2, .16), 1.0), ((u + pitch / 2, .16), (u + pitch, -.03), .78)):
+                q = [(a0, y0, v0), (a1, y1, v0), (a1, y1, v1), (a0, y0, v1)]
+                nx = -(y1 - y0) / (a1 - a0); nn = nrm((nx, 1, 0))
+                g = fr.uniform(.92, 1.06); c = lin((.9 * shade * g, .76 * shade * g, .6 * shade * g))
+                poly('dirt', q, c, xf, hint=(0, 1, 0), normals=[nn] * 4)
 tr = random.Random(9)
 for i in range(70):   # trees in the fields outside the wall
     for _ in range(20):
         a = tr.uniform(0, 2 * math.pi); d = tr.uniform(72, 104); x, z = math.cos(a) * d, math.sin(a) * d
-        if abs(x) > 9 and abs(z) > 9 and all(math.hypot(x - m[1][0], z - m[1][2]) > 6 for m in markers): break
+        if abs(x) > 9 and abs(z) > 9 and not in_field(x, z) and all(math.hypot(x - m[1][0], z - m[1][2]) > 6 for m in markers): break
     tree(x, z, tr.uniform(6, 10), seed=100 + i, col=False)
 for i in range(16):   # windbreaks of trees further out, the horizon's tree line
     a = 2 * math.pi * (i + tr.uniform(-.3, .3)) / 16; d = tr.uniform(130, 190)
     for k in range(tr.randint(3, 6)):
         x, z = math.cos(a) * d + tr.uniform(-12, 12), math.sin(a) * d + tr.uniform(-12, 12)
-        if abs(x) > 9 and abs(z) > 9: tree(x, z, tr.uniform(9, 14), seed=300 + i * 10 + k, col=False)
+        if abs(x) > 9 and abs(z) > 9: tree(x, z, tr.uniform(9, 14), seed=300 + i * 10 + k, col=False, y0=max(0, far_h(x, z)))
 for i in range(12):   # hay bales
     a = tr.uniform(0, 2 * math.pi); d = tr.uniform(68, 90); x, z = math.cos(a) * d, math.sin(a) * d
-    if abs(x) < 9 or abs(z) < 9: continue
+    if abs(x) < 9 or abs(z) < 9 or in_field(x, z): continue
     if i % 3 == 2:   # a short stack of square bales
         y0 = tr.uniform(0, 360)
         for k, (u, w, h) in enumerate(((-.52, 0, 0), (.52, 0, 0), (0, .05, .42))): prop('balesq', *X((x, 0, z), y0).p((u, h, w))[::2], yaw=y0 + tr.uniform(-6, 6), y=h)

@@ -170,7 +170,8 @@ def rust(n=512):
     rgb = mix(col((.3, .16, .09)), col((.6, .33, .15)), b * .8 + f * .3)
     paint = ss(.72, .76, fbm(n, 3, 5, 103)); rgb = mix(rgb, col((.45, .44, .4)) * (.85 + .2 * f)[..., None], paint * .6)
     pits = blur(speck(n, .01, 104), 1) * 2; rgb *= (1 - np.clip(pits, 0, 1) * .4)[..., None]
-    return rgb
+    h = b * .5 + f * .35 - np.clip(pits, 0, 1) * .6 + paint * .15   # flaking scale, pits, paint islands standing proud
+    return rgb, normal_map(h, 1.8)
 
 def paint(n=512):
     v = .84 + .05 * fbm(n, 4, 5, 111)
