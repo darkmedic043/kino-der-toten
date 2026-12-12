@@ -44,6 +44,7 @@ function instanceShared(booths,scene){
 export default async function setup(api){
   const cfg=await fetch(BASE+'placements.json').then(r=>r.json());
   const spots=[...(cfg.maps[api.map?.id??'kino']??[])];
+  if(!api.map?.shelter?.core&&api.world?.query&&/[?&]opts=/.test(location.search)){try{const {readOpts}=await import('../../game-options.js');if(readOpts().mode==='shelter')(await import('../shelter/site.js')).shelterSite(api);}catch(e){console.warn('[terminal-booth] shelter site',e);}}   // Shelter on a map without a Core spot: pick one now so the CORE booth stands (shelter/site.js)
   {const sh=api.map?.shelter;   // a Shelter map: the Core's terminal (SHELTER app), shelter.terminal {position, yaw} or 200 in front of the Core facing it
     if(sh?.core&&!spots.some(s=>s.shelter)){const c=sh.core,t=sh.terminal??{};spots.push({position:t.position??[c[0],c[1]-49,c[2]+200],yaw:t.yaw??180,model:t.model??'terminal_booth_compact.glb',sign:'THE CORE',shelter:true});}}
   if(!spots.length)return;

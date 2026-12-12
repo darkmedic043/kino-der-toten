@@ -16,6 +16,7 @@ Build order (refining the map added as step 3 on 2026-12-11, user's request): 1 
 | `export/web/mods/shelter/roles.js` | Step 6: the Scavenger, Engineer and Guard lines (`installRoles`, `S.roles`), the shield wave, pile markers |
 | `export/web/mods/shelter/coop.js` | Step 7: co-op sync of the shared state (`installCoop`, `S.coop`, `S.client`): materials, pieces, the Core, tiers, piles, RADIO, the end |
 | `export/web/mods/shelter/specials.js` | Step 7: special night zombies (Breaker, Climber, Spitter) and the boss nights' Wrecker (`installSpecials`, `S.spec`, `S.boss`) |
+| `export/web/mods/shelter/site.js` | Step 8: Shelter on custom maps not built for it: an automatic Core and terminal spot (`shelterSite`) and doors that cost Scrap (`scrapDoors`) |
 | `.tools/build_fallow_map.py`, `.tools/fallow_textures.py` | Step 3: Fallow Crossing's Blender build and its procedural textures |
 | `export/web/mods/shelter/shelter.js` | The mode: `installShelter(api, O)`, called from `mods/game-options/mod.js` when `O.mode==='shelter'` |
 | `export/web/game-options.js` | `MODES` entry, rows `shNights` (code `H`: 10 / 15 / 20 / Endless = 0) and `shDay` (code `S`, day length %), `M=s` |
@@ -197,6 +198,20 @@ Shelter rides on the multiplayer mod's room (`kino.coop`): the host runs the zom
 - **Co-op**: the snapshot carries `sp` (`[[id,type]]`, the boss as `[id,'boss',max,final]`) when it changes and on a full snapshot; guests apply the look to the mirrored zombies. Spit, slam and the boss toasts go as `spfx`.
 - Measured (2026-12-11, `scratch/shelter/play10.js`): night 1 rolled none, night 6 rolled 2 Breakers and 3 Climbers in a run; against a box of 16 walls a Breaker did 693 to the walls in the time a normal zombie did 297; a Breaker's Core hit 50 against 25; a Climber went over a wall and stood inside 4.1 s later; a Spitter 577 from a turret hit it after 1.4 s (1107 / 1200); the Wrecker had 30× a zombie's health alone, the bar showed, the clock held, its first slam came 4.5 s in and took a wall from 1400 to 1010; killing it gave 25 Parts and 40 Scrap; programs 153 throughout, renderer peak 1.15 GB.
 
+## Step 8: other maps (2026-12-11, first part)
+
+Shelter can be picked on any custom map (Play → mode Shelter). A map entry with `shelter.core` keeps its own spot (Fallow). Without one, on maps with a navmesh, `shelterSite(api)` (`site.js`) picks the Core's spot once and writes `api.map.shelter = {core, ground, terminal:{position, yaw}, auto:true}`; terminal-booth's setup calls it (it runs before game-options, and builds the CORE booth from that entry) and `installShelter` calls it again (memoised). Kino and Moon (no navmesh) keep the old preview at the spawn.
+
+- Candidates: navmesh points on rings 125 apart out to 2000 from the spawn (16 a ring, one per 60-unit cell), within 400 in height of the spawn's navmesh point and walking back to it **with the doors shut** (the engine shuts them with `setDoors` before the mods start, so the path keeps to the start area).
+- Kept only when flat (floor 110 out in six directions within 22 of the spot's height), open (12 horizontal rays at 40 height, the shortest at least 110), at least 140 from any machine, wall buy or box, and 120 from the spawn.
+- Score: average openness (rays capped at 600) + 0.6 × the distance to the nearest barrier point (capped 1400; −600 under 600) − 0.15 × the distance from the spawn.
+- The terminal stands 200 out in the most open direction that has 280 clear, on the navmesh within 40 in height and reachable, facing the Core (`yaw = atan2(core − terminal)` in degrees); else 200 south.
+- `cfg.ground` is the Core's floor height (`installShelter` read the spawn's height before, wrong for a site away from the spawn).
+- **Doors cost Scrap** (`scrapDoors`, on auto sites): each bought door's interaction becomes `kind:'custom'` with `hidden` (open), `text` ("Open door · N Scrap", N = cost/50, at least 5: 1000 → 20, 750 → 15) and `use` (spends the team's Scrap, opens it through `session.openDoors` + `world.setDoors`, so the multiplayer mod's door sync carries it). Its `position` is a getter 50 past the nearest point of the door's box, so the prompt range matches the old door prompt. Electric and scripted doors are left alone. The map's own perk machines' prompts are hidden (`hidden` on the `perk` interactions present at setup; Shelter's Perk Machines are fixtures added later).
+- A toast tells players the map was not built for Shelter.
+- Measured (`scratch/shelter/play11.js`): Cheese Cube picked a spot 375 from the spawn on the ground floor (the spawn stands on a raised block), 17 doors converted, a 2000-point door 40 Scrap, refused with 0 Scrap, opened with 100 (60 left, zone1 opened); Nuketown picked a spot 370 from the spawn, 21 doors, 15 Scrap for a 750 door. Programs unchanged (153 / 247), renderer peak 1.1-1.3 GB.
+- Still to do in step 8: team placement of the Core in the first minute of day 1, Kino and Moon, the map's own boss (the Wrecker stands in).
+
 ## Fallow Crossing (`fallow`)
 
 Original map. Until 2026-12-11 it was a box blockout from `.tools/make-shelter-map.py` (742 boxes, about 560 KB; the script still writes that version). A crossroads hamlet: the Core housing in the middle of a paved 40 m square (`shelter.core` at 49 units), the market hall (NE), the gas station (NW), two houses and a shed (SW), the depot and the FALLOW water tower (SE), wrecked cars, poles and a scrap barricade ring at 62 m with player-only gaps, fields and trees beyond. Scale 39.37, `exposure` 0.72, fog 0.00006.
@@ -209,6 +224,7 @@ Step 3, the art pass (2026-12-11, commit `8a8ef545`): Fallow Crossing is built b
 - `MAP=fallow PLAY=scratch/shelter/play.js` (or `play2.js`) with `.tools/map-test.mjs` and `QS='opts=M%3Ds'` plays a match (the phone profile: the desktop one passed the 3 GB watchdog while loading). Renderer about 1.24 GB steady, 1.9 GB peak while loading.
 - Measured (2026-12-10): night 1 = 13 zombies at speed 71-81, reaching the Core about 40 s in; an undefended Core falls about 70 s into night 1.
 - `scratch/shelter/play8.js` checks player tiers (each line's levels and perks, the two-line cap, night and turret kills, the shield wave, pile markers).
+- `scratch/shelter/play11.js` checks the automatic site on a map without one (`MAP=cheese-cube QS='opts=M%3Ds'`): the chosen spot, the CORE booth, Scrap doors (prompt, refusal, open).
 - `scratch/shelter/play10.js` checks specials and the Wrecker (the roll, Breaker against walls and the Core, a Climber over a wall, a Spitter against a turret, the boss's spawn, bar, held clock, slam and cache, the guest look).
 - `scratch/shelter/play9.js` checks co-op sync with a fake `kino.coop` (host ops, snapshots, guest apply with pending ops, temporary pieces, the end).
 - `scratch/shelter/play7.js` checks defences and services (tabs and locks, gate, the three turrets, spikes, power and Fuel, fence, MEDIC, RADIO, head slots).

@@ -1,0 +1,66 @@
+// Shelter step 8 (2026-12-11): Shelter on custom maps that were not made for it.
+//   shelterSite(api): picks a Core spot in the start area when the map entry has no shelter.core: navmesh points round the
+//     spawn that walk back to it with the doors shut, far from the zombies' barriers, flat and open round about, not on a
+//     machine or wall buy; the SHELTER terminal stands about 200 away in the most open direction, facing the Core. Writes
+//     api.map.shelter {core, ground, terminal, auto:true} once (terminal-booth's setup and installShelter both call it).
+//   scrapDoors(api,S): the map's bought doors cost Scrap instead of points (1 Scrap per 50 points, at least 5); electric
+//     and scripted doors are left as they are. The map's own perk machines lose their prompts.
+import * as THREE from 'three';
+const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+
+export function shelterSite(api){
+  const map=api.map??{},world=api.world;
+  if(map.shelter?.core)return map.shelter;
+  if(!world?.query||!world.closest)return null;   // Kino and Moon: the old preview at the spawn
+  const t0=performance.now(),sp=world.spawn?.position??V(0,0,0);
+  const start=world.closest(sp,{x:120,y:220,z:120});if(!start)return null;
+  const bars=(world.barriers??[]).flatMap(b=>[b.inside,b.outside].filter(Boolean));
+  const spots=(world.interactions??[]).filter(e=>e.kind!=='door').map(e=>e.position?.isVector3?e.position:e.position?V(...e.position):null).filter(Boolean);
+  const down=V(0,-1,0),ray=new THREE.Ray();
+  const hitDist=(o,d,far)=>{ray.origin.copy(o);ray.direction.copy(d);return world.raycast(ray,0,far)?.distance??Infinity;};
+  const reaches=p=>{const pa=world.path(p,start);return pa.length>0&&pa.at(-1).distanceTo(start)<40;};
+  const DIRS=12,dirs=Array.from({length:DIRS},(_,k)=>{const a=k/DIRS*Math.PI*2;return V(Math.cos(a),0,Math.sin(a));});
+  const cands=[];const seen=new Set();
+  for(let r=0;r<=2000;r+=125)for(let k=0;k<(r?16:1);k++){
+    const a=k/16*Math.PI*2+r*.001,p=world.closest(V(sp.x+Math.cos(a)*r,sp.y,sp.z+Math.sin(a)*r),{x:70,y:260,z:70});if(!p)continue;
+    const key=Math.round(p.x/60)+','+Math.round(p.z/60);if(seen.has(key))continue;seen.add(key);
+    if(Math.abs(p.y-start.y)>400||!reaches(p))continue;
+    let flat=true;for(const d of dirs){if(dirs.indexOf(d)%2)continue;const h=hitDist(V(p.x+d.x*110,p.y+70,p.z+d.z*110),down,200);if(!(Math.abs(70-h)<22)){flat=false;break;}}   // a ring of floor 110 out, within 22 of the spot's height
+    if(!flat)continue;
+    const open=dirs.map(d=>Math.min(600,hitDist(V(p.x,p.y+40,p.z),d,600)));
+    const minOpen=Math.min(...open),avg=open.reduce((s,v)=>s+v,0)/DIRS;if(minOpen<110)continue;
+    const bar=bars.length?Math.min(...bars.map(b=>Math.hypot(b.x-p.x,b.z-p.z))):1500,thing=spots.length?Math.min(...spots.map(s=>Math.hypot(s.x-p.x,s.z-p.z))):999;
+    const spawnD=Math.hypot(p.x-sp.x,p.z-sp.z);if(thing<140||spawnD<120)continue;   // not on a machine, not on the players' spawn
+    cands.push({p,open,avg,minOpen,bar,score:avg+.6*Math.min(bar,1400)-(bar<600?600:0)-.15*spawnD});
+  }
+  if(!cands.length){console.warn('[shelter] no open spot for the Core: it stands at the spawn');return null;}
+  cands.sort((a,b)=>b.score-a.score);const c=cands[0],p=c.p;
+  // the terminal: 200 out in the most open direction (needs 280 clear), on the navmesh, facing the Core
+  let term=null;
+  for(const k of [...dirs.keys()].sort((a,b)=>c.open[b]-c.open[a])){if(c.open[k]<280)break;
+    const q=world.closest(p.clone().addScaledVector(dirs[k],200),{x:30,y:120,z:30});if(q&&Math.abs(q.y-p.y)<40&&reaches(q)){term=q;break;}}
+  term??=world.closest(p.clone().add(V(0,0,200)),{x:60,y:120,z:60})??p.clone().add(V(0,0,200));
+  const yaw=Math.atan2(p.x-term.x,p.z-term.z)*180/Math.PI;
+  map.shelter={...map.shelter,core:[p.x,p.y+49,p.z],ground:p.y,terminal:{position:[term.x,term.y,term.z],yaw},auto:true};
+  console.log(`[shelter] Core site ${p.x.toFixed(0)},${p.y.toFixed(0)},${p.z.toFixed(0)}: open ${c.avg.toFixed(0)} (min ${c.minOpen.toFixed(0)}), barrier ${c.bar.toFixed(0)}, ${cands.length} candidates, ${(performance.now()-t0).toFixed(0)} ms`);
+  return map.shelter;
+}
+
+export function scrapDoors(api,S,paint){
+  const {world,session,toast,audio}=api;
+  if(!world?.doors||!world.interactions)return 0;
+  const price=d=>Math.max(5,Math.round((d.cost|0)/50)),near=new THREE.Vector3(),cam=api.camera;
+  let n=0;
+  const no=()=>true,hidePerks=()=>{for(const e of world.interactions)if(e.kind==='perk')Object.defineProperty(e,'hidden',{configurable:true,get:()=>no,set(){}});};hidePerks();setTimeout(hidePerks,3000);   // (a getter, so a map script that sets its own `hidden` later can't bring one back; again after 3 s for late ones) the map's own perk machines sell for points, which Shelter never gives: their prompts go (Shelter's Perk Machines are fixtures)
+  for(const e of world.interactions){if(e.kind!=='door')continue;const d=world.doors.get(e.door);if(!d||d.electric)continue;
+    const box=e.box;n++;
+    Object.assign(e,{kind:'custom',shelterDoor:true,
+      hidden:()=>world.isOpen(d,session),
+      text:()=>'Open door · '+price(d)+' Scrap'+((S.mats?.scrap|0)<price(d)?' (have '+(S.mats?.scrap|0)+')':''),
+      use:()=>{const k=price(d);if((S.mats?.scrap|0)<k){toast(`Needs ${k-(S.mats.scrap|0)} more Scrap`,2);return false;}
+        S.mats.scrap-=k;session.openDoors.add(d.name);world.setDoors(session);audio?.play?.('buy');toast(d.zone?'Door opened · '+d.zone:'Door opened',2);paint?.();return true;}});
+    Object.defineProperty(e,'position',{configurable:true,get(){   // the prompt measures to the door's box, 50 further, as doors do
+      const c=cam.position;box.clampPoint(c,near);const dd=near.distanceTo(c);return dd<1e-3?near.clone().setY(near.y+50):c.clone().addScaledVector(near.sub(c).normalize(),dd+50);}});
+  }
+  return n;
+}

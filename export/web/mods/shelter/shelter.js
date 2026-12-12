@@ -16,6 +16,7 @@ import { installRoles } from './roles.js';
 import { installCoop } from './coop.js';
 import { installDefences } from './defences.js';
 import { installSpecials } from './specials.js';
+import { shelterSite, scrapDoors } from './site.js';
 
 export const SHELTER_KEY='kino.mods.shelter';
 const DUSK=30,DAWN_FADE=15,CORE_MAX=2500,RING=80,PULL=260;
@@ -25,6 +26,7 @@ const smooth=t=>{t=Math.min(1,Math.max(0,t));return t*t*(3-2*t);};
 
 export function installShelter(api,O){
   const {host,session,enemies,world,scene,data,toast,audio,player}=api,K=window.kino;
+  try{shelterSite(api);}catch(e){console.warn('[shelter] site',e);}   // step 8: a Core spot on custom maps without one (site.js)
   const entry=api.map??{},cfg=entry.shelter??{},mapId=entry.id??new URLSearchParams(location.search).get('map')??'kino';
   const goal=O.shNights|0,dayScale=(O.shDay??100)/100;
   const dayLen=n=>(n<=1?240:n<=5?210:180)*dayScale;
@@ -34,11 +36,12 @@ export function installShelter(api,O){
   K.shelter=S;
   session.nextDogRound=Infinity;session.countdown=dayLen(1);
   if(!cfg.core)setTimeout(()=>toast('Shelter on this map is a preview: the Core stands at the start (team-placed Cores come later)',7),4000);
+  else if(cfg.auto)setTimeout(()=>toast('This map was not built for Shelter: the Core picked an open spot in the start area, and doors cost Scrap',7),4000);
 
   // ---- the Core: a melon-green crystal over the map's housing, one light driven by its health -------------------
   const sp=world.spawn?.position??new THREE.Vector3();
   const corePos=cfg.core?new THREE.Vector3(...cfg.core):sp.clone().add(new THREE.Vector3(0,49,0));
-  const ground=cfg.core?sp.y:corePos.y-49;
+  const ground=cfg.ground??(cfg.core?sp.y:corePos.y-49);
   const core=new THREE.Group();core.name='SHELTER_core';core.position.copy(corePos);core.userData.noMerge=true;core.userData.noVisCull=true;
   const gemMat=new THREE.MeshStandardMaterial({color:0x2f6b1f,emissive:0x7cff4a,emissiveIntensity:1.6,roughness:.35,metalness:.1});
   const ringMat=new THREE.MeshStandardMaterial({color:0x3b4045,emissive:0x7cff4a,emissiveIntensity:.5,roughness:.5,metalness:.6});
@@ -55,6 +58,7 @@ export function installShelter(api,O){
   S.dbg.def=installDefences(api,S,{build:S.dbg.build,paint});   // step 5: gates, spikes, fences, turrets, generators, MEDIC, RADIO (defences.js)
   S.dbg.roles=installRoles(api,S,{corePos,paint,pack:S.packMax});   // step 6: Scavenger, Engineer, Guard (roles.js)
   S.nightCap=nightCap;S.dbg.spec=installSpecials(api,S,{build:S.dbg.build,corePos,paint});   // step 7: Breakers, Climbers, Spitters, the Wrecker (specials.js)
+  if(cfg.auto)S.dbg.doors=scrapDoors(api,S,paint);   // step 8: the map's doors cost Scrap (site.js)
   S.dbg.coop=installCoop(api,S,{build:S.dbg.build,gather,tiers:S.dbg.tiers,def:S.dbg.def,roles:S.dbg.roles,paint});   // step 7: the host's Core, pool and pieces for everyone (coop.js)
   const GLOW=40*39.37*39.37,green=new THREE.Color(0x7cff4a),red=new THREE.Color(0xff3020);
   let flash=0;
