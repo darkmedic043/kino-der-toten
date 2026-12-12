@@ -9,7 +9,8 @@
 import * as THREE from 'three';
 import { roundPopulation } from '../../rules.js';
 import { installGathering } from './gather.js';
-import { installBuilding } from './build.js';
+import { installBuilding, TIERS } from './build.js';
+import { installTiers } from './tiers.js';
 
 export const SHELTER_KEY='kino.mods.shelter';
 const DUSK=30,DAWN_FADE=15,CORE_MAX=2500,RING=80,PULL=260;
@@ -44,6 +45,7 @@ export function installShelter(api,O){
   const gather=installGathering(api,S,{corePos,ground,entry,paint});   // step 2: Scrap, Parts, Fuel (gather.js)
   S.dbg.gather=gather;
   S.dbg.build=installBuilding(api,S,{corePos,ground,paint});   // step 4: walls, barricades, floors, Ammo Crates (build.js)
+  S.goal=goal;S.dbg.tiers=installTiers(api,S,{corePos,build:S.dbg.build,paint});   // step 5: tier projects, the SHELTER app (tiers.js)
   const GLOW=40*39.37*39.37,green=new THREE.Color(0x7cff4a),red=new THREE.Color(0xff3020);
   let flash=0;
 
@@ -111,8 +113,8 @@ export function installShelter(api,O){
     S.carry=S.capped?0:Math.min(60,Math.max(0,nightCap(S.night)-S.nightT));
     if(goal&&S.night>=goal){finish(true);return;}
     S.day=session.round;session.countdown=dayLen(S.day)+S.carry;
-    S.coreHp=Math.min(S.coreMax,S.coreHp+S.coreMax*.35);   // placeholder until repairs (step 3)
-    session.powerup?.('full_ammo');   // placeholder until Ammo Crates
+    S.coreHp=Math.min(S.coreMax,S.coreHp+S.coreMax*.2);   // the rest is repaired with Scrap at the terminal (SHELTER app)
+    if(!S.pieces?.some(p=>p.kind==='ammo'))session.powerup?.('full_ammo');   // until the team has an Ammo Crate
     host.emit('shelterDawn',{night:S.night,day:S.day});   // gather.js refills the piles
     if(S.carry>=1)toast(`Held the night early · +${Math.round(S.carry)} s of daylight`,4);
   }
@@ -175,14 +177,16 @@ export function installShelter(api,O){
   const watch=new MutationObserver(fix);
   for(const id of ['announcement-title','menu-status'])if($(id))watch.observe($(id),{childList:true,characterData:true,subtree:true});
 
-  // ---- skip to night: anyone at the Core can call the dusk early ---------------------------------------------
+  // ---- skip to night: anyone at the Core (or the SHELTER app) can call the dusk early ------------------------
+  S.callNight=()=>{if(S.done)return 'The match is over';if(session.phase!=='preparing')return 'The night is already here';if(session.countdown<=DUSK+1)return 'Dusk is already falling';
+    session.countdown=DUSK;S.carry=0;audio?.play?.('buy');toast('Dusk falls · the night is coming',3);return true;};
   (host.prompts??=[]).push({
     find(cam){
       if(S.done||session.phase!=='preparing'||session.countdown<=DUSK+1)return null;
       const d=cam.position.distanceTo(corePos);if(d>170)return null;
       return {text:'Call the night (skip to dusk)',distance:d};
     },
-    use(){if(S.done||session.phase!=='preparing'||session.countdown<=DUSK+1)return false;session.countdown=DUSK;S.carry=0;audio?.play?.('buy');toast('Dusk falls · the night is coming',3);return true;}
+    use(){return S.callNight()===true;}
   });
 
   // ---- HUD: DAY n · time, or NIGHT n of N · left, and the Core's health ---------------------------------------
@@ -196,7 +200,8 @@ export function installShelter(api,O){
     hud.innerHTML=`<div style="color:${night||dusk?'#ff7a5c':'#7cff4a'};font-size:9px;letter-spacing:3px">SHELTER · ${head}</div>`
       +`<div style="font-size:12px;letter-spacing:1px;margin:2px 0 4px">${sub}</div>`
       +`<div style="height:4px;background:rgba(255,255,255,.12)"><div style="height:100%;width:${(hp*100).toFixed(1)}%;background:${hp>.5?'#7cff4a':hp>.25?'#f3c03a':'#ff4a3a'}"></div></div>`
-      +`<div style="font-size:9px;margin-top:3px;color:#a9a296">CORE ${Math.ceil(S.coreHp)} / ${S.coreMax}</div>`
+      +`<div style="font-size:9px;margin-top:3px;color:#a9a296">CORE ${Math.ceil(S.coreHp)} / ${S.coreMax} · ${(TIERS[S.tier??1]?.name??'').toUpperCase()}</div>`
+      +(S.project?`<div style="font-size:9px;margin-top:2px;color:${S.project.paused?'#a9a296':'#f3c03a'}">BUILDING ${S.project.name.toUpperCase()} · ${S.project.paused?'PAUSED TILL DAY':Math.ceil(S.project.need-S.project.t)+' S'}</div>`:'')
       +(S.mats?`<div style="display:flex;gap:10px;justify-content:center;font-size:10px;letter-spacing:1px;margin-top:4px;padding-top:4px;border-top:1px solid rgba(255,255,255,.1)">`
         +[['SCRAP','scrap','#d8c49a'],['PARTS','parts','#9dff7a'],['FUEL','fuel','#ff8a5c']].map(([l,k,c])=>`<span style="color:${c}">${l} ${S.mats[k]}${S.pack[k]?`<span style="color:#fff;opacity:.75"> +${S.pack[k]}</span>`:''}</span>`).join('')
         +`</div><div style="font-size:9px;color:#a9a296;margin-top:2px">PACK ${S.pack.scrap+S.pack.parts+S.pack.fuel} / ${S.packMax}</div>`:'');
@@ -227,7 +232,7 @@ export function installShelter(api,O){
 
   host.on('ready',()=>{collectLights();ensureWraps();paint();});
   host.on('reset',()=>{
-    Object.assign(S,{day:1,night:0,coreHp:CORE_MAX,nightT:0,carry:0,done:false,dark:0});lostSolo=false;flash=0;walkT=4;
+    Object.assign(S,{day:1,night:0,coreHp:CORE_MAX,coreMax:CORE_MAX,project:null,nightT:0,carry:0,done:false,dark:0});lostSolo=false;flash=0;walkT=4;
     session.nextDogRound=Infinity;session.countdown=dayLen(1);prev=session.phase;paint();
   });
   host.on('start',()=>{prev=session.phase;paint();});

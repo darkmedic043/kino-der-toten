@@ -247,6 +247,7 @@ const CSS = `
 #melonterm .exf .call{align-self:flex-start;margin-top:6px}
 #melonterm .exf ul{margin:0;padding:0;list-style:none;font-size:21px}#melonterm .exf li{padding-left:22px;position:relative}#melonterm .exf li::before{content:'>';position:absolute;left:2px;color:var(--g2)}
 #melonterm .exf .msg{border:0;background:none;padding:0}
+#melonterm .shl .row{display:flex;gap:12px;flex-wrap:wrap}#melonterm .shl h3{margin:6px 0 0;font:inherit;font-size:28px;letter-spacing:2px;color:#b6ffcb}
 #melonterm .fge .lead{margin:0;font-size:21px;color:var(--g2)}
 #melonterm .fge h3{margin:0;font:inherit;font-size:28px;letter-spacing:2px;color:#b6ffcb}
 #melonterm .fge .wpn{display:flex;align-items:center;gap:14px;margin-top:6px}#melonterm .fge .wpn .state{font-size:19px}
@@ -337,6 +338,9 @@ const TASKS_ICON = `<svg viewBox="0 0 32 32" width="40" height="40" shape-render
 const FORGE_ICON = `<svg viewBox="0 0 32 32" width="40" height="40" shape-rendering="crispEdges" fill="#7dffa6">
   <path d="M3 10h19c0 3 3 4 7 4v3c-5 0-7 1-8 4H11c-1-3-3-4-8-4z"/><rect x="12" y="21" width="8" height="3"/><rect x="7" y="24" width="18" height="4"/>
   <rect x="20" y="2" width="2" height="5" fill="#ffd36b"/><rect x="25" y="5" width="2" height="2" fill="#ffd36b"/><rect x="15" y="4" width="2" height="2" fill="#ffd36b"/></svg>`;
+const SHELTER_ICON = `<svg viewBox="0 0 32 32" width="40" height="40" shape-rendering="crispEdges" fill="#7dffa6">
+  <rect x="14" y="3" width="4" height="2"/><rect x="10" y="5" width="12" height="2"/><rect x="6" y="7" width="20" height="2"/><rect x="3" y="9" width="26" height="2"/>
+  <rect x="5" y="11" width="22" height="17"/><rect x="13" y="17" width="6" height="11" fill="#031208"/><rect x="15" y="12" width="2" height="4" fill="#ffd36b"/><rect x="3" y="28" width="26" height="2"/></svg>`;
 const EXFIL_ICON = `<svg viewBox="0 0 32 32" width="40" height="40" shape-rendering="crispEdges" fill="#7dffa6">
   <rect x="4" y="6" width="24" height="2"/><rect x="15" y="8" width="2" height="3"/><rect x="9" y="11" width="15" height="7"/><rect x="6" y="13" width="3" height="3"/>
   <rect x="2" y="12" width="4" height="2"/><rect x="11" y="12" width="5" height="3" fill="#031208"/><rect x="11" y="19" width="2" height="3"/><rect x="20" y="19" width="2" height="3"/>
@@ -373,6 +377,7 @@ function build() {
         <button class="app" data-app="stark"><div class="sq">${STARK_ICON}</div><span>STARK</span></button>
         <button class="app" data-app="gums"><div class="sq">${GUMS_ICON}</div><span>GUMS</span></button>
         <button class="app off" data-app="tasks"><div class="sq">${TASKS_ICON}</div><span>TASKS</span></button>
+        <button class="app" data-app="shelter"><div class="sq">${SHELTER_ICON}</div><span>SHELTER</span></button>
         <button class="app off" data-app="forge"><div class="sq">${FORGE_ICON}</div><span>FORGE</span></button>
         <button class="app" data-app="radio"><div class="sq">${RADIO_ICON}</div><span>RADIO</span></button>
         <button class="app" data-app="journal"><div class="sq">${JOURNAL_ICON}</div><span>JOURNAL</span></button>
@@ -422,6 +427,10 @@ function build() {
         <div class="title"><span>TASKS.EXE · T.E.D.D.</span><span class="grow"></span><button data-close title="Close">×</button></div>
         <div class="exf tsk"></div>
       </div>
+      <div class="win" data-win="shelter" hidden>
+        <div class="title"><span>SHELTER.EXE · THE CORE</span><span class="grow"></span><button data-close title="Close">×</button></div>
+        <div class="exf shl"></div>
+      </div>
       <div class="win" data-win="forge" hidden>
         <div class="title"><span>FORGE.EXE · WONDER WEAPONS</span><span class="grow"></span><button data-close title="Close">×</button></div>
         <div class="exf fge"></div>
@@ -447,6 +456,7 @@ function build() {
   const bkWin = $('[data-win=bank]'), bkBody = $('.bnk'), bkIcon = $('[data-app=bank]'); let bkState = '', bkMsg = ['', ''];
   const tkWin = $('[data-win=tasks]'), tkBody = $('.tsk'), tkIcon = $('[data-app=tasks]'); let tkState = '', tkMsg = '';
   const fgWin = $('[data-win=forge]'), fgBody = $('[data-win=forge] .fge'), fgIcon = $('[data-app=forge]'); let fgState = '', fgMsg = ['', ''], fgSel = null;
+  const shWin = $('[data-win=shelter]'), shBody = $('.shl'), shIcon = $('[data-app=shelter]'); let shState = '', shMsg = '';
   let opts = null, shown = 0, clock = 0, lastState = '';
 
   // Keep the game from seeing key presses and clicks while the desktop is up. Key releases still go through, so a
@@ -455,10 +465,10 @@ function build() {
   for (const t of ['click', 'mousedown', 'mouseup', 'pointerdown', 'wheel', 'contextmenu']) root.addEventListener(t, e => e.stopPropagation());
 
   function key(e) {
-    if (e.code === 'Escape') { e.preventDefault(); if (!win.hidden || !exWin.hidden || !arWin.hidden || !stWin.hidden || !gmWin.hidden || !bkWin.hidden || !amWin.hidden || !jnWin.hidden || !rdWin.hidden || !tkWin.hidden || !fgWin.hidden) closeApp(); else close(); return; }
+    if (e.code === 'Escape') { e.preventDefault(); if (!win.hidden || !exWin.hidden || !arWin.hidden || !stWin.hidden || !gmWin.hidden || !bkWin.hidden || !amWin.hidden || !jnWin.hidden || !rdWin.hidden || !tkWin.hidden || !fgWin.hidden || !shWin.hidden) closeApp(); else close(); return; }
     if (!rdWin.hidden) { if (e.code === 'Space') { e.preventDefault(); radioDo('toggle'); } return; }
     if (!gmWin.hidden) { if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); gumRoll(); } return; }
-    if (!arWin.hidden || !stWin.hidden || !bkWin.hidden || !amWin.hidden || !jnWin.hidden || !tkWin.hidden || !fgWin.hidden) return;
+    if (!arWin.hidden || !stWin.hidden || !bkWin.hidden || !amWin.hidden || !jnWin.hidden || !tkWin.hidden || !fgWin.hidden || !shWin.hidden) return;
     if (!exWin.hidden) { if (e.code === 'Enter') { e.preventDefault(); callExfil(); } return; }
     if (win.hidden) { if (e.code === 'Enter') { e.preventDefault(); openApp('perks'); } return; }
     if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); buy(shown); return; }
@@ -511,7 +521,8 @@ function build() {
     say(String(r || 'TRANSACTION FAILED').toUpperCase(), 'bad');
   }
   function openApp(name) {
-    bkWin.hidden = amWin.hidden = jnWin.hidden = rdWin.hidden = tkWin.hidden = fgWin.hidden = true;
+    bkWin.hidden = amWin.hidden = jnWin.hidden = rdWin.hidden = tkWin.hidden = fgWin.hidden = shWin.hidden = true;
+    if (name === 'shelter') { win.hidden = exWin.hidden = arWin.hidden = stWin.hidden = gmWin.hidden = true; shState = ''; shMsg = ''; shWin.hidden = false; drawShelter(); $('.open').textContent = '[SHELTER.EXE]'; opts.onApp?.(name); return; }
     if (name === 'forge') { win.hidden = exWin.hidden = arWin.hidden = stWin.hidden = gmWin.hidden = true; fgState = ''; fgMsg = ['', '']; fgWin.hidden = false; drawForge(); $('.open').textContent = '[FORGE.EXE]'; opts.onApp?.(name); return; }
     if (name === 'tasks') { win.hidden = exWin.hidden = arWin.hidden = stWin.hidden = gmWin.hidden = true; tkState = ''; tkMsg = ''; tkWin.hidden = false; drawTasks(); $('.open').textContent = '[TASKS.EXE]'; opts.onApp?.(name); return; }
     if (name === 'radio') { win.hidden = exWin.hidden = arWin.hidden = stWin.hidden = gmWin.hidden = true; rdState = ''; rdMsg = ['', '']; rdWin.hidden = false; drawRadio(); $('.open').textContent = '[RADIO.EXE]'; opts.onApp?.(name); return; }
@@ -528,7 +539,7 @@ function build() {
     if (gated()) say(gateMsg(), 'bad'); else say('> SELECT A PERK'); renderGrid(); select(shown); win.hidden = false; $('.open').textContent = '[PERKS.EXE]';
     opts.onApp?.(name); grid.querySelector(`[data-i="${shown}"]`)?.focus({ preventScroll: true });
   }
-  function closeApp() { win.hidden = exWin.hidden = arWin.hidden = stWin.hidden = gmWin.hidden = bkWin.hidden = amWin.hidden = jnWin.hidden = rdWin.hidden = tkWin.hidden = fgWin.hidden = true; $('.open').textContent = ''; }
+  function closeApp() { win.hidden = exWin.hidden = arWin.hidden = stWin.hidden = gmWin.hidden = bkWin.hidden = amWin.hidden = jnWin.hidden = rdWin.hidden = tkWin.hidden = fgWin.hidden = shWin.hidden = true; $('.open').textContent = ''; }
   // ---- STARK.EXE: the Iron Man armors (mods/stark) ---------------------------------------------------------------
   const MARK = { mk1: 'I', mk3: 'III', mk4: 'IV', mk5: 'V', mk6: 'VI', wm: 'WM', mk16: 'XVI', mk33: 'XXXIII', mk42: 'XLII' };
   function starkDo(action, id) {
@@ -851,6 +862,36 @@ function build() {
       tkMsg = String(r).toUpperCase(); drawTasks();
     });
   }
+  // ---- SHELTER.EXE: the Core's tier projects, Core repair and calling the night (mods/shelter/tiers.js) ---------------
+  function drawShelter() {
+    const st = opts?.shelter?.() ?? null, key = JSON.stringify(st) + shMsg;
+    shIcon.style.display = st ? '' : 'none';   // only in Shelter mode (the desktop is built once and reused)
+    shIcon.classList.toggle('live', !!st && !st.why && !st.done);
+    if (shWin.hidden || key === shState) return; shState = key;
+    if (!st) { shBody.innerHTML = '<h2>THE CORE</h2><div class="state no">SHELTER.EXE IS NOT INSTALLED</div>'; return; }
+    const mm = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+    const cost = c => Object.entries(c ?? {}).filter(([, n]) => n).map(([k, n]) => `${n} ${k[0].toUpperCase() + k.slice(1)}`).join(' · ') || 'FREE';
+    const m = st.mats ?? {};
+    const proj = st.project ? `<div class="state go">BUILDING ${esc(st.project.name.toUpperCase())} · ${st.project.paused ? 'PAUSED TILL DAY' : mm(st.project.left) + ' LEFT'}</div>` : '';
+    const next = st.next ? `<h3>NEXT: ${esc(st.next.name.toUpperCase())}</h3><dl><dt>COST</dt><dd>${cost(st.next.cost)}</dd><dt>RADIUS</dt><dd>${st.next.radius}</dd><dt>PIECES</dt><dd>${st.next.limit}</dd><dt>CORE</dt><dd>${st.next.core} HP</dd></dl>
+         ${st.next.unlocks?.length ? `<ul>${st.next.unlocks.map(u => `<li>${esc(u)}</li>`).join('')}</ul>` : ''}
+         <button class="buy call" data-a="start"${st.why ? ' disabled' : ''}>START PROJECT</button>${st.why ? `<div class="msg">${esc(st.why)}</div>` : ''}`
+      : '<div class="state no">HIGHEST TIER BUILT</div>';
+    keepScroll(shBody).innerHTML = `<h2>${esc(st.name.toUpperCase())}</h2>
+      <div class="state ${st.night ? 'no' : 'go'}">${st.done ? 'THE MATCH IS OVER' : st.night ? `NIGHT ${st.nights}` : `DAY ${st.day} · DUSK IN ${mm(st.left ?? 0)}`}</div>${proj}
+      <dl><dt>CORE</dt><dd>${Math.ceil(st.core[0])} / ${st.core[1]} HP</dd><dt>STORES</dt><dd>${m.scrap ?? 0} Scrap · ${m.parts ?? 0} Parts · ${m.fuel ?? 0} Fuel</dd>
+      <dt>RADIUS</dt><dd>${st.radius}</dd><dt>PIECES</dt><dd>${st.pieces} / ${st.limit}</dd><dt>NIGHTS</dt><dd>${st.nights}${st.goal ? ' / ' + st.goal : ''}</dd></dl>
+      ${st.unlocked?.length ? `<ul>${st.unlocked.map(u => `<li>${esc(u)}</li>`).join('')}</ul>` : ''}
+      ${next}
+      <div class="row"><button class="buy" data-a="fix"${st.core[0] >= st.core[1] || st.done ? ' disabled' : ''}>REPAIR CORE · ${cost(st.fix?.cost)} · +${st.fix?.pct ?? 10}%</button>
+      <button class="buy" data-a="night"${st.night || st.done ? ' disabled' : ''}>CALL THE NIGHT</button></div>
+      ${shMsg ? `<div class="msg bad">${esc(shMsg)}</div>` : ''}`;
+    for (const b of shBody.querySelectorAll('[data-a]:not([disabled])')) b.addEventListener('click', () => {
+      const r = opts.shelterAct?.(b.dataset.a) ?? 'SHELTER.EXE is not installed';
+      if (r === true && b.dataset.a === 'night') { close(); return; }
+      shMsg = r === true ? '' : String(r).toUpperCase(); shState = ''; drawShelter();
+    });
+  }
   // ---- FORGE.EXE: upgradable wonder weapons (mods/wonder-forge) -----------------------------------------------------
   function drawForge() {
     const st = opts?.forge?.() ?? null, key = JSON.stringify(st) + fgSel + fgMsg.join();
@@ -923,7 +964,7 @@ function build() {
     $('[data-app=perks]').classList.toggle('off', gated());
     if (!win.hidden && state !== lastState) { const was = lastState.includes('gate'); renderGrid(); select(shown); if (gated()) say(gateMsg(), 'bad'); else if (was) say('> SELECT A PERK'); }
     lastState = state;
-    drawExfil(); drawArsenal(); drawStark(); drawGums(); drawBank(); drawArmory(); drawJournal(); drawRadio(); drawTasks(); drawForge();
+    drawExfil(); drawArsenal(); drawStark(); drawGums(); drawBank(); drawArmory(); drawJournal(); drawRadio(); drawTasks(); drawForge(); drawShelter();
     $('[data-app=stark]').classList.toggle('off', !opts.stark?.()?.unlocked);
     $('.exlive').hidden = !exIcon.classList.contains('live');
   }
@@ -943,7 +984,7 @@ function build() {
   const desk = $('.desk'), appsEl = $('.apps'), cellsEl = $('.cells'), apps = [...appsEl.querySelectorAll('.app')];
   const PAD = 20, ICON_W = 96, ICON_H = 110, MIN_W = 108, MIN_H = 112, STORE = 'kino.mods.terminal';
   // default: shop apps down the left column, map apps up the right column (negative = from the far edge)
-  const HOME = { perks: [0, 0], arsenal: [0, 1], stark: [0, 2], gums: [0, 3], tasks: [0, 4], forge: [0, 5], journal: [-1, -4], armory: [-1, -3], bank: [-1, -2], exfil: [-1, -1], radio: [-1, -5] };
+  const HOME = { perks: [0, 0], arsenal: [0, 1], stark: [0, 2], gums: [0, 3], tasks: [0, 4], forge: [0, 5], shelter: [0, 6], journal: [-1, -4], armory: [-1, -3], bank: [-1, -2], exfil: [-1, -1], radio: [-1, -5] };
   let home = { cols: 1, rows: 1, cw: MIN_W, ch: MIN_H, key: '' }, cells = {}, drag = null, swallowClick = false;
   const load = () => { try { return JSON.parse(localStorage.getItem(STORE)) ?? {}; } catch { return {}; } };
   const save = layout => { try { const d = load(); d.layout = { ...(d.layout ?? {}), [home.key]: layout }; localStorage.setItem(STORE, JSON.stringify(d)); } catch {} };

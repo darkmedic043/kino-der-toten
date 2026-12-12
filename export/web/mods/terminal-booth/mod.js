@@ -43,8 +43,10 @@ function instanceShared(booths,scene){
 
 export default async function setup(api){
   const cfg=await fetch(BASE+'placements.json').then(r=>r.json());
-  const spots=cfg.maps[api.map?.id??'kino'];
-  if(!spots?.length)return;
+  const spots=[...(cfg.maps[api.map?.id??'kino']??[])];
+  {const sh=api.map?.shelter;   // a Shelter map: the Core's terminal (SHELTER app), shelter.terminal {position, yaw} or 200 in front of the Core facing it
+    if(sh?.core&&!spots.some(s=>s.shelter)){const c=sh.core,t=sh.terminal??{};spots.push({position:t.position??[c[0],c[1]-49,c[2]+200],yaw:t.yaw??180,model:t.model??'terminal_booth_compact.glb',sign:'THE CORE',shelter:true});}}
+  if(!spots.length)return;
   api.host.on('warmHud',on=>{try{warmDesktop(on);}catch(error){console.warn('[terminal-booth] warm',error);}});   // MelonTerm painted once at load (desktop.js warmDesktop)
   const {scene,world,session,camera,audio,host}=api;
   const col=world.collision;
@@ -122,7 +124,7 @@ export default async function setup(api){
       if(/^(led_|wire_|glass|coolant)/.test(n)||/glass/.test(m.name))b.small.push(o);
       if(n==='crt_screen'){b.screenAt=new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());b.screen=screen(cfg.screen);o.material=b.screen.material;o.castShadow=false;}
       else if(n==='tap_screen'){b.tapScreen=tapScreen();o.material=b.tapScreen.material;o.castShadow=false;}
-      else if(n==='sign_glow'){b.sign=sign(cfg.sign??'MelonTerm 2.7');o.material=b.sign.material;o.castShadow=false;}
+      else if(n==='sign_glow'){b.sign=sign(spot.sign??cfg.sign??'MelonTerm 2.7');o.material=b.sign.material;o.castShadow=false;}
       else if(/^glass/.test(n)||/glass/.test(m.name)){o.material=m.clone();Object.assign(o.material,{transparent:true,depthWrite:false,opacity:.18,roughness:.08,metalness:0});o.material.color.set('#1a2828');o.renderOrder=2;o.castShadow=false;}
       else if(/^coolant/.test(n)){o.material=m.clone();const t=flowTexture();o.material.emissiveMap=t;if(!/tap/.test(n))o.material.emissive.set('#2ef2ff');   // the tap's beer line keeps its amber
         o.material.emissiveIntensity=2.2;o.castShadow=false;b.coolant.push({mat:o.material,tex:t});}
@@ -489,6 +491,7 @@ export default async function setup(api){
         armory:()=>window.kino.armory?.status(),armoryBuy:id=>window.kino.armory?.buy(id)??'ARMORY.EXE is not installed',
         bank:()=>window.kino.bank?.status(),bankAct:(a,n)=>window.kino.bank?.act(a,n)??'BANK.EXE is not installed',
         tasks:()=>window.kino.tedd?.status(),taskAct:a=>window.kino.tedd?.act(a,b)??'TASKS.EXE is not installed',
+        shelter:()=>window.kino.shelter?.app?.status()??null,shelterAct:a=>window.kino.shelter?.app?.act(a)??'SHELTER.EXE is not installed',
         forge:()=>window.kino.wonderForge?.status(),forgeAct:(a,k)=>window.kino.wonderForge?.act(a,k)??'FORGE.EXE is not installed',
         gums:()=>window.kino.gobblegums?.status(),gumRoll:()=>window.kino.gobblegums?.roll()??'Gobblegums are not installed',
         arsenal:()=>window.kino.ammoMods?.status(),buyMod:id=>window.kino.ammoMods?.buy(id)??'Ammo mods are not installed',upgradeMod:()=>window.kino.ammoMods?.upgrade()??'Ammo mods are not installed',

@@ -2,7 +2,7 @@
 
 Shelter is the Play screen's third mode (next to Standard and Gun Game), started 2026-12-10. It is a co-op base-defence mode loosely inspired by Counter-Strike Nexon's Zombie Shelter: days to scavenge and build, nights to hold a Core against the horde. The full design (v17, every system and the build order) is in the Helm note **"Shelter mode (design draft)"** (`b9180dc182`). This file covers what is built.
 
-Build order (refining the map added as step 3 on 2026-12-11, user's request): 1 core loop (**done**), 2 gathering (**done**), 3 refine Fallow Crossing (art pass), 4 building (**done**), 5 tiers and fixtures, 6 player tiers, 7 co-op, specials and bosses, 8 other maps, 9 the user's own map.
+Build order (refining the map added as step 3 on 2026-12-11, user's request): 1 core loop (**done**), 2 gathering (**done**), 3 refine Fallow Crossing (art pass), 4 building (**done**), 5 tiers (**done**) and fixtures, 6 player tiers, 7 co-op, specials and bosses, 8 other maps, 9 the user's own map.
 
 ## Files
 
@@ -10,6 +10,7 @@ Build order (refining the map added as step 3 on 2026-12-11, user's request): 1 
 |---|---|
 | `export/web/mods/shelter/gather.js` | Step 2: piles, backpack, delivery, day-kill drops, dawn refill (`installGathering`, called from shelter.js) |
 | `export/web/mods/shelter/build.js` | Step 4: build mode, pieces, colliders, zombies bashing, repair, recycle, Ammo Crate (`installBuilding`, called from shelter.js) |
+| `export/web/mods/shelter/tiers.js` | Step 5: tier projects, Core repair, the SHELTER app's data (`installTiers`, called from shelter.js) |
 | `export/web/mods/shelter/shelter.js` | The mode: `installShelter(api, O)`, called from `mods/game-options/mod.js` when `O.mode==='shelter'` |
 | `export/web/game-options.js` | `MODES` entry, rows `shNights` (code `H`: 10 / 15 / 20 / Endless = 0) and `shDay` (code `S`, day length %), `M=s` |
 | `export/web/home.js` | A map card whose entry has `defaultMode` switches the mode when clicked (Fallow → Shelter) |
@@ -73,13 +74,32 @@ On a map with no `shelter.core` the Core stands at the player spawn, and a toast
 
 - **Build mode**: B (`build` in Settings → Keybinds; `ACTIONS` in settings.js) toggles it while the match runs. 1-5 or Q pick the piece, R or the wheel turn it 90°, click places, F recycles the piece you look at (day only, refunds half the cost scaled by its HP). The gun can't fire in build mode (`host.holdFire`). Bar `#shelter-build` at the bottom: tier, count / limit, pieces and costs, then "click to place", the reason it can't, or the targeted piece. A green or red ghost shows the spot, a ring the build radius.
 - **Placing** (`check`): the aim ray hits the level or a piece's top; the spot snaps to a 32-unit grid anchored at the Core; y from a ray down (or a floor's top). Refused when outside the tier's radius, within 130 of the Core (zombies on the ring at 80 must still reach it), on ground uneven by more than 14, with level geometry in the way (rays along the piece at 18 and up to 90 up), overlapping another piece, on the player or a zombie, at the tier's limit, or unaffordable. Only 90° turns, so every piece is an axis-aligned box.
-- **Tiers** (`TIERS`): only Camp (radius 600, 40 pieces) so far; step 5 adds the rest.
+- **Tiers** (`TIERS`): the build radius and piece limit come from the Core's tier (step 5).
 - **Colliders**: each piece is one box in `world.dynamic` with `window:true` (the square's navmesh polygons are huge, cutting them would close the whole square) and `shoot:true` (bullets and zombie swipes stop on it).
 - **Zombies**: in the `update` handler a chasing zombie (no `ai`, not mid-hop) that walks into a blocking piece is put back where it was and starts bashing it (`z.ai`): faces the box, hits every 1.15 s for `18 + 3 x (night-1)` (half for tempo walkers, .6 for dogs), board sound at most every .3 s. It goes back to chasing when its target (a player, not the Core) is within 70 with a clear line. A piece that breaks plays `board`, toasts "A … went down" (4 s apart) and emits `shelterBreak`. A piece's colour darkens with its HP.
 - **Repair**: the use key on a damaged piece within 50: +25% HP for a quarter of its cost (rounded up). Emits `shelterRepair`; `shelterBuild` on placing.
 - **Drawing**: one InstancedMesh per kind (plank-and-post vertex-colour models, 96 each) under `SHELTER_build` (`noMerge`, `noVisCull`); ghost and ring are hidden meshes made at setup, so nothing compiles mid-game (147 programs before and after building, measured).
 - Reset (new game) removes every piece and sets the tier back to Camp.
 - Measured (2026-12-11, `scratch/shelter/play4.js`): a 512-unit box of 16 walls round the Core held all of night 1's first minute: 9 of 13 zombies bashing, none inside, the Core untouched, the weakest wall at 37%. The player walking into a wall stops at its face.
+
+## Step 5: tiers and the Core's terminal
+
+`tiers.js` (`installTiers(api, S, {corePos, build, paint})`, debug `kino.shelter.dbg.tiers`). The Core has four tiers (`TIERS` in build.js):
+
+| Tier | Project cost | Build radius | Pieces | Core HP | Unlocks |
+|---|---|---|---|---|---|
+| Camp | (start) | 600 | 40 | 2500 | |
+| Outpost | 60 Scrap, 10 Parts | 900 | 70 | 3500 | Sheet metal grade |
+| Stronghold | 120 Scrap, 30 Parts, 5 Fuel | 1200 | 100 | 5000 | Ammo Crates refill grenades; repairs restore 40% (was 25%) |
+| Fortress | 200 Scrap, 60 Parts, 15 Fuel | 1500 | 140 | 7000 | Concrete grade |
+
+- **Projects**: a tier is a 20 s project (`BUILD_S`) paid up front from the Core's stores, started by day only, one at a time; it pauses at night ("PAUSED TILL DAY" on the HUD) and goes on the next day. When it ends the Core's max HP rises and its HP by the same amount, the ring grows, a toast names the unlocks and `shelterTier` fires (`shelterProject` at the start). Refusal reasons (`whyNot`): the match is over, highest tier, already building, "Projects start by day", "Needs … more".
+- **Grades** (`GRADES` in build.js): walls, half walls and barricades upgrade with the use key while undamaged: Wood → Sheet metal (Outpost, 1.8x HP, costs Parts = half the Scrap cost) → Concrete (Fortress, 3x HP, Scrap + Parts). The HP ratio is kept; repairs of graded pieces cost 1.5x / 2x. Each grade has its own model (corrugated sheet with rust and rails; offset concrete courses; a metal barricade; a jersey barrier) and InstancedMesh (`kind+grade`), all made at setup. Emits `shelterUpgrade`.
+- **Core repair**: 5 Scrap for +10% of the Core's max HP (`CORE_FIX`), any time.
+- **Dawn**: the Core heals 20% (was 35%); the dawn Max Ammo only drops while no Ammo Crate stands.
+- **Placing** also refuses a spot that overlaps another `world.dynamic` box (piles, the booth): "Something is in the way".
+- **The Core's terminal**: on a map with a `shelter` entry, `terminal-booth` adds a compact booth signed THE CORE, 200 units in front of the Core facing it (`shelter.terminal: {position, yaw, model}` overrides). Its MelonTerm shows the **SHELTER** app (`desktop.js` `drawShelter`, hidden on other maps; its icon pulses while a project can start): tier, day/night and time to dusk, Core HP, stores, radius, pieces, nights, unlocks so far, the running project, the next tier (cost, radius, pieces, Core HP, unlocks) with START PROJECT (or the reason it can't), REPAIR CORE and CALL THE NIGHT (closes the terminal). Data: `kino.shelter.app.status()`, actions `kino.shelter.app.act('start'|'fix'|'night')` (true or a reason), passed as the desktop opts `shelter`/`shelterAct`.
+- Measured (2026-12-11, `scratch/shelter/play5.js`): Camp → Outpost → Stronghold → Fortress, the Core 2500 → 3500 → 5000 → 7000, a wall upgraded to sheet metal (1400 → 2520 HP for 3 Parts), a project pausing at night, the SHELTER app driving all three actions; 153 programs before and after.
 
 ## Fallow Crossing (`fallow`)
 
@@ -90,6 +110,7 @@ Original map, a box blockout from `.tools/make-shelter-map.py` (run with `python
 - `MAP=fallow QS='opts=M%3Ds' ~/.local/bin/lowpri node .tools/warm-check.mjs`: ready in about 23 s, renderer about 1.3 GB, 145 programs.
 - `MAP=fallow PLAY=scratch/shelter/play.js` (or `play2.js`) with `.tools/map-test.mjs` and `QS='opts=M%3Ds'` plays a match (the phone profile: the desktop one passed the 3 GB watchdog while loading). Renderer about 1.24 GB steady, 1.9 GB peak while loading.
 - Measured (2026-12-10): night 1 = 13 zombies at speed 71-81, reaching the Core about 40 s in; an undefended Core falls about 70 s into night 1.
+- `scratch/shelter/play5.js` checks tiers (projects, refusals, night pause), grades, Core repair and the SHELTER app.
 - `scratch/shelter/play4.js` checks building (placing and refusals, recycle, collision, a night against a walled Core, repair, Ammo Crate).
 - `scratch/shelter/play3.js` checks gathering (melee and use, full pack, delivery, a forced day-kill drop, the dawn refill); `look2.js` grabs a frame of each pile kind. Renderer peak about 1.1 GB.
 - Frame grabs at night came out black from a rAF grab: grab in a `queueMicrotask` from a `kino.mods.on('update')` handler.
