@@ -66,9 +66,9 @@ def grass(n=1024):
     soil = ss(.62, .75, fbm(n, 8, 4, 4)) * .55
     base = mix(base, col((.38, .31, .22)) * (.85 + .3 * mid)[..., None], soil)
     base *= (.9 + .15 * fbm(n, 64, 2, 5))[..., None]
-    return base
+    return base, normal_map(norm01(blades) * .6 + mid * .5 - soil * .4, 2.4)
 
-def dirt(n=512):
+def dirt_old(n=512):
     b = fbm(n, 4, 5, 11); f = fbm(n, 32, 3, 12)
     base = mix(col((.36, .29, .21)), col((.5, .42, .31)), b * .9 + f * .2)
     peb = blur(speck(n, .006, 13), 1) * 3; base = mix(base, col((.62, .58, .5)), np.clip(peb, 0, 1) * .6)
@@ -235,3 +235,5 @@ def save(arr, path, png=False):
     cmd += ['-update', '1'] + ([] if png else ['-q:v', '3', '-pix_fmt', 'yuvj444p']) + [str(path)]
     subprocess.run(cmd, check=True); raw.unlink()
     return path
+
+from fallow_kit_tex import kit, kitm, dirt, gravel, tiles, KIT, KITM   # the prop atlases and richer ground (needs the helpers above)

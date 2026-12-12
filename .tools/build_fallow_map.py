@@ -68,7 +68,8 @@ WHITE = (1, 1, 1)
 # ---- materials -----------------------------------------------------------------------------------------------------
 # name: texture, normal map, metres per texture tile, roughness, metalness
 MATS = {
-    'grass': ('grass', None, 9, .95, 0), 'dirt': ('dirt', None, 5, .95, 0), 'asphalt': ('asphalt', 'asphalt_n', 7, .9, 0),
+    'grass': ('grass', 'grass_n', 9, .95, 0), 'dirt': ('dirt', 'dirt_n', 6, .95, 0), 'gravel': ('gravel', 'gravel_n', 3.5, .9, 0),
+    'tiles': ('tiles', 'tiles_n', 2.4, .6, 0), 'kit': ('kit', 'kit_n', 1, .85, 0), 'kitm': ('kitm', 'kitm_n', 1, .5, .25), 'asphalt': ('asphalt', 'asphalt_n', 7, .9, 0),
     'paving': ('paving', 'paving_n', 4.4, .88, 0), 'concrete': ('concrete', 'concrete_n', 3, .9, 0),
     'brick': ('brick', 'brick_n', 2.2, .9, 0), 'plaster': ('plaster', 'plaster_n', 3, .92, 0),
     'siding': ('siding', 'siding_n', 2.2, .85, 0), 'wood': ('wood', 'wood_n', 1.8, .88, 0),
@@ -510,6 +511,7 @@ def gable_roof(x0, z0, x1, z1, h, along, pitch, mat, color=WHITE, oh=.45, thick=
         bot = [(p[0], p[1] - thick, p[2]) for p in top]
         if lb > la:
             hexa(mat, bot + top, color, col=col)
+            poly('wood', [(p[0], p[1] - .012, p[2]) for p in bot], lin((.62, .52, .42)), hint=(0, -1, 0))   # board sheathing under the shingles
             # fascia board along the eave
             f = [P(la, se + side * .03, h - dy - thick - .06), P(lb, se + side * .03, h - dy - thick - .06), P(lb, se + side * .03, h - dy + .02), P(la, se + side * .03, h - dy + .02)]
             prism('paint', f, mul(P(0, side, 0) if along == 'x' else P(0, side, 0), .05) if False else ((0, 0, side * .05) if along == 'x' else (side * .05, 0, 0)), trim)
@@ -538,8 +540,9 @@ def flat_roof(x0, z0, x1, z1, h, mat='concrete', color=WHITE, parapet=.5, pmat=N
 def floor(x0, z0, x1, z1, mat='wood', color=WHITE):
     poly(mat, [(x0, .03, z0), (x1, .03, z0), (x1, .03, z1), (x0, .03, z1)], color, hint=(0, 1, 0))
 
+ROOMS = []   # building footprints (no grass tufts indoors)
 def room(x0, z0, x1, z1, h, gaps, ext, extc=WHITE, t=.3, inn='plaster', innc=WHITE, trim=None, floor_mat='wood', floor_col=WHITE):
-    GRIME[0] = True
+    ROOMS.append((x0 - .4, z0 - .4, x1 + .4, z1 + .4)); GRIME[0] = True
     floor(x0, z0, x1, z1, floor_mat, floor_col)
     wall('x', z0, x0 - t / 2, x1 + t / 2, -1, h, t, gaps.get('n', ()), ext, extc, inn, innc, trim)
     wall('x', z1, x0 - t / 2, x1 + t / 2, 1, h, t, gaps.get('s', ()), ext, extc, inn, innc, trim)
@@ -547,29 +550,39 @@ def room(x0, z0, x1, z1, h, gaps, ext, extc=WHITE, t=.3, inn='plaster', innc=WHI
     wall('z', x1, z0 + t / 2, z1 - t / 2, 1, h, t, gaps.get('e', ()), ext, extc, inn, innc, trim)
     GRIME[0] = False
 
+# ---- the Blender prop kit (fallow_props.py): modelled props with atlas UVs, dropped in as triangles ------------------
+import fallow_props as FP
+KITS = FP.build()
+KITS = {k: [(m, P, N, UV, lin(c), t) for m, P, N, UV, c, t in v] for k, v in KITS.items()}   # part colours sRGB -> linear
+KCOUNT = {}
+def place(name, xf, tint_c=WHITE, s=1.0, shade=WHITE):
+    """Drop a copy of kit `name` at placement `xf`, scaled by s; tinted parts take tint_c, everything takes shade."""
+    KCOUNT[name] = KCOUNT.get(name, 0) + 1
+    for m, P, N, UV, c, t in KITS[name]:
+        cc = (c[0] * shade[0], c[1] * shade[1], c[2] * shade[2])
+        if t: cc = (cc[0] * tint_c[0], cc[1] * tint_c[1], cc[2] * tint_c[2])
+        poly(m, [(p[0] * s, p[1] * s, p[2] * s) for p in P], cc, xf, normals=N, uvs=UV)
+
+RUSTY = lin((.62, .42, .3))
 def crate(x, z, y=0, s=1.0, yaw=0, col=True, color=None):
-    xf = X((x, y, z), yaw); c = color or lin((.85, .75, .62))
-    box('wood', (-s / 2, 0, -s / 2), (s / 2, s, s / 2), c, xf)
-    for e in (-1, 1):   # corner battens
-        for f in (-1, 1):
-            box('wood', (e * s / 2 - .05 * (e > 0) - .0 * (e < 0) - (.0 if e > 0 else -.0) + (-.0), 0, f * s / 2 - .03), (e * s / 2 + .02 * e, s, f * s / 2 + .03), tint(c, .8), xf) if False else None
-    box('wood', (-s / 2 - .02, s * .42, -s / 2 - .02), (s / 2 + .02, s * .58, s / 2 + .02), tint(c, .82), xf)
+    xf = X((x, y, z), yaw)
+    place('crate2' if (int(x * 7 + z * 3) & 1) else 'crate', xf, s=s, shade=color or WHITE)
     if col: col_box((-s / 2, 0, -s / 2), (s / 2, s, s / 2), xf)
 
 def barrel(x, z, y=0, color=None, mat='rust', col=True, tipped=False):
-    c = color or WHITE
+    c = color or (RUSTY if mat == 'rust' else lin((.5, .52, .5)))
+    if mat == 'rust' and color is None: c = lerp(RUSTY, lin(rng.choice(((.24, .38, .6), (.55, .2, .14), (.3, .42, .28)))), .45)
     if tipped:
         xf = X((x, y + .3, z), rng.uniform(0, 180), roll=90)
-        cyl(mat, .3, .3, .9, 12, c, xf @ X((0, -.45, 0)), caps=(True, True))
+        place('drum', xf @ X((0, -.44, 0)), c)
         if col: col_box((-.3, -.45, -.3), (.3, .45, .3), xf)
         return
     xf = X((x, y, z), rng.uniform(0, 90))
-    cyl(mat, .3, .3, .9, 12, c, xf, caps=(False, True))
-    for yy in (.28, .62): cyl(mat, .315, .315, .04, 12, tint(c, .85), xf, y0=yy, caps=(False, False))
+    place('drum', xf, c)
     if col: col_box((-.3, 0, -.3), (.3, .9, .3), xf)
 
-def tyre(xf, color=None):
-    cyl('rubber', .36, .36, .24, 12, color or C['black'], xf, caps=(True, True))
+def tyre(xf, lo=True):
+    place('tyrelo' if lo else 'tyre', xf @ X((0, .122, 0)))
 
 def pallet(xf, color=None):
     c = color or lin((.85, .74, .6))
@@ -577,32 +590,18 @@ def pallet(xf, color=None):
     for u in (-.55, 0, .55): box('wood', (u - .05, 0, -.5), (u + .05, .1, .5), tint(c, .85), xf)
 
 def car(x, z, yaw, paint, wrecked=False, col=True):
-    """A small hatchback/sedan, length along local x (4.4 m)."""
-    xf = X((x, 0, z), yaw, roll=(-4 if wrecked else 0))
-    body = 'rust' if wrecked else 'paint'; pc = paint if not wrecked else tuple(.5 + .5 * v for v in paint)
-    lift = -.12 if wrecked else 0
-    hexa(body, [(-2.15, .32 + lift, -.88), (2.2, .34 + lift, -.88), (2.2, .34 + lift, .88), (-2.15, .32 + lift, .88),
-                (-2.2, .9 + lift, -.88), (2.1, .84 + lift, -.88), (2.1, .84 + lift, .88), (-2.2, .9 + lift, .88)], pc, xf)
-    cab = [(-1.3, .9 + lift, -.82), (.95, .86 + lift, -.82), (.95, .86 + lift, .82), (-1.3, .9 + lift, .82),
-           (-1.0, 1.45 + lift, -.7), (.3, 1.45 + lift, -.7), (.3, 1.45 + lift, .7), (-1.0, 1.45 + lift, .7)]
-    hexa(body, cab, pc, xf)
-    cc = centroid(cab)
-    for f in HEX_F[2:]:   # windows on the cabin's four sides
-        q = [cab[i] for i in f]; fc = centroid(q); n = nrm(sub(fc, cc))
-        q2 = [add(lerp(fc, p, .8), mul(n, .012)) for p in q]
-        q2 = [(p[0], min(p[1], fc[1] + (p[1] - fc[1]) * .8), p[2]) for p in q2]
-        poly('glass', q2, C['glass'] if not wrecked else tint(C['glass'], .45), xf, hint=n)
-    for sx in (-1.4, 1.38):
-        for sz in (-.8, .8):
-            if wrecked and sx > 0 and sz > 0: continue   # a wheel gone
-            w = X((sx, .33 + (lift if wrecked else 0), sz - .11 * (sz < 0) + 0 * (sz > 0)), pitch=90)
-            cyl('rubber', .33, .33, .22, 10, C['black'], xf @ X((sx, .33 + lift * .5, sz + (-.11 if sz > 0 else -.11)), pitch=90), caps=(True, True))
-            cyl('paint', .17, .17, .02, 8, C['steel'] if not wrecked else lin((.4, .3, .22)), xf @ X((sx, .33 + lift * .5, sz + (.12 if sz > 0 else -.12)), pitch=90 if sz > 0 else -90), caps=(False, True))
-    for e in (-1, 1):   # bumpers, lights
-        box('paint', (-.06, .3 + lift, -.9), (.06, .5 + lift, .9), C['dark'], xf @ X((e * 2.22, 0, 0)))
-        for sz in (-.6, .6):
-            box('flat', (-.03, .62 + lift, sz - .15), (.03, .74 + lift, sz + .15), C['lampglass'] if e > 0 else C['red'], xf @ X((e * (2.12 if e > 0 else 2.2), 0, 0)))
-    if col: col_box((-2.25, 0, -.92), (2.25, 1.45, .92), X((x, 0, z), yaw))
+    """A 1980s saloon from the kit (4.6 m along local x, nose at +x); a wreck is rusted through, sits low, a wheel gone."""
+    xf = X((x, 0, z), yaw)
+    pc = lerp(paint, RUSTY, .55) if wrecked else paint
+    place('carwreck' if wrecked else 'car', xf, pc)
+    if col: col_box((-2.3, 0, -.92), (2.3, 1.45, .92), xf)
+
+def prop(name, x, z, yaw=0, y=0, tint_c=WHITE, s=1.0, col=None, shade=WHITE):
+    """Place a kit on the ground; col = (w, h, d) of a collision box centred on it."""
+    xf = X((x, y, z), yaw); place(name, xf, tint_c, s, shade)
+    if col: col_box((-col[0] / 2, 0, -col[2] / 2), (col[0] / 2, col[1], col[2] / 2), xf)
+    return xf
+
 
 def tree(x, z, h=None, seed=0, col=True):
     r = random.Random(seed); h = h or r.uniform(6, 9)
@@ -643,7 +642,7 @@ room(24, -52, 50, -30, 5.2, {
     's': [(30, 2.6, 'door', 0, 2.8, 105), (44, 6, 'breach'), (36.5, 2.4, 'boarded', 1.1, 3.0)],
     'w': [(-41, 2.4, 'door', 0, 2.6, 80), (-47, 1.8, 'window', 1.2, 3.1), (-35, 1.8, 'broken', 1.2, 3.1)],
     'n': [(30, 1.8, 'window', 1.2, 3.1), (37, 1.8, 'broken', 1.2, 3.1), (44, 1.8, 'boarded', 1.2, 3.1)],
-    'e': [(-46, 1.8, 'broken', 1.2, 3.1), (-36, 1.8, 'window', 1.2, 3.1)]}, 'brick', WHITE, innc=lin((.85, .82, .74)), trim=C['cream'], floor_mat='concrete')
+    'e': [(-46, 1.8, 'broken', 1.2, 3.1), (-36, 1.8, 'window', 1.2, 3.1)]}, 'brick', WHITE, innc=lin((.85, .82, .74)), trim=C['cream'], floor_mat='tiles', floor_col=lin((.92, .9, .86)))
 rise = gable_roof(24, -52, 50, -30, 5.2, 'x', 22, 'shingle', lin((.85, .8, .78)), keep=(0, .62), rafters=lin((.6, .5, .42)))
 GRIME[0] = True
 gable('z', 24, -52, -30, -1, 5.2, rise, .3, 'brick', WHITE, innc=lin((.85, .82, .74)))
@@ -665,7 +664,8 @@ for z in (-46, -41, -36):
     r = random.Random(int(z))
     for k in range(9):   # leftovers on the shelves
         u, y = r.uniform(-3.6, 3.6), r.choice((.19, .79, 1.39))
-        box('paint', (u - .15, y, -.25), (u + .15, y + r.uniform(.15, .35), .2), lin((r.random() * .7 + .2, r.random() * .6 + .2, r.random() * .4 + .2)), xf)
+        if r.random() < .5: place('cans', xf @ X((u, y, r.uniform(-.1, .1)), r.uniform(-8, 8)), s=1.0)
+        else: place('carton', xf @ X((u, y, -.02), r.choice((0, 90)) + r.uniform(-10, 10)), s=r.uniform(.45, .7))
 for (x, z, yaw, roll) in ((42.5, -46, 90, 82), (43, -39.5, 12, -80)):
     xf = X((x, .41, z), yaw, roll=roll)
     for u in (-3, 0, 3): box('paint', (u - .04, -.98, -.4), (u + .04, .98, .4), C['steel'], xf)
@@ -679,8 +679,8 @@ for k in range(10):   # rubble where the wall fell in, along the hole's sides (t
     u = rng.choice((rng.uniform(40.6, 41.5), rng.uniform(46.5, 47.4))); z = rng.uniform(-31.6, -29)
     cbox('brick', u, z, rng.uniform(.3, .8), rng.uniform(.15, .45), rng.uniform(.3, .6), yaw=rng.uniform(0, 90))
 col_box((40.4, 0, -32), (41.6, .5, -28.6)); col_box((46.4, 0, -32), (47.6, .5, -28.6))
-cbox('paint', 52.6, -38, 1.8, 1.4, 1.1, lin((.3, .45, .32)), col=True)   # a dumpster by the side wall
-box('paint', (51.65, 1.4, -38.6), (53.55, 1.48, -37.4), lin((.24, .36, .26)))
+prop('dumpster', 52.6, -38, 0, tint_c=lin((.36, .5, .36)), col=(1.95, 1.45, 1.2))   # a dumpster by the side wall
+for k, (dx, dz) in enumerate(((-.4, -1.15), (.5, -1.3), (-.6, 1.2))): prop('bag%d' % (k & 1), 52.6 + dx, -38 + dz, rng.uniform(0, 360))
 bench(33, -28.6, 0)
 
 # =====================================================================================================================
@@ -714,7 +714,7 @@ for z in (-30, -26):   # pump islands
         col_box((-.42, 0, -.32), (.42, 1.85, .32), xf)
 # the shop
 room(-56, -56, -42, -44, 3.4, {'s': [(-49, 1.2, 'door', 0, 2.2, 95), (-53, 2.6, 'shop'), (-45.2, 2.6, 'shop')], 'e': [(-50, 1.8, 'window')], 'n': [(-52, 1.4, 'boarded')]},
-     'plaster', lin((.95, .93, .86)), innc=lin((.9, .9, .86)), trim=C['red'], floor_mat='concrete', floor_col=lin((.8, .78, .75)))
+     'plaster', lin((.95, .93, .86)), innc=lin((.9, .9, .86)), trim=C['red'], floor_mat='tiles', floor_col=lin((.86, .9, .88)))
 flat_roof(-56.15, -56.15, -41.85, -43.85, 3.4, 'concrete', WHITE, .45, 'paint', C['red'])
 text('STORE', .55, X((-49, 3.95, -43.68)), C['cream'], depth=.04)
 cbox('wood', -52, -49, 4, 1.0, 1, lin((.75, .65, .55)), col=True); cbox('paint', -52, -49, 4.1, .05, 1.1, C['cream'], y0=1.0)
@@ -733,7 +733,7 @@ for f, yaw in ((1, 90), (-1, -90)):
     box('flat', (x - .02, 6.45, -15.9), (x + .02, 7.6, -13.3), lin((.95, .93, .86)))
     text('3.49', .85, X((x + f * .02, 7.02, -14.6), yaw), C['dark'], depth=.03)
 car(-38, -20, 90, C['blue']); car(-28, -36, 15, C['red'], wrecked=True); car(-50, -26, -80, C['cream'])
-for k in range(4): tyre(X((-25.4, .24 * k, -21.5)))
+for k in range(4): tyre(X((-25.4, .24 * k, -21.5)), lo=False)
 col_cbox(-25.4, -21.5, .75, 1, .75)
 cbox('paint', -24.8, -24.8, .6, 1.4, .5, lin((.3, .5, .7)), col=True)   # the air machine
 # =====================================================================================================================
@@ -1036,17 +1036,74 @@ for i in range(16):   # windbreaks of trees further out, the horizon's tree line
 for i in range(12):   # hay bales
     a = tr.uniform(0, 2 * math.pi); d = tr.uniform(68, 90); x, z = math.cos(a) * d, math.sin(a) * d
     if abs(x) < 9 or abs(z) < 9: continue
-    cyl('grass', .7, .7, 1.3, 12, lin((1, .86, .5)), X((x, .62, z), tr.uniform(0, 180), roll=90) @ X((0, -.65, 0)), caps=(True, True))
+    if i % 3 == 2:   # a short stack of square bales
+        y0 = tr.uniform(0, 360)
+        for k, (u, w, h) in enumerate(((-.52, 0, 0), (.52, 0, 0), (0, .05, .42))): prop('balesq', *X((x, 0, z), y0).p((u, h, w))[::2], yaw=y0 + tr.uniform(-6, 6), y=h)
+    else: prop('bale', x, z, tr.uniform(0, 180))
 gr = random.Random(13)
 tufts = 0
 for i in range(1400):
     x, z = gr.uniform(-75, 75), gr.uniform(-75, 75)
     if max(abs(x), abs(z)) < 21 and min(abs(abs(x) - 20), abs(abs(z) - 20)) > .8: continue   # the square stays clean (a few at its edge)
     if abs(x) < 5.4 or abs(z) < 5.4: continue   # not on the roads
+    if any(a <= x <= c and b <= z <= d for a, b, c, d in ROOMS): continue   # not indoors
     near_wall = abs(abs(x) - R) < 2.5 or abs(abs(z) - R) < 2.5
     edge = min(abs(abs(x) - 6.5), abs(abs(z) - 6.5)) < 1.5
     if not (near_wall or edge or gr.random() < .25): continue
     grass_tuft(x, z, gr.uniform(.7, 1.4), seed=i, color=lin((1, gr.uniform(.85, 1), gr.uniform(.7, .9)))); tufts += 1
+
+# ---- the prop kit round town: signs, hydrants, cones, sandbag nests, propane, AC units, transformers, tarps, rubble ---
+def ok(x, z, r=1.0): return clear(x, z, r)
+for x, z, yaw, kind in [(-7.6, 56, 0, 'town'), (7.6, -56, 180, 'town'), (-6.3, -22, 180, 'stop'), (6.3, 22, 0, 'stop'), (22, -6.3, 90, 'stop'),
+                        (-22, 6.3, -90, 'stop'), (6.3, -46, 180, 'yield'), (-46, -6.3, -90, 'yield'), (-6.3, 44, 0, 'speed'), (48, 6.3, 90, 'speed')]:
+    if kind != 'town': yaw += 180   # the road signs face the square, where the players are; the town signs the gates
+    if ok(x, z, .3): prop('sign_' + kind, x, z, yaw + rng.uniform(-4, 4), col=(.12, 2.5, .12))
+for x, z in [(-6.4, 26), (6.4, -38), (40, 6.4), (-38, -6.4)]:
+    if ok(x, z, .4): prop('hydrant', x, z, rng.uniform(0, 90), col=(.34, .82, .34))
+for x, z, tip in [(-4.4, -42.8, 0), (-1.6, -42.6, 0), (-4.5, -45.3, 0), (-1.4, -45.4, 1), (1.6, 31, 0), (1.7, 33, 0), (1.5, 35.2, 1), (1.4, 37.2, 0), (55, -3, 0), (57, -1.5, 1)]:
+    if tip: place('cone', X((x, .16, z), rng.uniform(0, 360), roll=90 + rng.uniform(-8, 8)) @ X((0, -.3, 0)))
+    else: prop('cone', x, z, rng.uniform(0, 90))
+def sandbag_nest(cx, cz, rad=1.9, layers=4):
+    """A ring of sandbags open towards the square."""
+    face = math.atan2(cz, cx)   # outwards (away from the square)
+    n = 8
+    for L in range(layers):
+        for i in range(n - (L & 1)):
+            a = face + math.radians(-75 + 150 * (i + .5 * (L & 1)) / (n - 1))
+            x, z = cx + math.cos(a) * rad, cz + math.sin(a) * rad
+            prop('sandbag', x, z, -math.degrees(a) + 90 + rng.uniform(-6, 6), y=L * .15, shade=lin((rng.uniform(.9, 1),) * 3))
+            if L == 0: col_box((-.31, 0, -.17), (.31, .48, .17), X((x, 0, z), -math.degrees(a) + 90))
+for cx, cz in [(-15, -28), (28, 15), (-28, 15), (15, -28)]:
+    if ok(cx, cz, 2.2): sandbag_nest(cx, cz)
+# propane cage on the side of the gas station shop
+for k in range(5): prop('propane', -40.95, -55.2 + k * .38, rng.uniform(0, 360), tint_c=lin(rng.choice(((.92, .92, .9), (.92, .92, .9), (.75, .2, .14)))))
+for lo, hi in [((-41.25, 0, -55.5), (-40.65, .04, -53.45)), ((-41.25, 1.25, -55.5), (-40.65, 1.29, -53.45))]: box('paint', lo, hi, C['steel'])
+for x in (-41.25, -40.65):
+    for z in (-55.5, -53.45): box('paint', (x - .02, 0, z - .02), (x + .02, 1.29, z + .02), C['steel'])
+col_box((-41.3, 0, -55.55), (-40.6, 1.3, -53.4))
+# AC units: on the shop roof, behind the market, beside the house
+for x, z, y, yaw in [(-45, -53, 3.65, 180), (-52, -47.5, 3.65, 90), (27, -53.25, 0, 0), (33, -53.25, 0, 0), (-39.45, 30, 0, -90)]:
+    prop('ac', x, z, yaw, y=y, col=(.82, .64, .62) if y == 0 else None)
+# transformers hung on two poles
+for x, z, dx, dz in [(7, 50, 1, 0), (-50, -7, 0, -1)]:
+    place('transformer', X((x + dx * .52, 5.6, z + dz * .52), rng.uniform(0, 90)))
+    box('paint', (min(x, x + dx * .55) - .05, 5.52, min(z, z + dz * .55) - .05), (max(x, x + dx * .55) + .05, 5.6, max(z, z + dz * .55) + .05), C['dark'])   # the bracket
+# tarps over heaps, rubble mounds, cartons, bags
+for name, x, z, yaw in [('tarp0', -45, 44, 20), ('tarp1', 54.5, 40, 80), ('tarp2', -27, -45, -15), ('rubble0', 47.6, -26.4, 30), ('rubble1', 40.4, -26.6, 110), ('rubble0', -18, 58.5, 0)]:
+    tc = {'tarp0': (.25, .4, .62), 'tarp1': (.36, .46, .3), 'tarp2': (.62, .48, .3)}.get(name, (1, 1, 1))   # blue, olive, brown
+    if ok(x, z, 1.4): prop(name, x, z, yaw, tint_c=lin(tc), col=(2.0, .55, 1.6) if name.startswith('rubble') else (2.4, .7, 1.7))
+for x, z, y, yaw, s in [(28, 33, 0, 5, 1), (28.65, 33.1, 0, -8, 1), (28.3, 33.05, .42, 12, .95), (28.2, 33.75, 0, 80, 1), (-44, -54.6, 0, 3, 1), (-44.7, -54.7, 0, 18, .9), (-44.3, -54.6, .42, -6, .85)]:
+    prop('carton', x, z, yaw, y=y, s=s)
+col_box((27.6, 0, 32.7), (29.1, .85, 34.1)); col_box((-45.1, 0, -55), (-43.6, .8, -54.2))
+for x, z in [(-41.5, 25.2), (-42.3, 24.9), (-41.9, 24.4), (-40.6, -42.6), (-41.2, -43.2)]: prop('bag%d' % (int(x * z) & 1), x, z, rng.uniform(0, 360))
+# barbed wire coiled along the ring's top either side of the road gaps
+for side, axis, fixed in [('n', 'x', -R), ('s', 'x', R), ('w', 'z', -R), ('e', 'z', R)]:
+    for u in (-12.4, -6.4, 6.4, 12.4):
+        x, z = (u, fixed) if axis == 'x' else (fixed, u)
+        place('wire', X((x, 4.05, z), 0 if axis == 'x' else 90))
+# ground: a gravel depot yard, lawns round the houses
+patch('gravel', 18, 9, 61, 28.5, -.02, seed=71)
+patch('grass', -61, 50, -36, 61, -.02, seed=72, color=lin((.8, .8, .62))); patch('grass', -36, 22, -8, 32, -.02, seed=73, color=lin((.8, .8, .62)))
 
 # ---- checks: no pile or marker inside a collision box ------------------------------------------------------------------
 def inside_col(x, z, y=.5, pad=0):
@@ -1067,6 +1124,7 @@ def inside_col(x, z, y=.5, pad=0):
     return hits
 bad = [(x, z, k) for x, z, k in PILES if inside_col(x, z, pad=(1.2 if k == 'wreck' else .45))]
 bad += [(m[0], m[1]) for m in markers if inside_col(m[1][0], m[1][2], pad=.5)]
+print('KIT placed (copies, triangles):', ', '.join('%s %d/%dk' % (n, c, c * len(KITS[n]) // 1000) for n, c in sorted(KCOUNT.items(), key=lambda t: -t[1] * len(KITS[t[0]]))))
 print('CHECK piles/markers in collision:', bad or 'none')
 
 # =====================================================================================================================
