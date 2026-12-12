@@ -160,6 +160,7 @@ export function installBuilding(api,S,ctx){
   const feet=()=>player.getFeetPosition?.()??camera.position;
   const afford=c=>Object.entries(c).every(([k,n])=>(S.mats[k]|0)>=n);
   const pay=c=>{for(const [k,n] of Object.entries(c))S.mats[k]-=n;};
+  const costOf=k=>{const m=S.roles?.costMul?.()??1,c={};for(const [x,n] of Object.entries(PIECES[k].cost))c[x]=m<1?Math.max(1,Math.round(n*m)):n;return c;};   // the Engineer builds 10% cheaper (roles.js)
 
   // ---- what the aim points at: a spot for the ghost, or one of our pieces ----------------------------------------
   function aim(){
@@ -200,7 +201,7 @@ export function installBuilding(api,S,ctx){
     const f=feet();if(f.x>box.min.x-16&&f.x<box.max.x+16&&f.z>box.min.z-16&&f.z<box.max.z+16&&f.y<box.max.y&&f.y+70>box.min.y){out.why='You are standing there';return out;}
     for(const z of enemies.list){const p=z.root.position;if(p.x>box.min.x-ZR&&p.x<box.max.x+ZR&&p.z>box.min.z-ZR&&p.z<box.max.z+ZR&&p.y<box.max.y&&p.y+70>box.min.y){out.why='A zombie is in the way';return out;}}
     if(!P.fix&&structures()>=T.limit){out.why=`Build limit reached (${T.limit} at ${T.name})`;return out;}
-    if(!afford(P.cost)){out.why=`Needs ${fmtMats(P.cost)}`;return out;}
+    if(!afford(costOf(kind))){out.why=`Needs ${fmtMats(costOf(kind))}`;return out;}
     out.ok=true;return out;
   }
 
@@ -248,7 +249,7 @@ export function installBuilding(api,S,ctx){
   const tabList=t=>ORDER.filter(k=>(PIECES[k].tab|0)===t),need=k=>PIECES[k].fix?FIX_LIMIT[k].findIndex(n=>n>0):PIECES[k].tier|0,locked=k=>need(k)>S.tier;
   function paintBar(){
     if(!on&&!warmBar){bar.hidden=true;return;}bar.hidden=false;
-    const T=tier(),cell=(k,i)=>`<span style="padding:1px 6px;${k===kind?'background:rgba(124,255,74,.25);color:#fff':'color:#a9a296'}${locked(k)?';opacity:.45':''}">${i+1} ${PIECES[k].label} <span style="color:#d8c49a">${locked(k)?TIERS[need(k)]?.name:fmtMats(PIECES[k].cost)}</span></span>`;
+    const T=tier(),cell=(k,i)=>`<span style="padding:1px 6px;${k===kind?'background:rgba(124,255,74,.25);color:#fff':'color:#a9a296'}${locked(k)?';opacity:.45':''}">${i+1} ${PIECES[k].label} <span style="color:#d8c49a">${locked(k)?TIERS[need(k)]?.name:fmtMats(costOf(k))}</span></span>`;
     const tab=PIECES[kind].tab|0,row=tabList(tab).map(cell).join('');
     const tabs=TABS.map((t,i)=>`<span style="padding:0 6px;color:${i===tab?'#7cff4a':'#6f6a60'}">${t}</span>`).join('')+`<span style="color:#6f6a60"> · ${kname(key('swap','KeyQ'))} next tab</span>`;
     const pick=PIECES[kind].pick&&!target?`<span style="color:#d8c49a">${kname(key('grenade','KeyG'))}: ${S.fx?.choiceLabel?.(kind)??'-'} · </span>`:'';
@@ -256,14 +257,14 @@ export function installBuilding(api,S,ctx){
       :pick+(last?.ok?`<span style="color:#7cff4a">click to place · ${kname(key('reload','KeyR'))} / wheel turn</span>`:`<span style="color:#ff7a5c">${last?.why||'aim at the ground'}</span>`);
     bar.innerHTML=`<div style="color:#7cff4a;font-size:9px;letter-spacing:3px">BUILD · ${T.name.toUpperCase()} · ${structures()} / ${T.limit} · ${kname(key('build','KeyB'))} to leave</div><div style="font-size:9px;letter-spacing:2px;margin-top:2px">${tabs}</div><div style="margin:3px 0">${row}</div><div>${state}</div>`;
   }
-  let lastBar='';const paintSoon=()=>{const sig=[on,kind,rot,last?.ok,last?.why,target?.id,target&&Math.ceil(target.hp),S.pieces.length,S.mats.scrap,S.mats.parts,S.mats.fuel,S.tier,S.fx?.choiceLabel?.(kind)].join('|');if(sig!==lastBar){lastBar=sig;paintBar();}};
+  let lastBar='';const paintSoon=()=>{const sig=[on,kind,rot,last?.ok,last?.why,target?.id,target&&Math.ceil(target.hp),S.pieces.length,S.mats.scrap,S.mats.parts,S.mats.fuel,S.tier,S.roles?.lv.eng,S.fx?.choiceLabel?.(kind)].join('|');if(sig!==lastBar){lastBar=sig;paintBar();}};
   function setOn(v){on=v;ghost.visible=false;ringMesh.visible=v;if(!v&&target){shade(target);target=null;}lastBar='';paintBar();if(v)audio?.play?.('board',.3);}
   const refund=p=>{const out={};for(const [k,n] of Object.entries(PIECES[p.kind].cost))out[k]=Math.floor(n*.5*p.hp/p.max);return out;};
   function place(){
     if(!last?.ok)return false;
     const c=check(kind,rot,last.point,last.o);if(!c.ok)return false;   // re-check: the pool may have changed this frame
-    pay(PIECES[kind].cost);const p=add(kind,c.x,c.y,c.z,rot);if(!p)return false;
-    audio?.play?.('buy',.7);host.emit('shelterBuild',{kind,cost:PIECES[kind].cost});paint();return true;
+    const cost=costOf(kind);pay(cost);const p=add(kind,c.x,c.y,c.z,rot);if(!p)return false;
+    audio?.play?.('buy',.7);host.emit('shelterBuild',{kind,cost});paint();return true;
   }
   function recycle(p){
     if(session.phase==='fighting'){toast('Recycling is day work',2);return false;}
@@ -301,7 +302,7 @@ export function installBuilding(api,S,ctx){
   // ---- repair and ammo (the use key, out of build mode) ------------------------------------------------------------
   const nearPiece=(maxD,pred)=>{const f=feet();let best=null,bd=maxD;for(const p of S.pieces){if(!pred(p))continue;
     const dx=Math.max(p.box.min.x-f.x,0,f.x-p.box.max.x),dz=Math.max(p.box.min.z-f.z,0,f.z-p.box.max.z),d=Math.hypot(dx,dz);if(d<bd&&f.y<p.box.max.y+40){bd=d;best=p;}}return best&&{p:best,d:bd};};
-  const fix=()=>S.tier>=3?.4:REPAIR;   // Stronghold: repairs restore 40%
+  const fix=()=>(S.tier>=3?.4:REPAIR)*(S.roles?.repairMul?.()??1);   // Stronghold: repairs restore 40%
   const repairCost=p=>{if(PIECES[p.kind].fix)return {scrap:Math.max(2,Math.ceil(Object.values(PIECES[p.kind].cost).reduce((a,b)=>a+b,0)*REPAIR))};const c={};for(const [k,n] of Object.entries(PIECES[p.kind].cost))c[k]=Math.max(1,Math.ceil(n*REPAIR*(1+(p.grade|0)*.5)));return c;};
   const canGrade=p=>GRADED[p.kind]&&(p.grade|0)<2&&S.tier>=GRADES[(p.grade|0)+1].tier;
   const ammoFull=()=>{const w=session.weapon,d=session.def;if(!w||!d)return true;return w.reserve>=(w.upgraded?d.upgrade?.maxAmmo??d.maxAmmo:d.maxAmmo)&&(S.tier<3||session.grenades>=4);};

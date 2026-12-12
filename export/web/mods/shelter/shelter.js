@@ -12,6 +12,7 @@ import { installGathering } from './gather.js';
 import { installBuilding, TIERS } from './build.js';
 import { installTiers } from './tiers.js';
 import { installFixtures } from './fixtures.js';
+import { installRoles } from './roles.js';
 import { installDefences } from './defences.js';
 
 export const SHELTER_KEY='kino.mods.shelter';
@@ -50,6 +51,7 @@ export function installShelter(api,O){
   S.goal=goal;S.dbg.tiers=installTiers(api,S,{corePos,build:S.dbg.build,paint});   // step 5: tier projects, the SHELTER app (tiers.js)
   S.dbg.fx=installFixtures(api,S,{build:S.dbg.build,paint});   // step 5: Weapon Mounts, Perk Machines, Mystery Box, Pack-a-Punch (fixtures.js)
   S.dbg.def=installDefences(api,S,{build:S.dbg.build,paint});   // step 5: gates, spikes, fences, turrets, generators, MEDIC, RADIO (defences.js)
+  S.dbg.roles=installRoles(api,S,{corePos,paint,pack:S.packMax});   // step 6: Scavenger, Engineer, Guard (roles.js)
   const GLOW=40*39.37*39.37,green=new THREE.Color(0x7cff4a),red=new THREE.Color(0xff3020);
   let flash=0;
 
@@ -74,7 +76,7 @@ export function installShelter(api,O){
   ensureWraps();
   let warnAt=-99;
   function hurtCore(n){
-    if(S.done)return;S.coreHp=Math.max(0,S.coreHp-n);flash=1;
+    if(S.done)return;S.coreHp=Math.max(0,S.coreHp-n);flash=1;host.emit('shelterCoreHit',{n});   // roles.js: the Guard's shield wave
     if(session.time-warnAt>8&&S.coreHp<S.coreMax*.6){warnAt=session.time;toast(`The Core is under attack · ${Math.round(S.coreHp/S.coreMax*100)}%`,3);}
     if(S.coreHp<=0)finish(false,'The Core was destroyed');
     paint();
@@ -209,7 +211,7 @@ export function installShelter(api,O){
       +(S.project?`<div style="font-size:9px;margin-top:2px;color:${S.project.paused?'#a9a296':'#f3c03a'}">BUILDING ${S.project.name.toUpperCase()} · ${S.project.paused?'PAUSED TILL DAY':Math.ceil(S.project.need-S.project.t)+' S'}</div>`:'')
       +(S.mats?`<div style="display:flex;gap:10px;justify-content:center;font-size:10px;letter-spacing:1px;margin-top:4px;padding-top:4px;border-top:1px solid rgba(255,255,255,.1)">`
         +[['SCRAP','scrap','#d8c49a'],['PARTS','parts','#9dff7a'],['FUEL','fuel','#ff8a5c']].map(([l,k,c])=>`<span style="color:${c}">${l} ${S.mats[k]}${S.pack[k]?`<span style="color:#fff;opacity:.75"> +${S.pack[k]}</span>`:''}</span>`).join('')
-        +`</div><div style="font-size:9px;color:#a9a296;margin-top:2px">PACK ${S.pack.scrap+S.pack.parts+S.pack.fuel} / ${S.packMax}</div>`:'');
+        +`</div><div style="font-size:9px;color:#a9a296;margin-top:2px">PACK ${S.pack.scrap+S.pack.parts+S.pack.fuel} / ${S.packMax}</div>`:'')+(S.roles?.hud?.()??'');
   }
   host.on('warmHud',on=>{if(on)paint();});
 

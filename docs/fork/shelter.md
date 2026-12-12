@@ -2,7 +2,7 @@
 
 Shelter is the Play screen's third mode (next to Standard and Gun Game), started 2026-12-10. It is a co-op base-defence mode loosely inspired by Counter-Strike Nexon's Zombie Shelter: days to scavenge and build, nights to hold a Core against the horde. The full design (v17, every system and the build order) is in the Helm note **"Shelter mode (design draft)"** (`b9180dc182`). This file covers what is built.
 
-Build order (refining the map added as step 3 on 2026-12-11, user's request): 1 core loop (**done**), 2 gathering (**done**), 3 refine Fallow Crossing (art pass, **done**), 4 building (**done**), 5 tiers, fixtures, defences and services (**done**; still to do: the kit picker), 6 player tiers, 7 co-op, specials and bosses, 8 other maps, 9 the user's own map.
+Build order (refining the map added as step 3 on 2026-12-11, user's request): 1 core loop (**done**), 2 gathering (**done**), 3 refine Fallow Crossing (art pass, **done**), 4 building (**done**), 5 tiers, fixtures, defences and services (**done**; still to do: the kit picker), 6 player tiers (**done**), 7 co-op, specials and bosses, 8 other maps, 9 the user's own map.
 
 ## Files
 
@@ -13,6 +13,7 @@ Build order (refining the map added as step 3 on 2026-12-11, user's request): 1 
 | `export/web/mods/shelter/tiers.js` | Step 5: tier projects, Core repair, the SHELTER app's data (`installTiers`, called from shelter.js) |
 | `export/web/mods/shelter/fixtures.js` | Step 5: Weapon Mount, Perk Machine, Mystery Box and Pack-a-Punch at runtime (`installFixtures`, sets `S.fx`) |
 | `export/web/mods/shelter/defences.js` | Step 5: turrets, generators and power, spike strips, electric fences, the MEDIC kit and the RADIO drop (`installDefences`, `S.dbg.def`) |
+| `export/web/mods/shelter/roles.js` | Step 6: the Scavenger, Engineer and Guard lines (`installRoles`, `S.roles`), the shield wave, pile markers |
 | `.tools/build_fallow_map.py`, `.tools/fallow_textures.py` | Step 3: Fallow Crossing's Blender build and its procedural textures |
 | `export/web/mods/shelter/shelter.js` | The mode: `installShelter(api, O)`, called from `mods/game-options/mod.js` when `O.mode==='shelter'` |
 | `export/web/game-options.js` | `MODES` entry, rows `shNights` (code `H`: 10 / 15 / 20 / Endless = 0) and `shDay` (code `S`, day length %), `M=s` |
@@ -148,6 +149,22 @@ The build bar has three **tabs** (`TABS` in build.js): Structures, Shop (the fix
 - Not built: floodlights (a light added mid-game recompiles every lit program; they would need lights made at setup and driven by intensity), the kit picker, turrets picking targets by threat.
 - Measured (2026-12-11, `scratch/shelter/play7.js`, Fallow, phone profile): every check passed: Camp locks, gate open/close, a Light turret killing a zombie (5 shots), a spike strip slowing 52 → 23.4 with 3 ticks, a Twin turret silent and tinted until a generator went down, then killing; Fuel 40 → 39 at dusk, a dry generator stopping and unpowering the Twin, dawn restoring both; a fence shock taking a zombie from 150 to 42.5 HP at factor .5; the MEDIC saving a 10 HP player from an 80 hit (health 90); the RADIO paying +35/+15 at dawn; a Heavy turret killing 3 grouped zombies in 2 shots; head slots freed on recycling. **153 programs before and after** (nothing compiles mid-game). Renderer peak 1.03-1.06 GB.
 
+## Step 6: player tiers (2026-12-11)
+
+No role pick: three skill lines level during the match by doing that thing (`roles.js`, `S.roles`, `LINES`). Per player and per match (nothing saved).
+
+| Line | Earned by | Lv 1 | Lv 2 | Lv 3 |
+|---|---|---|---|---|
+| Scavenger | 60 / 200 / 500 materials delivered to the Core (`shelterDeliver`) | +10 pack (`S.packMax`) | a pile hit gives +1 of what it gave most of (`pileBonus`, called in gather.js `takeFrom`) | the 12 nearest unpicked piles (200-3000 away) marked through walls: plain HUD diamonds coloured by kind (`#shelter-piles`) |
+| Engineer | 40 / 150 / 400 materials spent building, upgrading or repairing (`shelterBuild`/`Upgrade`/`Repair` costs) | builds 10% cheaper (`costOf` in build.js, rounded, at least 1; the bar shows it) | a repair restores twice as much for the same cost (`repairMul`) | turrets hit 25% harder (`turretMul`, defences.js) |
+| Guard | 30 / 120 / 300: a night kill is 1, a revive (`reviveDone`) 5 | +15% damage at night (wraps `enemies.hurt`; causes `turret` and `shelter` are left alone) | revives 30% faster (chains `kino.reviveRate`) | **shield wave**: when the Core takes 6% of its health within 4 s (`shelterCoreHit`, emitted by shelter.js `hurtCore`), every zombie within 420 of it takes a quarter of a zombie's health, is shoved 110 outward (if the line is clear) and held 2.5 s (pinned, animation at .15); 8 green ground bolts; 90 s cooldown |
+
+- **Two lines max**: a line can pass level 1 only while fewer than two other lines are past it; the capped one shows "(cap)" on the HUD and stops at 1.
+- Kills by turrets, spikes, fences and the wave are not the player's (`S.turretHit` set round their `enemies.hurt`), and day kills don't count.
+- Level-up: an announcement with the new perk, `shelterRole {line, level}`. The Shelter HUD has three small bars (SCAV / ENG / GUARD); the SHELTER app has a ROLES row and `status().roles`.
+- Co-op: each player's lines are their own; the Engineer's turret bonus applies to every turret the local game runs (pieces are per player until step 7).
+- Measured (2026-12-11, `scratch/shelter/play8.js`): delivering 25 then 180 took Scavenger to 2 (pack 30, a 2-Scrap hit gave 3); 45 then 120 of build value took Engineer to 2 (Wood wall 6 → 5 Scrap, Ammo Crate 8 → 7; repair share .25 → .5); Guard then stopped at 1 with 411 XP ("(cap)"); a day kill gave 0, a night kill 1; at Guard 3 a 10 hit did 11.5 (a turret's 10 stayed 10), revive rate 1.429, 80 Core damage = no wave, +90 = a wave (four zombies 150-180 out thrown to 260-290, 450 → 413 health, held, free after 2.5 s), a third hit inside the cooldown none; 5 pile markers at Scavenger 3, 0 at 2. **153 programs before and after**; renderer peak 1.0-1.1 GB.
+
 ## Fallow Crossing (`fallow`)
 
 Original map. Until 2026-12-11 it was a box blockout from `.tools/make-shelter-map.py` (742 boxes, about 560 KB; the script still writes that version). A crossroads hamlet: the Core housing in the middle of a paved 40 m square (`shelter.core` at 49 units), the market hall (NE), the gas station (NW), two houses and a shed (SW), the depot and the FALLOW water tower (SE), wrecked cars, poles and a scrap barricade ring at 62 m with player-only gaps, fields and trees beyond. Scale 39.37, `exposure` 0.72, fog 0.00006.
@@ -159,6 +176,7 @@ Step 3, the art pass (2026-12-11, commit `8a8ef545`): Fallow Crossing is built b
 - `MAP=fallow QS='opts=M%3Ds' ~/.local/bin/lowpri node .tools/warm-check.mjs`: ready in about 23 s, renderer about 1.3 GB, 145 programs.
 - `MAP=fallow PLAY=scratch/shelter/play.js` (or `play2.js`) with `.tools/map-test.mjs` and `QS='opts=M%3Ds'` plays a match (the phone profile: the desktop one passed the 3 GB watchdog while loading). Renderer about 1.24 GB steady, 1.9 GB peak while loading.
 - Measured (2026-12-10): night 1 = 13 zombies at speed 71-81, reaching the Core about 40 s in; an undefended Core falls about 70 s into night 1.
+- `scratch/shelter/play8.js` checks player tiers (each line's levels and perks, the two-line cap, night and turret kills, the shield wave, pile markers).
 - `scratch/shelter/play7.js` checks defences and services (tabs and locks, gate, the three turrets, spikes, power and Fuel, fence, MEDIC, RADIO, head slots).
 - `scratch/shelter/play6.js` checks fixtures (tier limits, mount buy and ammo, perk drink and retune, box rolls and the teddy lock, Pack-a-Punch, offline and repair, the build bar); `play6b.js` lists programs added by placing and using them.
 - `scratch/shelter/play5.js` checks tiers (projects, refusals, night pause), grades, Core repair and the SHELTER app.

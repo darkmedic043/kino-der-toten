@@ -112,14 +112,14 @@ export function installGathering(api,S,ctx){
       if(d>=bd||Math.abs(s.pos.y-f.y)>110)continue;if(fw&&d>30&&(dx*fw.x+dz*fw.z)/Math.hypot(dx,dz)<.2)continue;best=s;bd=d;}
     return best;
   }
-  const room=()=>PACK-sumMats(S.pack);
+  const room=()=>S.packMax-sumMats(S.pack);
   let fullAt=-99;
   function takeFrom(s){
     if(!s||s.hits<=0||S.done)return false;
     if(room()<=0){if(session.time-fullAt>3){fullAt=session.time;toast('Backpack full · carry it to the Core',2.5);}return false;}
-    const last=s.hits===1,got=KINDS[s.kind].give(last);s.hits--;place(s);s.mesh.instanceMatrix.needsUpdate=true;
+    const last=s.hits===1,got=S.roles?.pileBonus?.(KINDS[s.kind].give(last))??KINDS[s.kind].give(last);s.hits--;place(s);s.mesh.instanceMatrix.needsUpdate=true;
     const added=addToPack(got);audio?.play?.(s.kind==='fuel'?'buy':'board',.7);
-    toast(`+${fmtMats(added)||'nothing'}${last?` · ${KINDS[s.kind].label} picked clean`:''} · pack ${sumMats(S.pack)}/${PACK}`,1.6);
+    toast(`+${fmtMats(added)||'nothing'}${last?` · ${KINDS[s.kind].label} picked clean`:''} · pack ${sumMats(S.pack)}/${S.packMax}`,1.6);
     host.emit('shelterGather',{kind:s.kind,got:added});paint();return true;
   }
   function addToPack(got){const added={};for(const k of MATS){const n=Math.min(got[k]|0,room());if(n>0){S.pack[k]+=n;added[k]=n;}}return added;}
@@ -161,7 +161,7 @@ export function installGathering(api,S,ctx){
       if(session.phase==='reviving'||Math.hypot(p.o.position.x-f.x,p.o.position.z-f.z)>PICK||Math.abs(p.o.position.y-f.y)>120)continue;
       if(room()<=0){if(now-fullAt>3){fullAt=now;toast('Backpack full · carry it to the Core',2.5);}continue;}
       const added=addToPack(p.mats);for(const k of MATS)p.mats[k]=(p.mats[k]|0)-(added[k]|0);
-      audio?.play?.('buy',.5);toast(`+${fmtMats(added)} · pack ${sumMats(S.pack)}/${PACK}`,1.6);paint();
+      audio?.play?.('buy',.5);toast(`+${fmtMats(added)} · pack ${sumMats(S.pack)}/${S.packMax}`,1.6);paint();
       if(sumMats(p.mats)<=0){p.live=false;p.o.visible=false;}
     }
   });

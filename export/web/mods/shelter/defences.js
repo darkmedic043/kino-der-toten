@@ -90,7 +90,7 @@ export function installDefences(api,S,ctx){
   function place(k,t){const p=t.p;q.setFromAxisAngle(UP,t.yaw);heads[k].im.setMatrixAt(t.slot,m4.compose(new THREE.Vector3(p.x,p.y+TURRET_Y[k],p.z),q,one));heads[k].im.instanceMatrix.needsUpdate=true;
     heads[k].im.setColorAt(t.slot,p.off?dry:p.col??white);heads[k].im.instanceColor.needsUpdate=true;}
   function muzzles(k,t){return MUZZLE[k].map(([x,y,z])=>new THREE.Vector3(x,y,z).applyAxisAngle(UP,t.yaw).add(new THREE.Vector3(t.p.x,t.p.y+TURRET_Y[k],t.p.z)));}
-  function hit(z,dmg){enemies.hurt(z,dmg,false,false,'turret',false);}
+  function hit(z,dmg){S.turretHit=true;try{enemies.hurt(z,dmg,false,false,'turret',false);}finally{S.turretHit=false;}}   // turretHit: not the player's kill (roles.js)
   const stats={shots:0,kills:0,shocks:0,spiked:0};
   function turretTick(k,t,dt,feet){
     const T=TURRETS[k],p=t.p;
@@ -106,7 +106,7 @@ export function installDefences(api,S,ctx){
     const ms=muzzles(k,t),m=ms[t.bar++%ms.length],was=z.health;
     tracer(m,to);window.kino.fx?.muzzle?.(m);stats.shots++;
     if((t.snd-=1)<=0&&feet.distanceTo(eye)<1800){t.snd=k==='twin'?2:1;audio?.weapon?.('shot',shotSnd(k));}
-    const dmg=zh()*T.k+T.c;hit(z,dmg);
+    const dmg=(zh()*T.k+T.c)*(S.roles?.turretMul?.()??1);hit(z,dmg);
     if(T.splash){window.kino.fx?.explosion?.([to.x,to.y-20,to.z],.3);
       for(const o of [...enemies.list])if(o!==z&&alive(o)&&o.root.position.distanceTo(z.root.position)<T.splash)hit(o,dmg*.5);}
     if(was>0&&!alive(z))stats.kills++;
