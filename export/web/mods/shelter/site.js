@@ -7,6 +7,7 @@
 //   scrapDoors(api,S): the map's bought doors cost Scrap instead of points (1 Scrap per 50 points, at least 5); electric
 //     and scripted doors are left as they are. The map's own perk machines lose their prompts.
 import * as THREE from 'three';
+import { TIERS } from './build.js';
 const V=(x,y,z)=>new THREE.Vector3(x,y,z);
 
 export function siteTools(api){   // the checks a Core spot must pass, shared by shelterSite and the team placement (place.js)
@@ -64,15 +65,31 @@ export function scrapDoors(api,S,paint){
   const price=d=>Math.max(5,Math.round((d.cost|0)/50)),near=new THREE.Vector3(),cam=api.camera;
   let n=0;
   const no=()=>true,hidePerks=()=>{for(const e of world.interactions)if(e.kind==='perk')Object.defineProperty(e,'hidden',{configurable:true,get:()=>no,set(){}});};hidePerks();setTimeout(hidePerks,3000);   // (a getter, so a map script that sets its own `hidden` later can't bring one back; again after 3 s for late ones) the map's own perk machines sell for points, which Shelter never gives: their prompts go (Shelter's Perk Machines are fixtures)
+  // big maps (6+ doors): the base grows outward with the Core's tier. Doors ranked by distance from the Core (live: the team can
+  // move it at the start); Camp opens the nearest quarter, Outpost half, Stronghold three quarters, Fortress all (2026-12-12:
+  // Der Eisendrache's 16 doors sit 550-3430 from its Core, Gorod Krovi's 17 at 1840-4950, so a fixed distance per tier fits neither)
+  const ours=[],SHARE=[0,.25,.5,.75,1];let rankKey='',rank=new Map();
+  function needTier(d){
+    const names=[...new Set(ours.map(o=>o.d.name))];if(names.length<6)return 0;
+    const c=S.dbg?.corePos,key=c?`${c.x|0},${c.z|0},${names.length}`:'';
+    if(key!==rankKey){rankKey=key;const far=new Map(),m=new THREE.Vector3();
+      for(const o of ours){o.box.getCenter(m);const dd=c?Math.hypot(m.x-c.x,m.z-c.z):0;far.set(o.d.name,Math.min(far.get(o.d.name)??1e9,dd));}
+      rank=new Map([...far].sort((a,b)=>a[1]-b[1]).map(([nm],i)=>[nm,i]));}
+    const i=rank.get(d.name)??0;return SHARE.findIndex(f=>Math.ceil(names.length*f)>i);}
+  const tierName=t=>TIERS[t]?.name??'a higher tier';
   for(const e of world.interactions){if(e.kind!=='door')continue;const d=world.doors.get(e.door);if(!d||d.electric)continue;
-    const box=e.box;n++;
+    const box=e.box;n++;ours.push({d,box});
     Object.assign(e,{kind:'custom',shelterDoor:true,
       hidden:()=>world.isOpen(d,session),
-      text:()=>'Open door · '+price(d)+' Scrap'+((S.mats?.scrap|0)<price(d)?' (have '+(S.mats?.scrap|0)+')':''),
-      use:()=>{const k=price(d);if((S.mats?.scrap|0)<k){toast(`Needs ${k-(S.mats.scrap|0)} more Scrap`,2);return false;}
+      text:()=>{const t=needTier(d);if(t>(S.tier|0))return `Door · opens at ${tierName(t)} (raise the Core's tier)`;
+        return 'Open door · '+price(d)+' Scrap'+((S.mats?.scrap|0)<price(d)?' (have '+(S.mats?.scrap|0)+')':'');},
+      use:()=>{const t=needTier(d);if(t>(S.tier|0)){toast(`This door opens at ${tierName(t)}`,2);return false;}
+        const k=price(d);if((S.mats?.scrap|0)<k){toast(`Needs ${k-(S.mats.scrap|0)} more Scrap`,2);return false;}
         S.mats.scrap-=k;session.openDoors.add(d.name);if(d.flag)session.flags?.add?.(d.flag);world.setDoors(session);audio?.play?.('buy');toast(d.zone?'Door opened · '+d.zone:'Door opened',2);paint?.();return true;}});
     Object.defineProperty(e,'position',{configurable:true,get(){   // the prompt measures to the door's box, 50 further, as doors do
       const c=cam.position;box.clampPoint(c,near);const dd=near.distanceTo(c);return dd<1e-3?near.clone().setY(near.y+50):c.clone().addScaledVector(near.sub(c).normalize(),dd+50);}});
   }
+  S.doorTier=d=>needTier(d);   // tests
+  S.doorInfo=()=>{const seen=new Map();for(const o of ours)if(!seen.has(o.d.name))seen.set(o.d.name,{name:o.d.name,zone:o.d.zone??'',tier:needTier(o.d),open:world.isOpen(o.d,session),cost:price(o.d)});return [...seen.values()];};   // the SHELTER OS BASE app
   return n;
 }

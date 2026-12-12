@@ -134,6 +134,7 @@ export function installFixtures(api,S,ctx){
     moved(p){const h=hung.get(p);if(h){h.position.set(p.x,p.y,p.z);h.rotation.y=p.rot*Math.PI/2;h.updateMatrixWorld(true);h.traverse(c=>{if(c.isSkinnedMesh)c.computeBoundingSphere();});}if(p.kind==='box'&&box.roll)box.roll=null;host.emit('shelterFixture',{kind:p.kind,sel:p.sel,moved:true});},
     prompt,use,
     perkPrice:()=>({parts:PERK_BASE+PERK_STEP*session.perks.size}),
+    kitInfo:()=>kit().map(id=>({id,name:name(id),rarity:config.rarities?.find(r=>r.id===rarity(id))?.name??rarity(id),col:rarCol(id)})),   // the SHELTER OS KIT app (terminal.js)
     status:()=>({mounts:placedOf('mount').map(p=>p.sel),perks:placedOf('perk').map(p=>p.sel),box:placedOf('box').length,pap:placedOf('pap').length,mixer:placedOf('mixer').length,boxLock:box.lock}),
   };
 

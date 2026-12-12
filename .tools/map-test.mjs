@@ -4,7 +4,7 @@
 //   MAP=der-eisendrache [PLAY=scratch/x.js] [SECS=20] [FIRST=1] [LIMIT=2300] [ALL=4500] [REAL=1] [AUDIO=1] [Q=1] [EVERY=10] ~/.local/bin/lowpri node .tools/map-test.mjs
 // PLAY: a file whose text is one async expression evaluated in the page once the match has started; its JSON result is printed.
 // A PLAY script can also call `await __rss()` = [renderer MB, all MB], `__log(text)` (printed at once, with the time) and
-// `await __save(name, dataUrl)` (writes a grabbed frame to scratch/<name>).
+// `await __save(name, dataUrl)` (writes a grabbed frame to scratch/<name>), `await __shot(name)` (a page screenshot, HTML included).
 // Without PLAY the match idles SECS seconds and the round, zombies alive and player position are printed every 5 s.
 // Exit code 2 = stopped by the watchdog (the last lines say at what load step), 3 = the map never became ready.
 // ROUTE=/mods/movement/mod.js=scratch/old.js[,...]: serve a file of your own in place of the game's (an A/B run of a code change).
@@ -54,6 +54,7 @@ try {
   // CPU time from /proc (10 ms ticks): the renderer with the most memory is the game's page; its main thread has tid = pid
   await p.exposeFunction('__rss', () => mem());   // [renderer MB, all MB] now, for a PLAY script's own step log
   await p.exposeFunction('__save', (name, url) => { const f = `scratch/${String(name).replace(/[^\w.-]/g, '_')}`; fs.writeFileSync(f, Buffer.from(String(url).split(',')[1] ?? '', 'base64')); return f; });   // a frame grabbed in the page (a canvas toDataURL) -> scratch/<name>
+  await p.exposeFunction('__shot', async name => { const f = `scratch/${String(name).replace(/[^\w.-]/g, '_')}`; await p.screenshot({ path: f, type: /\.png$/.test(f) ? 'png' : 'jpeg', timeout: 60000 }); return f; });   // a page screenshot (HTML overlays too, which a canvas grab misses)
   await p.exposeFunction('__log', t => console.log(`  [play ${secs()} s] ${t}`));   // printed at once, so a run the watchdog stops still shows its steps
   await p.exposeFunction('__cpu', () => { const o = { r: 0, g: 0 }; try { const ps = execSync("ps -C chrome -o pid=,rss=,args=").toString().split('\n').filter(Boolean).map(l => { const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l); return m && { pid: m[1], rss: +m[2], args: m[3] }; }).filter(Boolean);
     const ticks = f => { const t = fs.readFileSync(f, 'utf8'); const a = t.slice(t.lastIndexOf(')') + 2).split(' '); return (+a[11] + +a[12]) * 10; };

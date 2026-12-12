@@ -479,6 +479,15 @@ export default async function setup(api){
     function open(b){
       const onMap=perkIds();
       host.keepActive=true;document.exitPointerLock?.();
+      const onClose=()=>{b.print('USER LOGGED OFF');host.keepActive=false;
+          if(session.phase==='gameover')return;
+          // Esc / the click counts as a user gesture, so the pointer can be recaptured; if that fails, pause
+          // (the pause menu's resume button captures it). Touch just carries on.
+          const c=api.renderer?.domElement;
+          if(api.getState().input?.touch?.mode||!c?.requestPointerLock)return;
+          Promise.resolve(c.requestPointerLock()).catch(()=>api.setActive(false));};
+      const page=b.spot?.shelter&&window.kino.shelter?.page;   // the Core's booth in Shelter mode: SHELTER OS (shelter/terminal.js), not MelonTerm
+      if(page){desk=page.open({onOpen:()=>b.print('SHELTER OS ONLINE'),onApp:name=>b.print('RUN '+name.toUpperCase()+'.EXE'),onClose});return;}
       desk=openDesktop({
         onMap:p=>onMap.has(p.id),
         owned:p=>!!session.perks?.has(p.id),
@@ -492,20 +501,13 @@ export default async function setup(api){
         armory:()=>window.kino.armory?.status(),armoryBuy:id=>window.kino.armory?.buy(id)??'ARMORY.EXE is not installed',
         bank:()=>window.kino.bank?.status(),bankAct:(a,n)=>window.kino.bank?.act(a,n)??'BANK.EXE is not installed',
         tasks:()=>window.kino.tedd?.status(),taskAct:a=>window.kino.tedd?.act(a,b)??'TASKS.EXE is not installed',
-        shelter:()=>window.kino.shelter?.app?.status()??null,shelterAct:a=>window.kino.shelter?.app?.act(a)??'SHELTER.EXE is not installed',
         forge:()=>window.kino.wonderForge?.status(),forgeAct:(a,k)=>window.kino.wonderForge?.act(a,k)??'FORGE.EXE is not installed',
         gums:()=>window.kino.gobblegums?.status(),gumRoll:()=>window.kino.gobblegums?.roll()??'Gobblegums are not installed',
         arsenal:()=>window.kino.ammoMods?.status(),buyMod:id=>window.kino.ammoMods?.buy(id)??'Ammo mods are not installed',upgradeMod:()=>window.kino.ammoMods?.upgrade()??'Ammo mods are not installed',
         power:()=>!!session.power,points:()=>session.points,
         onOpen:()=>b.print('USER LOGGED IN'),
         onApp:name=>b.print('RUN '+name.toUpperCase()+'.EXE'),
-        onClose:()=>{b.print('USER LOGGED OFF');host.keepActive=false;
-          if(session.phase==='gameover')return;
-          // Esc / the click counts as a user gesture, so the pointer can be recaptured; if that fails, pause
-          // (the pause menu's resume button captures it). Touch just carries on.
-          const c=api.renderer?.domElement;
-          if(api.getState().input?.touch?.mode||!c?.requestPointerLock)return;
-          Promise.resolve(c.requestPointerLock()).catch(()=>api.setActive(false));}
+        onClose
       });
     }
   }

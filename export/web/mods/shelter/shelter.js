@@ -18,6 +18,7 @@ import { installDefences } from './defences.js';
 import { installSpecials } from './specials.js';
 import { shelterSite, scrapDoors } from './site.js';
 import { installPlacement } from './place.js';
+import { installShelterTerminal } from './terminal.js';
 
 export const SHELTER_KEY='kino.mods.shelter';
 const DUSK=30,DAWN_FADE=15,CORE_MAX=2500,RING=80,PULL=260;
@@ -62,6 +63,7 @@ export function installShelter(api,O){
   if(cfg.auto)S.dbg.doors=scrapDoors(api,S,paint);   // step 8: the map's doors cost Scrap (site.js)
   if(cfg.auto)S.dbg.place=installPlacement(api,S,{core,corePos,paint});   // step 8: the team moves the Core in the first minute (place.js)
   S.dbg.coop=installCoop(api,S,{build:S.dbg.build,gather,tiers:S.dbg.tiers,def:S.dbg.def,roles:S.dbg.roles,paint});   // step 7: the host's Core, pool and pieces for everyone (coop.js)
+  S.dbg.page=installShelterTerminal(api,S);   // SHELTER OS: the Core's own terminal page, seven apps (terminal.js)
   const GLOW=40*39.37*39.37,green=new THREE.Color(0x7cff4a),red=new THREE.Color(0xff3020);
   let flash=0;
 
