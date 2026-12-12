@@ -56,6 +56,7 @@ export function installCoop(api,S,ctx){
     S.radio=!!m.radio;S.radioDay=m.rday;
     if(m.pc)pieces(m.pc,a);
     if(m.ph)piles(m.ph);
+    if(m.sp)spLast=m.sp;if(spLast.length)S.spec?.apply?.(spLast);   // every snapshot: a mirror made after the list arrived gets its look too
     stats.applied++;ctx.paint?.();
   }
   function pieces(list,a){
@@ -87,7 +88,7 @@ export function installCoop(api,S,ctx){
   }
 
   // ---- host: the snapshot and the ops -----------------------------------------------------------------------------
-  const ack=new Map();let snapT=0,fullT=0,lastPc='',lastPh='';
+  const ack=new Map();let spLast=[],snapT=0,fullT=0,lastPc='',lastPh='',lastSp='';
   function snap(full){
     const pc=S.pieces.filter(p=>p.id>0).map(p=>[p.id,p.kind,p.x,p.y,p.z,p.rot,Math.round(p.hp*10)/10,p.max,p.grade|0,(p.off?1:0)|(p.open?2:0)|(p.run===false?4:0),p.sel??null,p.retune?[p.retune.to,Math.round(p.retune.t*10)/10]:0]);
     const ph=(S.piles??[]).map(s=>s.hits),pcs=JSON.stringify(pc),phs=ph.join(',');
@@ -95,6 +96,7 @@ export function installCoop(api,S,ctx){
       proj:S.project?[S.project.tier,Math.round(S.project.t*10)/10,S.project.need,S.project.paused?1:0]:0,radio:S.radio?1:0,rday:S.radioDay??null,ack:Object.fromEntries(ack)};
     if(full||pcs!==lastPc){m.pc=pc;lastPc=pcs;}
     if(full||phs!==lastPh){m.ph=ph;lastPh=phs;}
+    const sp=S.spec?.list?.()??[],sps=JSON.stringify(sp);if(full||sps!==lastSp){m.sp=sp;lastSp=sps;}   // specials.js: which zombies are special
     return m;
   }
   function hostOp(m,from){
@@ -125,7 +127,8 @@ export function installCoop(api,S,ctx){
       stats.got++;
       if(m.a==='snap'){if(S.client&&ready())apply(m);return;}
       if(m.a==='end'){if(S.client)S.finish?.(m.won,m.why);return;}
-      if(m.a==='radio'){if(S.client)ctx.def?.landed?.();return;}   // the drop landed at the host: max ammo and the toast here too
+      if(m.a==='radio'){if(S.client)ctx.def?.landed?.();return;}
+      if(m.a==='spfx'){if(S.client)S.spec?.fx?.(m);return;}   // specials.js: acid, slams, the boss toasts   // the drop landed at the host: max ammo and the toast here too
       if(!n.isHost)return;
       if(m.a==='hello'){send(from,snap(true));return;}
       hostOp(m,from);
@@ -142,6 +145,6 @@ export function installCoop(api,S,ctx){
     const full=(fullT-=1/RATE)<=0;if(full)fullT=FULL_S;
     send('all',snap(full));
   });
-  host.on('reset',()=>{pending.length=0;shown=null;ack.clear();lastPc=lastPh='';});
+  host.on('reset',()=>{pending.length=0;shown=null;ack.clear();lastPc=lastPh=lastSp='';spLast=[];});
   return {op,snap,apply,hostOp,stats,pending,ack,subscribe};
 }

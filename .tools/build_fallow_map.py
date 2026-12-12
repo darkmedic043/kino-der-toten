@@ -1122,7 +1122,11 @@ def write_glb():
         for P in hexas:
             base = len(pos) // 3
             for p in P: pos += p
-            for f in HEX_F: idx += (base + f[0], base + f[1], base + f[2], base + f[0], base + f[2], base + f[3])
+            c = centroid(P)
+            for f in HEX_F:   # each quad wound to face out of its box: HEX_F's own winding faces in, and the navmesh only walks up-facing triangles (the ground's top was a ceiling to Recast, 2026-12-11)
+                a, b, d = P[f[0]], P[f[1]], P[f[2]]; n = cross(sub(b, a), sub(d, a))
+                out = sum(n[k] * (centroid([P[i] for i in f])[k] - c[k]) for k in range(3)) >= 0
+                idx += (base + f[0], base + f[1], base + f[2], base + f[0], base + f[2], base + f[3]) if out else (base + f[0], base + f[2], base + f[1], base + f[0], base + f[3], base + f[2])
         n = len(pos) // 3; mn = [min(pos[i::3]) for i in range(3)]; mx = [max(pos[i::3]) for i in range(3)]
         prim = {'attributes': {'POSITION': acc(array('f', pos).tobytes(), n, 34962, 'VEC3', 5126, mn, mx)}, 'indices': acc(array('I', idx).tobytes(), len(idx), 34963, 'SCALAR', 5125), 'material': mats.index('col')}
         meshes.append({'name': name, 'primitives': [prim]}); nodes.append({'name': name, 'mesh': len(meshes) - 1})

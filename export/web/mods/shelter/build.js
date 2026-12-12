@@ -348,7 +348,7 @@ export function installBuilding(api,S,ctx){
       const v=enemies.targetFor?.(z,feet())??{position:feet()},tp=v.position;   // a player close by on this side pulls it off the wall
       if(tp&&!v.core&&tp.distanceTo(z.root.position)<70&&world.lineClear(z.root.position.clone().setY(z.root.position.y+45),tp.clone().setY(tp.y+40))){stopBash(z);return;}
       z.shT-=dt;
-      if(!z.shHit&&z.shT<BASH-.55){z.shHit=true;damage(b,(z.tempo?.5:1)*(18+3*Math.max(0,S.night-1))*(z.kind==='dog'?.6:1)*(S.def?.bashHit?.(z,b)??1));const d=b.box.getCenter(new THREE.Vector3()).distanceTo(feet());if(d<900&&session.time-boardAt>.3&&(boardAt=session.time))audio?.play?.('board',Math.max(.15,.7-d/1400));}
+      if(!z.shHit&&z.shT<BASH-.55){z.shHit=true;damage(b,(z.tempo?.5:1)*(18+3*Math.max(0,S.night-1))*(z.kind==='dog'?.6:1)*(S.def?.bashHit?.(z,b)??1)*(S.spec?.bash?.(z)??1));const d=b.box.getCenter(new THREE.Vector3()).distanceTo(feet());if(d<900&&session.time-boardAt>.3&&(boardAt=session.time))audio?.play?.('board',Math.max(.15,.7-d/1400));}
       if(z.shT<=0){z.shT=BASH;z.shHit=false;z.rig.play('attack',false);}
     };
   }
@@ -362,6 +362,7 @@ export function installBuilding(api,S,ctx){
       if(z.ai||z.state!=='chase'||z.hop){z.shPrev=null;continue;}
       for(const p of S.pieces){
         if(!PIECES[p.kind].block||p.off||p.open||!inside(p,pos,ZR))continue;
+        if(S.spec?.over?.(z,p))break;   // specials.js: a Climber goes over instead
         const prev=z.shPrev;
         if(prev&&!inside(p,prev,ZR))pos.copy(prev);   // walked into it this frame: back to where it was
         else{const c=p.box.getCenter(new THREE.Vector3()),e={x:(p.box.max.x-p.box.min.x)/2+ZR+1,z:(p.box.max.z-p.box.min.z)/2+ZR+1},dx=pos.x-c.x,dz=pos.z-c.z;   // already inside (placed on it, a hitch): out by the shallow side

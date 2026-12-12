@@ -15,6 +15,7 @@ import { installFixtures } from './fixtures.js';
 import { installRoles } from './roles.js';
 import { installCoop } from './coop.js';
 import { installDefences } from './defences.js';
+import { installSpecials } from './specials.js';
 
 export const SHELTER_KEY='kino.mods.shelter';
 const DUSK=30,DAWN_FADE=15,CORE_MAX=2500,RING=80,PULL=260;
@@ -53,6 +54,7 @@ export function installShelter(api,O){
   S.dbg.fx=installFixtures(api,S,{build:S.dbg.build,paint});   // step 5: Weapon Mounts, Perk Machines, Mystery Box, Pack-a-Punch (fixtures.js)
   S.dbg.def=installDefences(api,S,{build:S.dbg.build,paint});   // step 5: gates, spikes, fences, turrets, generators, MEDIC, RADIO (defences.js)
   S.dbg.roles=installRoles(api,S,{corePos,paint,pack:S.packMax});   // step 6: Scavenger, Engineer, Guard (roles.js)
+  S.nightCap=nightCap;S.dbg.spec=installSpecials(api,S,{build:S.dbg.build,corePos,paint});   // step 7: Breakers, Climbers, Spitters, the Wrecker (specials.js)
   S.dbg.coop=installCoop(api,S,{build:S.dbg.build,gather,tiers:S.dbg.tiers,def:S.dbg.def,roles:S.dbg.roles,paint});   // step 7: the host's Core, pool and pieces for everyone (coop.js)
   const GLOW=40*39.37*39.37,green=new THREE.Color(0x7cff4a),red=new THREE.Color(0xff3020);
   let flash=0;
@@ -70,7 +72,7 @@ export function installShelter(api,O){
     const v=base??{position:p};
     return v.position&&v.position.distanceTo(z.root.position)<PULL&&!(v.id?v.down:session.phase==='reviving')?base:ringPoint(z);
   };
-  const myDamage=(amount,z,victim)=>victim?.core?hurtCore(amount*.5,z):innerDamage?.call(enemies,amount,z,victim);
+  const myDamage=(amount,z,victim)=>victim?.core?hurtCore(amount*.5*(S.spec?.core?.(z)??1),z):innerDamage?.call(enemies,amount,z,victim);
   function ensureWraps(){   // the co-op mod sets its own at becomeHost, which can come later (host migration)
     if(enemies.targetFor!==myTarget){innerTarget=enemies.targetFor??null;enemies.targetFor=myTarget;}
     if(enemies.onDamage!==myDamage){innerDamage=enemies.onDamage;enemies.onDamage=myDamage;}
@@ -135,7 +137,7 @@ export function installShelter(api,O){
     if(ph!==prev){if(ph==='fighting'&&prev==='preparing')nightStarts();else if(ph==='preparing'&&prev==='fighting')dawn();prev=ph;}
     if(S.done)return;
     if(ph==='preparing')dayWalkers(dt);
-    else if(ph==='fighting'&&!S.capped&&(S.nightT+=dt)>=nightCap(S.night)){S.capped=true;nightEnds();}
+    else if(ph==='fighting'&&!S.capped&&!S.boss&&(S.nightT+=dt)>=nightCap(S.night)){S.capped=true;nightEnds();}
     // how dark it is: dusk is the day's last 30 s, the first 15 s of a day fade in from the night
     const dl=session.countdown,full=dayLen(S.day)+S.carry;
     S.dark=ph==='fighting'?1:ph==='preparing'?Math.max(smooth(1-dl/DUSK),S.day>1?smooth(1-(full-dl)/DAWN_FADE):0):S.dark;
