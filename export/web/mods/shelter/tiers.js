@@ -29,7 +29,7 @@ export function installTiers(api,S,ctx){
     const why=whyNot();if(why)return why;
     const T=next();pay(T.cost);S.project={tier:S.tier+1,name:T.name,t:0,need:BUILD_S,paused:false};
     audio?.play?.('buy');toast(`Building the ${T.name} · ${BUILD_S} s of daylight · keep the Core safe`,3.5);
-    host.emit('shelterProject',{tier:S.project.tier,cost:T.cost});paint();return true;
+    host.emit('shelterProject',{tier:S.project.tier,cost:T.cost,need:BUILD_S});paint();return true;
   }
   function finish(){
     const p=S.project;S.project=null;S.tier=p.tier;const T=TIERS[S.tier],add=Math.max(0,T.core-S.coreMax);
@@ -41,13 +41,14 @@ export function installTiers(api,S,ctx){
     if(S.done)return 'The match is over';
     if(S.coreHp>=S.coreMax)return 'The Core is not damaged';
     if(!afford(CORE_FIX))return `Needs ${fmtMats(missing(CORE_FIX))} more`;
-    pay(CORE_FIX);S.coreHp=Math.min(S.coreMax,S.coreHp+S.coreMax*CORE_FIX_K);audio?.play?.('board',.6);host.emit('shelterRepair',{kind:'core',cost:CORE_FIX});paint();return true;
+    const heal=S.coreMax*CORE_FIX_K;pay(CORE_FIX);S.coreHp=Math.min(S.coreMax,S.coreHp+heal);audio?.play?.('board',.6);host.emit('shelterRepair',{kind:'core',cost:CORE_FIX,heal});paint();return true;
   }
   let tick=0;
   host.on('update',dt=>{
     const p=S.project;if(!p||S.done)return;
     const was=p.paused;p.paused=!day();if(p.paused!==was)paint();
-    if(p.paused)return;p.t+=dt;if(p.t>=p.need)finish();else if((tick+=dt)>.5){tick=0;paint();}
+    if(p.paused||S.client)return;p.t+=dt;   // a guest's project clock is the host's (coop.js)
+    if(p.t>=p.need)finish();else if((tick+=dt)>.5){tick=0;paint();}
   });
   host.on('reset',()=>{S.project=null;S.tier=1;S.coreMax=TIERS[1].core;});
 

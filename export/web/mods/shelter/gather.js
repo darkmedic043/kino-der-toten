@@ -120,7 +120,7 @@ export function installGathering(api,S,ctx){
     const last=s.hits===1,got=S.roles?.pileBonus?.(KINDS[s.kind].give(last))??KINDS[s.kind].give(last);s.hits--;place(s);s.mesh.instanceMatrix.needsUpdate=true;
     const added=addToPack(got);audio?.play?.(s.kind==='fuel'?'buy':'board',.7);
     toast(`+${fmtMats(added)||'nothing'}${last?` · ${KINDS[s.kind].label} picked clean`:''} · pack ${sumMats(S.pack)}/${S.packMax}`,1.6);
-    host.emit('shelterGather',{kind:s.kind,got:added});paint();return true;
+    host.emit('shelterGather',{kind:s.kind,got:added,i:piles.indexOf(s),hits:s.hits});paint();return true;
   }
   function addToPack(got){const added={};for(const k of MATS){const n=Math.min(got[k]|0,room());if(n>0){S.pack[k]+=n;added[k]=n;}}return added;}
 
@@ -180,5 +180,5 @@ export function installGathering(api,S,ctx){
     for(const s of piles){s.hits=s.max;place(s);}for(const im of Object.values(meshes))im.instanceMatrix.needsUpdate=true;
     for(const p of pickups){p.live=false;p.o.visible=false;}
   });
-  return {piles,refill,take:()=>takeFrom(nearest(REACH,false)),drop};   // take/drop: tests and the console
+  return {piles,place:s=>{place(s);s.mesh.instanceMatrix.needsUpdate=true;},refill,take:()=>takeFrom(nearest(REACH,false)),drop};   // take/drop: tests and the console
 }

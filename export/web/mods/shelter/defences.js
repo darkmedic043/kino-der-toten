@@ -64,7 +64,7 @@ export function installDefences(api,S,ctx){
       if(want!==p.col){p.col=want;B.shade(p);}}
   }
   host.on('shelterDusk',()=>{
-    const gs=gens().filter(g=>!g.off);if(!gs.length)return;let burned=0,out=0;
+    const gs=gens().filter(g=>!g.off);if(!gs.length||S.client)return;let burned=0,out=0;   // a guest: the host burns the team's Fuel
     for(const g of gs){if((S.mats.fuel|0)>=1){S.mats.fuel-=1;burned++;g.run=true;}else{g.run=false;out++;}}
     toast(out?`No Fuel for ${out===gs.length?'the generator':out+' generator'+(out>1?'s':'')} · it stays off tonight`:`Generator${burned>1?'s':''} running · ${burned} Fuel burned`,3);
     host.emit('shelterPower',{burned,dry:out});paint();powerLook();
@@ -90,7 +90,7 @@ export function installDefences(api,S,ctx){
   function place(k,t){const p=t.p;q.setFromAxisAngle(UP,t.yaw);heads[k].im.setMatrixAt(t.slot,m4.compose(new THREE.Vector3(p.x,p.y+TURRET_Y[k],p.z),q,one));heads[k].im.instanceMatrix.needsUpdate=true;
     heads[k].im.setColorAt(t.slot,p.off?dry:p.col??white);heads[k].im.instanceColor.needsUpdate=true;}
   function muzzles(k,t){return MUZZLE[k].map(([x,y,z])=>new THREE.Vector3(x,y,z).applyAxisAngle(UP,t.yaw).add(new THREE.Vector3(t.p.x,t.p.y+TURRET_Y[k],t.p.z)));}
-  function hit(z,dmg){S.turretHit=true;try{enemies.hurt(z,dmg,false,false,'turret',false);}finally{S.turretHit=false;}}   // turretHit: not the player's kill (roles.js)
+  function hit(z,dmg){if(S.client)return;S.turretHit=true;try{enemies.hurt(z,dmg,false,false,'turret',false);}finally{S.turretHit=false;}}   // turretHit: not the player's kill (roles.js)
   const stats={shots:0,kills:0,shocks:0,spiked:0};
   function turretTick(k,t,dt,feet){
     const T=TURRETS[k],p=t.p;
@@ -146,9 +146,10 @@ export function installDefences(api,S,ctx){
   };
   host.on('shelterDawn',()=>{
     for(const g of gens())g.run=true;powerLook();
-    if(!S.radio)return;S.radio=false;for(const [k,n] of Object.entries(DROP))S.mats[k]=(S.mats[k]|0)+n;
-    session.powerup?.('full_ammo');toast(`Supply drop at the Core · +${fmtMats(DROP)} · max ammo`,4);host.emit('shelterRadio',{landed:DROP});paint();
+    if(!S.radio||S.client)return;S.radio=false;for(const [k,n] of Object.entries(DROP))S.mats[k]=(S.mats[k]|0)+n;
+    landed();host.emit('shelterRadio',{landed:DROP});
   });
+  function landed(){session.powerup?.('full_ammo');toast(`Supply drop at the Core · +${fmtMats(DROP)} · max ammo`,4);paint();}   // co-op: guests run this when the host's drop lands
   const app=K.shelter?.app;
   if(app){const st0=app.status.bind(app),act0=app.act.bind(app);
     app.status=()=>{const g=gens();return {...st0(),medic:{held:!!S.medic,cost:MEDIC,why:medicWhy()},radio:{pending:!!S.radio,cost:RADIO,drop:DROP,why:radioWhy()},
@@ -169,5 +170,5 @@ export function installDefences(api,S,ctx){
   });
   host.on('reset',()=>{for(const [z,s] of slowed)z.speed=s;slowed.clear();tracers.length=0;tGeo.setDrawRange(0,0);S.medic=0;S.radio=false;S.medicDay=S.radioDay=null;
     for(const H of Object.values(heads))for(const t of H.live){t.p.head=null;}sync();});
-  return {heads,powered,gens,stats,buyMedic,callRadio,medicWhy,radioWhy,tracers};
+  return {landed,heads,powered,gens,stats,buyMedic,callRadio,medicWhy,radioWhy,tracers};
 }

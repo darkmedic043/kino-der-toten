@@ -111,7 +111,7 @@ export function installFixtures(api,S,ctx){
       if(p.retune||!p.sel)return false;
       if(session.perks.has(p.sel)){
         const to=retuneTo(p);if(!day()||!to)return false;if(!afford(RETUNE))return needs(RETUNE);
-        pay(RETUNE);p.retune={to,t:RETUNE_S};toast(`Retuning to ${perkInfo[to].name}…`,1.4);return true;
+        pay(RETUNE);p.retune={to,t:RETUNE_S};host.emit('shelterRetune',{p,to,t:RETUNE_S});toast(`Retuning to ${perkInfo[to].name}…`,1.4);return true;
       }
       const c=fx.perkPrice();if(!afford(c))return needs(c);
       if(!free(()=>shop.buyPerk(p.sel)))return false;pay(c);host.emit('shelterShop',{kind:'perk',id:p.sel});return true;

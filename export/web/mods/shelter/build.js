@@ -234,7 +234,8 @@ export function installBuilding(api,S,ctx){
     if(why==='broken'){audio?.play?.('board',.9);if(session.time-brokeToast>4){brokeToast=session.time;toast(`A ${pieceLabel(p).toLowerCase()} went down`,2);}host.emit('shelterBreak',{kind:p.kind});}
     if(target===p)target=null;paintBar();
   }
-  function damage(p,n){if(p.hp<=0)return;p.hp-=n;
+  function damage(p,n){if(p.hp<=0||S.client)return;   // co-op: the host's copy takes the damage; a guest sees it in the snapshot (coop.js)
+ p.hp-=n;
     if(p.hp>0){shade(p);return;}
     if(!PIECES[p.kind].fix){remove(p,'broken');return;}
     p.hp=0;p.off=true;p.dyn.enabled=false;shade(p);audio?.play?.('board',.9);toast(`The ${PIECES[p.kind].label} is offline · repair it with Scrap`,2.4);host.emit('shelterBreak',{kind:p.kind,fixture:true});paintBar();   // fixtures go offline, never lost
@@ -264,11 +265,11 @@ export function installBuilding(api,S,ctx){
     if(!last?.ok)return false;
     const c=check(kind,rot,last.point,last.o);if(!c.ok)return false;   // re-check: the pool may have changed this frame
     const cost=costOf(kind);pay(cost);const p=add(kind,c.x,c.y,c.z,rot);if(!p)return false;
-    audio?.play?.('buy',.7);host.emit('shelterBuild',{kind,cost});paint();return true;
+    audio?.play?.('buy',.7);host.emit('shelterBuild',{kind,cost,p});paint();return true;
   }
   function recycle(p){
     if(session.phase==='fighting'){toast('Recycling is day work',2);return false;}
-    const back=refund(p);for(const [k,n] of Object.entries(back))S.mats[k]+=n;remove(p,'recycled');audio?.play?.('board',.6);
+    const back=refund(p);for(const [k,n] of Object.entries(back))S.mats[k]+=n;remove(p,'recycled');host.emit('shelterRecycle',{p});audio?.play?.('board',.6);
     toast(`Recycled · +${fmtMats(back)||'nothing'}`,1.6);paint();return true;
   }
   const live=()=>!!(K.debug?.getState?.().active&&api.getState?.().started&&!S.done);
@@ -323,15 +324,15 @@ export function installBuilding(api,S,ctx){
       const r=nearPiece(50,p=>p.hp<p.max);
       if(!r){const u=nearPiece(50,canGrade);if(!u)return false;const c=gradeCost(u.p);
         if(!afford(c)){toast(`Needs ${fmtMats(c)}`,2);return false;}
-        if(!regrade(u.p,(u.p.grade|0)+1))return false;pay(c);audio?.play?.('buy',.7);toast(`${pieceLabel(u.p)} · ${u.p.max} health`,1.6);host.emit('shelterUpgrade',{kind:u.p.kind,grade:u.p.grade,cost:c});paint();return true;}
+        if(!regrade(u.p,(u.p.grade|0)+1))return false;pay(c);audio?.play?.('buy',.7);toast(`${pieceLabel(u.p)} · ${u.p.max} health`,1.6);host.emit('shelterUpgrade',{kind:u.p.kind,grade:u.p.grade,cost:c,p:u.p});paint();return true;}
       const c=repairCost(r.p);
       if(!afford(c)){toast(`Needs ${fmtMats(c)}`,2);return false;}
-      pay(c);r.p.hp=Math.min(r.p.max,r.p.hp+r.p.max*fix());if(r.p.off){r.p.off=false;r.p.dyn.enabled=true;toast(`The ${PIECES[r.p.kind].label} is back online`,1.6);}shade(r.p);audio?.play?.('board',.6);host.emit('shelterRepair',{kind:r.p.kind,cost:c});paint();return true;}
+      const heal=r.p.max*fix();pay(c);r.p.hp=Math.min(r.p.max,r.p.hp+heal);if(r.p.off){r.p.off=false;r.p.dyn.enabled=true;toast(`The ${PIECES[r.p.kind].label} is back online`,1.6);}shade(r.p);audio?.play?.('board',.6);host.emit('shelterRepair',{kind:r.p.kind,cost:c,p:r.p,heal});paint();return true;}
   });
 
-  function swing(p,open=!p.open){   // a gate: open has no collider; it won't shut on a player
-    if(!open){const f=feet();if(f.x>p.box.min.x-16&&f.x<p.box.max.x+16&&f.z>p.box.min.z-16&&f.z<p.box.max.z+16){toast('Step out of the gateway',1.4);return false;}}
-    p.open=open;p.dyn.enabled=!open;setMatrix(p);audio?.play?.('board',.45);host.emit('shelterGate',{open});return true;
+  function swing(p,open=!p.open,force=false){   // a gate: open has no collider; it won't shut on a player (force: co-op sync)
+    if(!open&&!force){const f=feet();if(f.x>p.box.min.x-16&&f.x<p.box.max.x+16&&f.z>p.box.min.z-16&&f.z<p.box.max.z+16){toast('Step out of the gateway',1.4);return false;}}
+    p.open=open;p.dyn.enabled=!open;setMatrix(p);audio?.play?.('board',.45);host.emit('shelterGate',{open,p,force});return true;
   }
 
   // ---- zombies: one walking into a piece stops there and tears at it -----------------------------------------------
@@ -355,7 +356,7 @@ export function installBuilding(api,S,ctx){
     if(!api.getState?.().started)return;
     if(on){if(!live())setOn(false);else updateGhost();}
     if(on||warmBar)paintSoon();
-    if(!S.pieces.length){for(const z of enemies.list)z.shPrev=null;return;}
+    if(!S.pieces.length||S.client){for(const z of enemies.list)z.shPrev=null;return;}   // a guest's zombies are the host's: they bash there
     for(const z of enemies.list){
       const pos=z.root.position;
       if(z.ai||z.state!=='chase'||z.hop){z.shPrev=null;continue;}
@@ -373,5 +374,5 @@ export function installBuilding(api,S,ctx){
   host.on('warmHud',on2=>{warmBar=!!on2;if(on2){last={ok:false,why:'aim at the ground'};}lastBar='';paintBar();});
   host.on('reset',()=>{for(const p of [...S.pieces])remove(p,'reset');setOn(false);S.tier=1;});
   setTimeout(()=>{if(!S.done)toast(`Press ${kname(key('build','KeyB'))} to build · walls cost Scrap from the Core`,5);},9000);
-  return {pieces:S.pieces,add,remove,damage,check,shade,fixWhy,structures,swing,mat,feet,nearPiece,place:()=>place(),setOn,regrade,ring:()=>ringMesh.scale.setScalar(tier().radius),get on(){return on;},set kind(k){kind=k;},set rot(r){rot=r;},aim,recycle};
+  return {pieces:S.pieces,add,remove,damage,check,shade,fixWhy,structures,swing,mat,feet,nearPiece,place:()=>place(),setOn,regrade,bump:id=>{uid=Math.max(uid,id);},ring:()=>ringMesh.scale.setScalar(tier().radius),get on(){return on;},set kind(k){kind=k;},set rot(r){rot=r;},aim,recycle};
 }

@@ -13,6 +13,7 @@ import { installBuilding, TIERS } from './build.js';
 import { installTiers } from './tiers.js';
 import { installFixtures } from './fixtures.js';
 import { installRoles } from './roles.js';
+import { installCoop } from './coop.js';
 import { installDefences } from './defences.js';
 
 export const SHELTER_KEY='kino.mods.shelter';
@@ -52,6 +53,7 @@ export function installShelter(api,O){
   S.dbg.fx=installFixtures(api,S,{build:S.dbg.build,paint});   // step 5: Weapon Mounts, Perk Machines, Mystery Box, Pack-a-Punch (fixtures.js)
   S.dbg.def=installDefences(api,S,{build:S.dbg.build,paint});   // step 5: gates, spikes, fences, turrets, generators, MEDIC, RADIO (defences.js)
   S.dbg.roles=installRoles(api,S,{corePos,paint,pack:S.packMax});   // step 6: Scavenger, Engineer, Guard (roles.js)
+  S.dbg.coop=installCoop(api,S,{build:S.dbg.build,gather,tiers:S.dbg.tiers,def:S.dbg.def,roles:S.dbg.roles,paint});   // step 7: the host's Core, pool and pieces for everyone (coop.js)
   const GLOW=40*39.37*39.37,green=new THREE.Color(0x7cff4a),red=new THREE.Color(0xff3020);
   let flash=0;
 
@@ -89,7 +91,7 @@ export function installShelter(api,O){
   // ---- day walkers: a few roam by day, chasing players; they don't count toward a night -------------------------
   let walkT=4;
   function dayWalkers(dt){
-    if((walkT-=dt)>0)return;walkT=6+Math.random()*3;
+    if(S.client||(walkT-=dt)>0)return;walkT=6+Math.random()*3;   // a guest's zombies come from the host
     const alive=enemies.list.filter(z=>z.dayWalker&&z.state!=='dead').length;
     if(alive>=4+2*(players()-1))return;
     const ch=enemies.spawnChoices(player.getFeetPosition?.()??sp);if(!ch.length)return;
@@ -113,6 +115,7 @@ export function installShelter(api,O){
     host.emit('shelterDusk',{night:S.night});   // defences.js: generators burn their Fuel
   }
   function nightEnds(){   // dawn: the night cap ran out, so the rest of the horde falls back
+    if(S.client)return;   // the host removes them; the snapshot takes them here
     for(const z of [...enemies.list])if(!z.tempo&&z.state!=='dead')enemies.remove(z);
     session.spawned=session.total;
   }
@@ -120,7 +123,7 @@ export function installShelter(api,O){
     S.carry=S.capped?0:Math.min(60,Math.max(0,nightCap(S.night)-S.nightT));
     if(goal&&S.night>=goal){finish(true);return;}
     S.day=session.round;session.countdown=dayLen(S.day)+S.carry;
-    S.coreHp=Math.min(S.coreMax,S.coreHp+S.coreMax*.2);   // the rest is repaired with Scrap at the terminal (SHELTER app)
+    if(!S.client)S.coreHp=Math.min(S.coreMax,S.coreHp+S.coreMax*.2);   // the rest is repaired with Scrap at the terminal (SHELTER app)
     if(!S.pieces?.some(p=>p.kind==='ammo'))session.powerup?.('full_ammo');   // until the team has an Ammo Crate
     host.emit('shelterDawn',{night:S.night,day:S.day});   // gather.js refills the piles
     if(S.carry>=1)toast(`Held the night early · +${Math.round(S.carry)} s of daylight`,4);
@@ -231,12 +234,13 @@ export function installShelter(api,O){
     if($('menu-status'))$('menu-status').textContent=won?`Shelter held · ${goal} nights`:`Shelter lost · ${why} on night ${S.night}`;
     if($('results')){$('results').hidden=false;$('results').textContent=`${session.kills} kills · ${session.headshots} headshots · ${nights} night${nights===1?'':'s'} held`
       +(cheat?' · no record (cheats were used)':best!=null&&best>=nights&&!won?` · best ${best}`:nights>0?' · new best':'');}
-    host.emit('shelterEnd',{won,nights});
+    host.emit('shelterEnd',{won,nights,why});
     host.emit('gameOver',{round:session.round,kills:session.kills});
     api.announce?.(won?'SHELTER HELD':'SHELTER LOST',won?`${goal} NIGHTS SURVIVED`:String(why).toUpperCase(),6);
     paint();
   }
 
+  S.finish=finish;   // coop.js: the host's end, on a guest
   host.on('ready',()=>{collectLights();ensureWraps();paint();});
   host.on('reset',()=>{
     Object.assign(S,{day:1,night:0,coreHp:CORE_MAX,coreMax:CORE_MAX,project:null,nightT:0,carry:0,done:false,dark:0});lostSolo=false;flash=0;walkT=4;

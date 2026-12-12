@@ -44,8 +44,7 @@ export function installRoles(api,S,ctx){
   R.repairMul=()=>R.lv.eng>=2?2:1;
   R.turretMul=()=>R.lv.eng>=3?1.25:1;
   // ---- Guard: night damage and revive speed ------------------------------------------------------------------------------
-  const hurt0=enemies.hurt.bind(enemies);
-  enemies.hurt=(z,dmg,head,melee,cause,...rest)=>hurt0(z,R.lv.guard>=1&&session.phase==='fighting'&&!S.done&&cause!=='turret'&&cause!=='shelter'?dmg*1.15:dmg,head,melee,cause,...rest);
+  host.on('beforeEnemyDamage',e=>{if(!host.remoteDamage&&R.lv.guard>=1&&session.phase==='fighting'&&!S.done&&e.cause!=='turret'&&e.cause!=='shelter')e.amount*=1.15;});   // an event, not a wrap: a co-op guest's enemies.hurt is the multiplayer mod's; remoteDamage: a teammate's hit on the host
   const rate0=K.reviveRate;K.reviveRate=c=>(rate0?.(c)??1)*(R.lv.guard>=2?1/.7:1);
 
   // ---- the shield wave -------------------------------------------------------------------------------------------------------
@@ -56,15 +55,17 @@ export function installRoles(api,S,ctx){
     if(R.lv.guard<3||t-waveAt<WAVE.cool)return;
     if(hits.reduce((a,h)=>a+h[1],0)>=S.coreMax*WAVE.hit)wave();
   });
-  function wave(){
-    waveAt=session.time;hits.length=0;const zh=zombieHealth(session.round,data.rules);let n=0;
+  function wave(remote){   // remote: a guest's wave, raised on the host where the zombies are (coop.js)
+    if(!remote){waveAt=session.time;hits.length=0;}const zh=zombieHealth(session.round,data.rules);let n=0;
+    if(S.client){S.coop?.op?.({a:'wave'});n=enemies.list.filter(z=>alive(z)&&!z.thrall&&Math.hypot(z.root.position.x-corePos.x,z.root.position.z-corePos.z)<=WAVE.r).length;}
+    else
     for(const z of [...enemies.list]){if(!alive(z)||z.thrall)continue;const p=z.root.position,d=Math.hypot(p.x-corePos.x,p.z-corePos.z);if(d>WAVE.r)continue;
       const to=new THREE.Vector3(p.x-corePos.x,0,p.z-corePos.z);if(to.lengthSq()<1)to.set(1,0,0);to.setLength(Math.min(WAVE.r,d+WAVE.shove)).add(new THREE.Vector3(corePos.x,p.y,corePos.z));
       const a=p.clone(),b=to.clone();a.y+=40;b.y+=40;if(world.lineClear(a,b))p.copy(to);z.repath=0;
-      S.turretHit=true;hurt0(z,zh*.25,false,false,'shelter',false);S.turretHit=false;n++;
+      S.turretHit=true;enemies.hurt(z,zh*.25,false,false,'shelter',false);S.turretHit=false;n++;
       if(alive(z)){held.set(z,{until:session.time+WAVE.stun,at:p.clone(),scale:z.rig?.mixer?.timeScale??1});if(z.rig?.mixer)z.rig.mixer.timeScale=.15;z.vel=0;}}
     for(let i=0;i<8;i++){const a=i/8*Math.PI*2;K.fx?.bolt?.('ground',[corePos.x+Math.cos(a)*WAVE.r*.6,corePos.y-40,corePos.z+Math.sin(a)*WAVE.r*.6],{height:160,width:22,life:.5,color:0x7cff4a});}
-    audio?.play?.('explosion',.6);toast(`Shield wave · ${n} zombie${n===1?'':'s'} thrown back`,2.4);R.waves=(R.waves|0)+1;host.emit('shelterWave',{n});
+    audio?.play?.('explosion',.6);if(remote)return;toast(`Shield wave · ${n} zombie${n===1?'':'s'} thrown back`,2.4);R.waves=(R.waves|0)+1;host.emit('shelterWave',{n});
   }
   const eu=enemies.update.bind(enemies);
   enemies.update=function(dt,...a){const r=eu(dt,...a);
