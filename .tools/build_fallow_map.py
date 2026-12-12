@@ -742,10 +742,13 @@ room(-56, -56, -42, -44, 3.4, {'s': [(-49, 1.2, 'door', 0, 2.2, 95), (-53, 2.6, 
 flat_roof(-56.15, -56.15, -41.85, -43.85, 3.4, 'concrete', WHITE, .45, 'paint', C['red'])
 text('STORE', .55, X((-49, 3.95, -43.68)), C['cream'], depth=.04)
 cbox('wood', -52, -49, 4, 1.0, 1, lin((.75, .65, .55)), col=True); cbox('paint', -52, -49, 4.1, .05, 1.1, C['cream'], y0=1.0)
-cbox('paint', -45, -53, 1.6, 2, .8, lin((.9, .9, .9)), col=True); box('glass', (-45.75, .2, -52.62), (-44.25, 1.85, -52.58), C['glass'])
 for k, x in enumerate((-55.3, -55.3)):
     cbox('paint', x, -51 + k * 3, .8, 1.8, 2.4, C['steel'], col=True)
 crate(-43.2, -55, s=.8); barrel(-43, -45.2, mat='paint', color=C['blue'])
+# the shop floor: shelf units (picked over), the drinks cooler, a magazine rack, tins on the counter (kit furniture)
+prop('gondola', -48, -54.5, 90, col=(.9, 1.6, 2)); prop('gondola', -47.5, -51.5, 0, col=(.9, 1.6, 2))
+prop('cooler', -44.6, -53, -90, col=(.7, 2.2, 1.4)); prop('rack', -55.2, -45.3, 0, col=(.4, 1.3, .7))
+prop('cans', -52.6, -49, 180, y=1.05); prop('cans', -51, -49.2, 170, y=1.05)
 # the tall price sign at the corner, facing along the road (seen from the square)
 for dz in (-.6, .6): cyl('paint', .12, .12, 9.2, 8, C['steel'], X((-28, 0, -14.6 + dz)), caps=(False, True))
 col_box((-28.2, 0, -15.4), (-27.8, 6, -13.8))
@@ -778,6 +781,12 @@ box('wood', (-51, 0, 23.6), (-43, .3, 25.85), lin((.75, .66, .56)), col=True); b
 for x in (-50.8, -43.2): cyl('paint', .07, .07, 2.6, 6, C['trim'], X((x, .3, 23.8)), caps=(False, False)); col_cbox(x, 23.8, .16, 2.9, .16)
 hexa('tin', [(-51.3, 2.75, 23.3), (-42.7, 2.75, 23.3), (-42.7, 3.0, 25.85), (-51.3, 3.0, 25.85), (-51.3, 2.85, 23.3), (-42.7, 2.85, 23.3), (-42.7, 3.1, 25.85), (-51.3, 3.1, 25.85)], lin((.6, .68, .62)))
 crate(-43.5, 31, s=.7, col=False)   # (the Parts crate pile stands here; this is only a box under it)
+# house A inside: a living room (west) and a kitchen (east) either side of the partition (kit furniture)
+prop('rug', -50.5, 28.9, 0, y=.03, tint_c=lin((.55, .3, .25))); prop('sofa', -50.5, 27.0, -90, tint_c=lin((.45, .5, .38)), col=(.85, .9, 2))
+prop('tv', -50.5, 30.6, 90, col=(.6, 1, .9)); prop('bookcase', -53.7, 36.8, 0, col=(.32, 1.8, .9))
+prop('counter', -45, 37.68, 90, tint_c=lin((.85, .82, .7)), col=(.64, .9, 1.84)); prop('fridge', -46.5, 37.6, 90, tint_c=lin((.92, .9, .84)), col=(.7, 1.65, .7))
+prop('stove', -43.4, 37.65, 90, tint_c=lin((.88, .86, .8)), col=(.6, 1.08, .6))
+prop('table', -43.5, 34.6, 0, col=(1.4, .76, .85)); prop('chair', -43.9, 33.85, -90); prop('chair', -43.1, 35.35, 90)
 # house B: clapboard, ridge along z, a porch on the east
 room(-34, 34, -22, 48, 3.2, {'e': [(40, 1.1, 'door', 0, 2.15, 95, lin((.25, .35, .5))), (45, 1.4, 'window'), (36.5, 1.4, 'window')],
                              'n': [(-30, 1.4, 'window'), (-25, 1.4, 'boarded')], 's': [(-28, 1.1, 'door', 0, 2.15, 70)], 'w': [(38, 1.4, 'broken'), (44, 1.4, 'window')]},
@@ -789,7 +798,11 @@ GRIME[0] = False
 box('wood', (-21.85, 0, 37), (-19.6, .3, 44), lin((.75, .66, .56)), col=True); box('wood', (-19.6, 0, 39), (-19, .15, 41), lin((.7, .6, .5)), col=True)
 for z in (37.2, 43.8): cyl('paint', .07, .07, 2.8, 6, C['trim'], X((-19.8, .3, z)), caps=(False, False)); col_cbox(-19.8, z, .16, 3.1, .16)
 hexa('tin', [(-19.4, 2.95, 36.7), (-19.4, 2.95, 44.3), (-21.85, 3.2, 44.3), (-21.85, 3.2, 36.7), (-19.4, 3.05, 36.7), (-19.4, 3.05, 44.3), (-21.85, 3.3, 44.3), (-21.85, 3.3, 36.7)], lin((.62, .5, .42)))
-for k in range(3): cbox('wood', -30.5 + k * .9, 46.5, .8, .45 + k * .1, .6, lin((.8, .7, .58)))   # old furniture
+# house B inside: a bed and wardrobe at the back, a sitting room and a table by the side door (kit furniture)
+prop('bed', -32.75, 35.0, 0, tint_c=lin((.35, .42, .6)), col=(2.1, .6, 1)); prop('wardrobe', -23.0, 34.45, -90, col=(.62, 2, 1.04))
+prop('rug', -31.5, 41.5, 90, y=.03, tint_c=lin((.3, .38, .5))); prop('sofa', -33.4, 41.5, 0, tint_c=lin((.6, .35, .3)), col=(.85, .9, 2))
+prop('tv', -30.5, 41.5, 180, col=(.6, 1, .9)); prop('bookcase', -24, 47.6, 90, col=(.32, 1.8, .9))
+prop('table', -24.8, 42.6, 90, col=(1.4, .76, .85)); prop('chair', -25.55, 42.6, 0); prop('chair', -24.05, 42.6, 180)
 # the red shed at the back of house A's garden
 room(-59.5, 44.5, -55.5, 49.5, 2.4, {'e': [(47, 1.0, 'door', 0, 2.0, 60, C['barn'])]}, 'siding', C['barn'], innc=lin((.7, .62, .55)), t=.12)
 r_s = gable_roof(-59.5, 44.5, -55.5, 49.5, 2.4, 'z', 28, 'tin', lin((.7, .7, .7)), oh=.3)
@@ -1097,7 +1110,7 @@ tr = random.Random(9)
 for i in range(70):   # trees in the fields outside the wall
     for _ in range(20):
         a = tr.uniform(0, 2 * math.pi); d = tr.uniform(72, 104); x, z = math.cos(a) * d, math.sin(a) * d
-        if abs(x) > 9 and abs(z) > 9 and not in_field(x, z) and all(math.hypot(x - m[1][0], z - m[1][2]) > 6 for m in markers): break
+        if abs(x) > 9 and abs(z) > 9 and max(abs(x), abs(z)) > 66 and not in_field(x, z) and all(math.hypot(x - m[1][0], z - m[1][2]) > 6 for m in markers): break
     tree(x, z, tr.uniform(6, 10), seed=100 + i, col=False)
 for i in range(16):   # windbreaks of trees further out, the horizon's tree line
     a = 2 * math.pi * (i + tr.uniform(-.3, .3)) / 16; d = tr.uniform(130, 190)
@@ -1106,7 +1119,7 @@ for i in range(16):   # windbreaks of trees further out, the horizon's tree line
         if abs(x) > 9 and abs(z) > 9: tree(x, z, tr.uniform(9, 14), seed=300 + i * 10 + k, col=False, y0=max(0, far_h(x, z)))
 for i in range(12):   # hay bales
     a = tr.uniform(0, 2 * math.pi); d = tr.uniform(68, 90); x, z = math.cos(a) * d, math.sin(a) * d
-    if abs(x) < 9 or abs(z) < 9 or in_field(x, z): continue
+    if abs(x) < 9 or abs(z) < 9 or max(abs(x), abs(z)) < 66 or in_field(x, z): continue   # outside the wall's square (a radius alone put trees and bales in the gas station's shop on the diagonals)
     if i % 3 == 2:   # a short stack of square bales
         y0 = tr.uniform(0, 360)
         for k, (u, w, h) in enumerate(((-.52, 0, 0), (.52, 0, 0), (0, .05, .42))): prop('balesq', *X((x, 0, z), y0).p((u, h, w))[::2], yaw=y0 + tr.uniform(-6, 6), y=h)
