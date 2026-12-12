@@ -192,13 +192,14 @@ export default async function setup(api){
 
   // ---- projectiles ---------------------------------------------------------------------
   const frags=[];
+  const lit=m=>{window.kino.lighting?.tag?.(m);for(const x of [m.material].flat())if(x)window.kino.mapLight?.patch?.(x);};   // a new sphere's material patched before its first draw: the map light volume's own sweep runs once a second, so the first frag compiled an unpatched program (Gorod Krovi, 2026-12-12)
   function launch(h){
     if(WHOOSH)audio.play(WHOOSH,.6);
     if(h.id==='frag_grenade_zm'&&window.kino.fragSwap?.(h))return;   // a map's own grenade in the frag slot throws itself (Gorod Krovi: Widow's Wine web grenades, gorod-krovi/widows.js)
     if(h.id==='frag_grenade_zm'){
       const fuse=Math.max(.05,(frag.fuseTime??3.5)-(session.time-h.pinAt));
       const mesh=fragMesh?cloneSkinned(fragMesh):new THREE.Mesh(new THREE.SphereGeometry(3.5,8,6),new THREE.MeshStandardMaterial({color:0x4a5039,roughness:.8}));
-      const dir=camera.getWorldDirection(new THREE.Vector3());mesh.position.copy(camera.position).addScaledVector(dir,12);scene.add(mesh);
+      const dir=camera.getWorldDirection(new THREE.Vector3());mesh.position.copy(camera.position).addScaledVector(dir,12);scene.add(mesh);lit(mesh);
       const far=window.kino.throwRange?.()??1;   // Quarterback
       frags.push({mesh,velocity:dir.multiplyScalar(560*far).add(new THREE.Vector3(0,150*far,0)),life:fuse,spin:new THREE.Vector3(Math.random()*9,Math.random()*9,0),sticky:aug('frag.sticky')>0});
     }else if(h.id==='zombie_cymbal_monkey'){session.equipmentLeft=0;features.throwMonkey?.();session.equipmentLeft=99;}
@@ -218,7 +219,7 @@ export default async function setup(api){
       if(aug('frag.fire')){const down=world.raycast(new THREE.Ray(at.clone(),new THREE.Vector3(0,-1,0)),0,200);fx.fire(down?at.clone().setY(at.y-down.distance):at,aug('frag.fire'),5,R*.4);}}
     for(let i=0;i<aug('frag.cluster');i++){   // bomblets scatter from the blast and go off a moment later
       const a=Math.random()*Math.PI*2,sp=180+Math.random()*120,mesh=new THREE.Mesh(new THREE.SphereGeometry(2,6,4),new THREE.MeshStandardMaterial({color:0x4a5039,roughness:.8}));
-      mesh.position.copy(at).add(new THREE.Vector3(0,8,0));scene.add(mesh);
+      mesh.position.copy(at).add(new THREE.Vector3(0,8,0));scene.add(mesh);lit(mesh);
       frags.push({mesh,velocity:new THREE.Vector3(Math.cos(a)*sp,220+Math.random()*80,Math.sin(a)*sp),life:.6+Math.random()*.4,spin:new THREE.Vector3(9,9,0),mini:true});}
   }
 

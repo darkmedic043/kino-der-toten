@@ -167,7 +167,7 @@ export function setupSun(api, { key, dir, regions = [], sky = null }) {
 
   // ---- redraws ----------------------------------------------------------------------------------------------------
   let again = 0, sig = '', stats = { static: 0, staticMs: 0, dyn: 0 };
-  let want = false, lastStatic = -1e9;
+  let want = false, lastStatic = -1e9, warming = false;
   function redraw() { key.shadow.needsUpdate = true; want = true; }
   const regionAt = p => { for (let i = 0; i < boxes.length; i++) { const b = boxes[i]; if (p.x >= b.min.x - 500 && p.x <= b.max.x + 500 && p.z >= b.min.z - 500 && p.z <= b.max.z + 500) return i; } return area < 0 ? 0 : area; };
   fit(regionAt(camera.position));
@@ -184,7 +184,7 @@ export function setupSun(api, { key, dir, regions = [], sky = null }) {
     if (key.castShadow && key.shadow.needsUpdate && lights.includes(key)) {
       const t0 = performance.now(), ic = globalThis.kino?.instanceCull; want = false; lastStatic = t0;
       ic?.restore?.();   // every batched prop, not just the ones the camera keeps (the map is drawn once for the whole area)
-      const keep = staticRoot.children; staticRoot.children = keep.concat(bakeList());
+      const keep = staticRoot.children; staticRoot.children = keep.concat(warming ? warmList() : bakeList()); warming = false;
       base.call(this, [key], staticRoot, cam);
       staticRoot.children = keep; stats.baked = baked.size;
       ic?.reapply?.();   // back to what the camera keeps, before this frame's main draw
@@ -197,8 +197,13 @@ export function setupSun(api, { key, dir, regions = [], sky = null }) {
   // the engine's shader warm-up draws both maps (their depth programs), with the hidden things it shows for the
   // compile: the static map is drawn again a few seconds into play
   host.on('warm', () => { batches(); refresh(); redraw(); again = 3; });
+  // the engine's shadow-only draw with every caster shown (2026-12-12): the static map's depth programs compile at load, not
+  // 3 s into play; props at rest are only baked in later (bakeList, the culler's groups form after the warm-up), so that
+  // draw takes every dynamic root that may be baked (window boards, quest props, booths, perk machines)
+  const warmList = () => dynRoot.children.filter(c => !NEVER.test(c.name || ''));
+  host.on('warmShadows', () => { batches(); refresh(); redraw(); warming = true; });
   host.on('update', dt => {
-    dt = Math.min(dt || .016, .1);
+    dt = Math.min(dt || .016, .1); warming = false;
     if (dyn.castShadow) placeDyn();
     const slow = (timer - dt) <= 0; if (baked.size || slow) bakeCheck(slow, performance.now());
     if ((timer -= dt) <= 0) { timer = 1; batches(); refresh();

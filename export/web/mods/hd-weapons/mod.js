@@ -36,6 +36,7 @@ export default async function setup(api){
   if(!renderer||!viewScene)return;
   const done=new Set(),uploaded=new Set();let busy=null;
   const nextFrame=()=>new Promise(r=>{const t=setTimeout(r,120);requestAnimationFrame(()=>{clearTimeout(t);r();});});
+  let viewTarget;const before=viewScene.onBeforeRender;viewScene.onBeforeRender=function(r,s,c,t){viewTarget=t;return before.apply(this,arguments);};   // where the weapon scene is really drawn (the composer's buffer: linear, no tone mapping; null = the canvas)
   // Fetch models and animations, then compile with the weapon scene's own
   // lights (out of sight) and upload textures, in one batch.
   // upload=false (the load-time batch) skips texture uploads: every gun's HD
@@ -47,10 +48,14 @@ export default async function setup(api){
     const anims=[...new Set(defs.flatMap(d=>Object.values({...d.animations,...(d.leftAnimations??{})})))];
     const [roots]=await Promise.all([Promise.all(models.map(u=>loadModel(u).catch(()=>null))),...anims.map(u=>loadAnimation(u).catch(()=>null))]);
     const holder=new THREE.Group();holder.position.set(0,-5000,0);for(const r of roots)if(r)holder.add(r);
-    viewScene.add(holder);
-    try{await renderer.compileAsync(viewScene,camera);}
-    catch(e){console.warn('[preload]',ids,e);}
-    viewScene.remove(holder);
+    // Only the holder, with the weapon scene's lights, into the weapon scene's own target (2026-12-12): compiling the whole
+    // view scene for the canvas built a canvas copy (sRGB + ACES) of every hidden view object (knife, gloves, grenades,
+    // shield glass...) that is never drawn: 17 programs on Gorod Krovi a few seconds into play, a freeze each on D3D11.
+    // Before the weapon scene's first draw (the load-time batch) the target is unknown: the engine's warmWeapons and
+    // warmShaders compile those guns in the right target.
+    if(viewTarget!==undefined){const previous=renderer.getRenderTarget();let ready;renderer.setRenderTarget(viewTarget);
+      try{ready=renderer.compileAsync(holder,camera,viewScene);}catch(e){console.warn('[preload]',ids,e);}finally{renderer.setRenderTarget(previous);}   // compile() picks the programs at once; only the wait is async
+      try{await ready;}catch(e){console.warn('[preload]',ids,e);}}
     // The textures go up one a frame, with the holder out of the scene (2026-11-22): all of a gun's in one loop was 250-300 MB
     // in a single frame, the 80-110 ms hitch of every box spin and wall gun on the client log. A gun taken before the
     // last one is up uploads the rest when drawn, as before.

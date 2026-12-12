@@ -455,3 +455,44 @@ Not explained: a 3.7 s stall with the Gambler's ante wheel open and a 3.0 s one 
 same minute of one Kino match (11-21): no program, upload or long script in either (`mt` = the gap), so they look like
 the GPU process or the driver, as in the 10-29 trace work. A `MeshDepth:` program for the terminal booth's coolant on
 Gorod Krovi shared a long task with the charm chain; it did not reproduce on the light copy.
+
+## Programs compiled a few seconds into play on Gorod Krovi (2026-12-12)
+
+Seen with Shelter on (322 programs at Ready, 344 a few seconds later), but not caused by it: plain Gorod Krovi did the
+same (318 → 340) within 4 s of Ready, before any round change, knife, grenade or weapon switch. Two causes, found by
+hooking `renderer.info.programs.push` and logging the stack, the render target and the material at each new program
+(`scratch/latepro/probe*.js`):
+
+- **17: the HD weapon preload** (`mods/hd-weapons/mod.js`, run near a wall buy and on box spins) compiled the whole view
+  scene with `compileAsync(viewScene, camera)` while the canvas was the render target. The view scene is really drawn
+  into the composer's buffer (linear colour, no tone mapping), so every hidden view object (marine gloves, knife,
+  grenades, monkey bomb, spider mine, gauntlet, shield glass, charm chain, perk bottle) got a second, canvas program
+  (`srgb` + ACES, key fields 4 and 47) that is never drawn. Now the preload compiles only its own holder, with the view
+  scene's lights (`compileAsync(holder, camera, viewScene)`), into the target the view scene was last drawn into
+  (recorded by a `viewScene.onBeforeRender` wrapper). Before the first view draw (the load-time batch) it compiles
+  nothing: `warmWeapons` + `warmShaders` compile those guns in the right target.
+- **5: Gorod Krovi's static sun map** (`mods/gorod-krovi/sun.js`) draws only when the mod asks for it (`want`). The
+  warm-up's dry first draw, with every drawable hidden, used up that request, so the map was first drawn with its
+  casters 3 s into play, compiling their depth programs then (the instanced crates, the merged bridge metal, the
+  skinned Quick Revive machine and strike banner, the back-sided window boards). The engine now ends the warm draw with
+  `warmShadowMaps()`: it emits `warmShadows`, asks for every shadow map, and renders the world once with a camera
+  looking at nothing, while the hidden objects are still shown, so only the shadow passes draw. sun.js answers
+  `warmShadows` with `redraw()`, and that one static draw also takes every dynamic root that may later be baked into
+  the map (window boards, the net console...: the visibility culler's groups only form after the warm-up, so
+  `bakeList()` is empty then; without them 2 programs were still left for the first baked draw). **A mod that gates a
+  shadow map on its own schedule must listen to `warmShadows`.**
+- **1 more, at the first grenade** (not part of the 22): the thrown sphere gets a new `MeshStandardMaterial` per throw,
+  and on a map with a light volume (`map-volume.js`) the volume's patch comes from a sweep that runs once a second, so
+  the first frames drew it unpatched (a program differing only in `customProgramCacheKey`, without `|maplight+sun`).
+  engine.js `throwGrenade` and throwables' frags and bomblets now call `kino.lighting.tag(mesh)` and
+  `kino.mapLight.patch(material)` as they add the mesh. **Rule: a mesh with a new material added in play on a
+  light-volume map patches it itself (`kino.mapLight?.patch?.(m)`), or reuses a material that was in the warm-up.**
+
+Result on the light copy (phone profile, so `warmWeapons` is off): plain Gorod Krovi 318 at Ready → 340 a few seconds
+in before, 324 → 324 after (idle, knife, grenade, weapon switch, spawns, round 2); Shelter 322 → 344 before, 331 → 331
+after (night start included). The 17 canvas copies are simply gone; the depth programs moved to the load. Renderer peak
+1.87-1.93 GB, as before. Still late in that test: `mc/mtl_clan_tag` when a wall gun is given by the debug handle, which
+the desktop profile's `warmWeapons` covers (not run here: it does not fit the memory cap).
+
+Generic check for a new map: a program compiled after Ready whose key differs from an existing one only in `4:` and
+`47:` (output colour space, tone mapping) was compiled for the wrong render target.

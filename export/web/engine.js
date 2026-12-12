@@ -347,7 +347,7 @@ function throwGrenade(){
   if(session.claymoresOwned)return features.placeClaymore();   // one lethal slot: Claymores replace the frags (kino-session.js)
   if(session.tripsOwned)return window.kino.lethalExtra?.quick?.();   // Trip Mines (mods/bo3-equipment): a quick throw from the controller/touch button
   if(!active||session.grenades<=0||session.busy||blocked())return false;session.grenades--;
-  const mesh=new THREE.Mesh(new THREE.SphereGeometry(3.5,8,6),new THREE.MeshStandardMaterial({color:0x4a5039,roughness:.8}));mesh.position.copy(camera.position);scene.add(mesh);grenades.push({mesh,velocity:camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(480).add(new THREE.Vector3(0,140,0)),life:3});
+  const mesh=new THREE.Mesh(new THREE.SphereGeometry(3.5,8,6),new THREE.MeshStandardMaterial({color:0x4a5039,roughness:.8}));mesh.position.copy(camera.position);scene.add(mesh);window.kino.lighting?.tag?.(mesh);window.kino.mapLight?.patch?.(mesh.material);grenades.push({mesh,velocity:camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(480).add(new THREE.Vector3(0,140,0)),life:3});   // lighting tags and the map light volume patch before the first draw: the volume's own sweep is once a second, so the first throw compiled an unpatched program (2026-12-12)
 }
 
 // ---- shared interactions (maps decide what is where; these decide what it does) --------------
@@ -811,6 +811,16 @@ async function compileSliced(s,cam,target,breathe){
   const previous=renderer.getRenderTarget();renderer.setRenderTarget(target);
   try{await renderer.compileAsync(s,cam);}finally{renderer.setRenderTarget(previous);}
 }
+// Every shadow map drawn once more with every caster shown (the hidden ones too, at this point of warmShaders) and the main
+// pass looking at nothing (2026-12-12). A map a mod redraws only on its own schedule never drew in the slices, so its
+// casters' depth programs compiled in play: Gorod Krovi's static sun map, 5 programs 3 s in (instanced crates, skinned
+// perk machine and banner, back-sided boards). A mod that gates a map listens to 'warmShadows' and lets the next draw through.
+function warmShadowMaps(target){   // (the camera is made here, not at module level: the load calls warmShaders before this part of the module has run)
+  const nowhere=new THREE.PerspectiveCamera(1,1,1,2);nowhere.position.set(0,-1e7,0);nowhere.lookAt(0,-2e7,0);nowhere.updateMatrixWorld();
+  mods.emit('warmShadows');nowhere.layers.mask=camera.layers.mask;
+  renderer.shadowMap.needsUpdate=true;scene.traverse(o=>{if(o.isLight&&o.castShadow&&o.shadow)o.shadow.needsUpdate=true;});
+  const previous=renderer.getRenderTarget();renderer.setRenderTarget(target);try{renderer.render(scene,nowhere);}finally{renderer.setRenderTarget(previous);}
+}
 async function warmShaders(waitGpu=false){
   const t0=performance.now(),targets=new Map(),draw=renderer.render,later=new THREE.Group(),sliced=waitGpu&&!NO_SLICE,canvas=renderer.domElement;
   let slice=performance.now(),breaths=0,lap=performance.now();let lapProgs=renderer.info.programs?.length??0;const laps=[],mark=name=>{const t=performance.now(),p=renderer.info.programs?.length??0;laps.push(name+' '+Math.round(t-lap)+(p!==lapProgs?' p'+p:''));lapProgs=p;lap=t;};const breathe=async force=>{if(!sliced||!force&&performance.now()-slice<sliceMs())return;await breath();breaths++;slice=performance.now();};   // p<n> in a lap: the program count after a step that made programs
@@ -888,6 +898,7 @@ async function warmShaders(waitGpu=false){
           await breathe(true);}}
         finally{s.matrixWorldAutoUpdate=autoMatrix;for(const o of mine)o.visible=true;mark(`${s===viewScene?'view':'world'} draw ${mine.length} in ${draws}`);}}}
       finally{renderer.setRenderTarget(previous);for(const o of culled)o.frustumCulled=true;for(const [m,k,v] of swapped)m[k]=v;for(const b of blank.values())b.dispose();
+        if(targets.has(scene))try{warmShadowMaps(targets.get(scene));}catch(e){console.warn('[warm-shaders] shadows',e);}
         // the slices left every shadow map holding only the last part: redraw them all on the first real frame (2026-11-05,
         // user: Kino far too bright until a door is bought; the day sun's map only refreshes on a door or the power)
         renderer.shadowMap.needsUpdate=true;for(const s of [scene,viewScene])s.traverse(o=>{if(o.isLight&&o.castShadow&&o.shadow)o.shadow.needsUpdate=true;});}
