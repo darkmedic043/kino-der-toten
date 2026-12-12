@@ -226,6 +226,15 @@ def tuft(n=256):
                     img[yy, px, :3] = c * (.55 + .45 * t); img[yy, px, 3] = 1
     return img
 
+def chain(n=256, per=8, wire=3.2):   # chain-link mesh (RGBA): galvanised wire diamonds, 8 across the tile, the rest see-through
+    y, x = np.mgrid[0:n, 0:n].astype(float); p = n / per
+    a = np.abs(((x + y) % p) - p / 2); b = np.abs(((x - y) % p) - p / 2)   # distance to the two diagonal wire sets
+    d = np.minimum(p / 2 - a, p / 2 - b)
+    alpha = ss(wire + 1, wire - .5, d)
+    shade = .72 + .28 * ss(wire, 0, d) + .1 * (fbm(n, 4, 3, 171) - .5)
+    img = np.zeros((n, n, 4)); img[..., :3] = shade[..., None] * col((.78, .8, .8)); img[..., 3] = alpha
+    return img
+
 def flat(n=8): return np.ones((n, n, 3))
 
 def save(arr, path, png=False):

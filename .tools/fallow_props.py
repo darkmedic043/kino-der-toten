@@ -159,10 +159,10 @@ def k_cardboard(w=.6, d=.45, h=.42):
     displace(ob, .012, 3, 1)
     return part(ob, uv_box({'side': ('kit', 'cardboard'), 'top': ('kit', 'cardboard')}, (-w / 2, -d / 2, 0), (w / 2, d / 2, h)), 'kit', smooth=40)
 
-DRUM = [(0, .02), (.27, .02), (.29, 0), (.302, .012), (.296, .035), (.288, .05), (.288, .285), (.3, .295), (.3, .315), (.288, .325),
-        (.288, .565), (.3, .575), (.3, .595), (.288, .605), (.288, .85), (.3, .868), (.306, .884), (.292, .892), (.276, .876), (0, .876)]
+DRUM = [(0, .02), (.27, .02), (.296, .02), (.288, .05), (.288, .29), (.3, .305), (.288, .32),
+        (.288, .57), (.3, .585), (.288, .6), (.288, .85), (.304, .88), (.276, .876), (0, .876)]  # 14 points, 14 sides: ~360 triangles (was ~690)
 def k_drum():
-    ob = lathe('drum', DRUM, 18)
+    ob = lathe('drum', DRUM, 14)
     top = lambda n, p: abs(n.z) > .75 and min(q.z for q in p) > .8 or (n.z < -.75 and max(q.z for q in p) < .06)
     return part(ob, uv_split(top, uv_disc('kitm', 'drumtop', .3), uv_cyl('kitm', 'drum', 0, .89)), 'kitm', tinted=True, smooth=40)
 

@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT / '.tools'))
 import fallow_textures as TX
 
 ARGS = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-OUT = ROOT / 'export/web/mods/maps/fallow/fallow.glb'
+OUT = pathlib.Path(ARGS[ARGS.index('--out') + 1]).resolve() if '--out' in ARGS else ROOT / 'export/web/mods/maps/fallow/fallow.glb'   # --out: a scratch copy while iterating (piles.json goes beside it)
 THUMB = ROOT / 'export/web/mods/maps/thumbs/fallow.jpg'
 TEXDIR = ROOT / 'scratch/fallow-tex'
 SAMPLES = int(ARGS[ARGS.index('--samples') + 1]) if '--samples' in ARGS else 96
@@ -77,6 +77,7 @@ MATS = {
     'shingle': ('shingle', 'shingle_n', 2.6, .9, 0), 'hazard': ('hazard', None, .9, .7, 0),
     'foliage': ('foliage', None, 2, .9, 0), 'tuft': ('tuft', None, 1, .9, 0),
     'rubber': (None, None, 1, .85, 0), 'glass': (None, None, 1, .12, .3), 'flat': (None, None, 1, .7, 0),
+    'lampbulb': (None, None, 1, .4, 0), 'chain': ('chain', None, 1.2, .6, .6),   # lampbulb: every lamp's glowing part (the lighting switches it on at night); chain: see-through chain-link
 }
 TILE = {k: v[2] for k, v in MATS.items()}
 
@@ -84,8 +85,8 @@ TILE = {k: v[2] for k, v in MATS.items()}
 B = {}
 CH = 40
 def bucket(mat, c):
-    if max(abs(c[0]), abs(c[2])) > 125: k = (mat, 100 + int(math.floor(c[0] / 250)), 100 + int(math.floor(c[2] / 250)))   # past the ground square: big cells (the hills and windbreaks)
-    else: k = (mat, int(math.floor((c[0] + 120) / CH)), int(math.floor((c[2] + 120) / CH)))
+    if max(abs(c[0]), abs(c[2])) > 150: k = (mat, 100 + int(math.floor(c[0] / 250)), 100 + int(math.floor(c[2] / 250)))   # past the ground square: big cells (the hills and windbreaks)
+    else: k = (mat, int(math.floor((c[0] + 160) / CH)), int(math.floor((c[2] + 160) / CH)))
     b = B.get(k)
     if b is None: b = B[k] = {'p': [], 'n': [], 't': [], 'c': [], 'i': [], 'd': {}}
     return b
@@ -151,6 +152,9 @@ def cbox(mat, x, z, w, h, d, color=WHITE, yaw=0, y0=0, col=False, **kw):   # cen
 
 def col_box(lo, hi, xf=I): COL.append([xf.p(p) for p in corners(lo, hi)])
 def col_cbox(x, z, w, h, d, yaw=0, y0=0): col_box((-w / 2, 0, -d / 2), (w / 2, h, d / 2), X((x, y0, z), yaw))
+DOORS = []    # every doorway: (world centre at the floor, outward normal, width, 'enter' = walk through / 'outer' = a door drawn on a closed shell)
+PLACED = []   # every kit copy: (name, footprint quad [(x, z) * 4], y bottom, y top), collision or not (the door check sees what players see)
+TRUNKS = []   # tree trunks without collision (x, z)
 
 def cyl(mat, r0, r1, h, sides, color=WHITE, xf=I, caps=(False, True), y0=0, smooth=True, col=False, arc=None):
     """A frustum along local +y from y0 to y0 + h (sides >= 3)."""
@@ -249,7 +253,10 @@ def text_tris(s, size, depth):
     _TXT[key] = tris; return tris
 
 def text(s, size, xf, color, depth=.05, mat='flat'):
-    """Letters facing local +z, centred on the placement's origin."""
+    """Letters facing local +z, centred on the placement's origin (depth <= 0.02: flat letters, front face only)."""
+    if depth <= .021:
+        for pts, n in text_tris(s, size, 0): poly(mat, pts, color, xf, hint=(0, 0, 1))
+        return
     for pts, n in text_tris(s, size, depth):
         poly(mat, pts, color, xf, hint=n)
 
@@ -275,14 +282,14 @@ C = {k: lin(v) for k, v in {
 }.items()}
 
 # ---- ground ----------------------------------------------------------------------------------------------------------
-GROUND = 110
+GROUND = 140
 def gnoise(x, z):
     return (math.sin(x * .061 + 1.3) * math.cos(z * .047 - .4) + .6 * math.sin(x * .13 - z * .11 + 2) + .35 * math.sin(z * .23 + x * .05)) / 1.95
 def ground_col(x, z):
     r = max(abs(x), abs(z)); g = gnoise(x, z)
     c = (.95 + .05 * g, .93 + .06 * g, .85 + .05 * g)
-    if r > 64:   # the fallow fields outside the wall: golden
-        k = min(1, (r - 64) / 6); c = lerp(c, (1, .9, .58), k * (.75 + .25 * g))
+    if r > 119:   # the fallow fields outside the wall: golden
+        k = min(1, (r - 119) / 6); c = lerp(c, (1, .9, .58), k * (.75 + .25 * g))
     return c
 S = 5
 for i in range(-GROUND, GROUND, S):
@@ -293,7 +300,7 @@ for i in range(-GROUND, GROUND, S):
         b['i'] += (base, base + 2, base + 1, base, base + 3, base + 2)
 col_box((-GROUND, -1, -GROUND), (GROUND, 0, GROUND))
 def far_h(x, z):   # the land past the ground square: flat at its edge, rising to low rolling hills by 300-700 m (the camera sees 760 m)
-    d = max(abs(x), abs(z)); t = min(1, max(0, (d - 118) / 160)); t = t * t * (3 - 2 * t)
+    d = max(abs(x), abs(z)); t = min(1, max(0, (d - 142) / 160)); t = t * t * (3 - 2 * t)
     if t <= 0: return -.06
     a = math.atan2(z, x)
     hill = .5 + .5 * (math.sin(a * 3 + 1.1) * .55 + math.sin(a * 7 - .4 + d * .004) * .3 + math.sin(a * 13 + d * .011) * .15)
@@ -302,7 +309,7 @@ def far_h(x, z):   # the land past the ground square: flat at its edge, rising t
 def far_col(x, z, y):
     g = gnoise(x * .3, z * .3); c = lerp((1, .9, .6), (.82, .86, .56), max(0, min(1, .5 + .5 * g)))   # stubble gold and patches of green
     return lin(lerp(c, (.86, .9, .82), min(1, max(0, y - 14) / 30) * .5))   # hilltops paler, as if further in the haze
-FAR_D = [GROUND, 122, 138, 158, 182, 212, 250, 296, 350, 412, 482, 560, 650, 760, 1200]
+FAR_D = [GROUND, 152, 166, 182, 212, 250, 296, 350, 412, 482, 560, 650, 760, 1200]
 FAR_T = 28
 for k in range(4):   # far fields to the horizon round the ground square (no collision: nobody gets past the wall)
     xf = X((0, 0, 0), 90 * k)
@@ -343,15 +350,15 @@ for a in range(-GROUND, GROUND, 10):
         q = [(a, 0, -5), (a + 10, 0, -5), (a + 10, 0, 5), (a, 0, 5)] if horiz else [(-5, 0, a), (5, 0, a), (5, 0, a + 10), (-5, 0, a + 10)]
         if -20 <= a < 20 and True: pass
         poly('asphalt', q, hint=(0, 1, 0))
-for k in range(-100, 101, 4):
-    if abs(k) > 21:
+for k in range(-116, 117, 4):
+    if abs(k) > 21 and abs(abs(k) - 66) > 4:
         fade = lin((.75, .68, .45))
         poly('flat', [(-.08, .006, k - 1), (.08, .006, k - 1), (.08, .006, k + 1), (-.08, .006, k + 1)], fade, hint=(0, 1, 0))
         poly('flat', [(k - 1, .006, -.08), (k + 1, .006, -.08), (k + 1, .006, .08), (k - 1, .006, .08)], fade, hint=(0, 1, 0))
 for x, z, w, d in [(-3, -44, 2.2, 1.6), (2.5, 51, 1.8, 2.4), (44, 2, 2.6, 1.4), (-47, -1.5, 1.6, 2), (-1, 70, 3, 2), (74, -2, 2, 3)]:   # asphalt patches
     poly('asphalt', [(x - w / 2, .004, z - d / 2), (x + w / 2, .004, z - d / 2), (x + w / 2, .004, z + d / 2), (x - w / 2, .004, z + d / 2)], lin((.7, .7, .72)), hint=(0, 1, 0))
 for s in (-1, 1):   # kerbs along the roads, from the square to the wall
-    for a0, a1 in [(20.3, 61.2), (-61.2, -20.3)]:
+    for a0, a1 in [(20.3, 62.3), (-62.3, -20.3), (69.7, 117.4), (-117.4, -69.7)]:
         box('concrete', (a0, 0, s * 5.15 - .15), (a1, .12, s * 5.15 + .15)); box('concrete', (s * 5.15 - .15, 0, a0), (s * 5.15 + .15, .12, a1))
 
 # ---- the town square (40 x 40 m, flat and clear: the build ground) -----------------------------------------------------
@@ -462,6 +469,7 @@ def wall(axis, fixed, a, b, out, h, t, gaps, ext, extc, inn='plaster', innc=WHIT
         sill = g[3] if len(g) > 3 else (.9 if kind in ('window', 'broken', 'boarded') else .5 if kind == 'shop' else 0)
         tp = g[4] if len(g) > 4 else (2.2 if kind in ('door', 'open') else 2.1 if kind != 'breach' else h * .75)
         u0, u1 = c - wdt / 2, c + wdt / 2
+        if kind in ('door', 'open') and sill <= .5: DOORS.append((W(c, 0, 0), (0, 0, out) if axis == 'x' else (out, 0, 0), wdt, 'enter'))
         piece(cur, u0, 0, h); cur = u1
         if kind == 'breach':   # a ragged hole: the top steps down in broken pieces
             u = u0
@@ -578,10 +586,15 @@ def room(x0, z0, x1, z1, h, gaps, ext, extc=WHITE, t=.3, inn='plaster', innc=WHI
 import fallow_props as FP
 KITS = FP.build()
 KITS = {k: [(m, P, N, UV, lin(c), t) for m, P, N, UV, c, t in v] for k, v in KITS.items()}   # part colours sRGB -> linear
-KCOUNT = {}
+KCOUNT, KBOX = {}, {}
 def place(name, xf, tint_c=WHITE, s=1.0, shade=WHITE):
     """Drop a copy of kit `name` at placement `xf`, scaled by s; tinted parts take tint_c, everything takes shade."""
     KCOUNT[name] = KCOUNT.get(name, 0) + 1
+    if name not in KBOX:
+        ps = [p for part in KITS[name] for p in part[1]]
+        KBOX[name] = [min(p[i] for p in ps) for i in range(3)] + [max(p[i] for p in ps) for i in range(3)]
+    b = KBOX[name]; ys = [xf.p((0, b[1] * s, 0))[1], xf.p((0, b[4] * s, 0))[1]]
+    PLACED.append((name, [xf.p((u * s, b[1] * s, v * s))[::2] for u, v in ((b[0], b[2]), (b[3], b[2]), (b[3], b[5]), (b[0], b[5]))], min(ys), max(ys)))
     for m, P, N, UV, c, t in KITS[name]:
         cc = (c[0] * shade[0], c[1] * shade[1], c[2] * shade[2])
         if t: cc = (cc[0] * tint_c[0], cc[1] * tint_c[1], cc[2] * tint_c[2])
@@ -635,6 +648,7 @@ def tree(x, z, h=None, seed=0, col=True, y0=0):
         g = r.uniform(.62, .9)
         blob('foliage', (x + r.uniform(-.6, .6), y, z + r.uniform(-.6, .6)), rad, rad * .75, rad, lin((g, min(1, g * 1.05), .55 * g)), seed=seed * 7 + k)
     if col: col_cbox(x, z, .4, h * .5, .4)
+    elif not y0: TRUNKS.append((x, z))
 
 def lamp_post(x, z, toward):
     """A street lamp whose head is at (x, 5.2, z) (the LAMP_ light), its post 0.7 m back from `toward`."""
@@ -643,7 +657,7 @@ def lamp_post(x, z, toward):
     cyl('paint', .16, .16, .5, 8, C['dark'], X((px, 0, pz)), caps=(False, True))
     tube('paint', [(px, 5.55, pz), (px + d[0] * .3, 5.62, pz + d[2] * .3), (x, 5.55, z)], .04, 5, C['dark'])
     cyl('paint', .08, .3, .22, 10, C['dark'], X((x, 5.26, z)), caps=(True, True))
-    cyl('flat', .26, .26, .04, 10, C['lampglass'], X((x, 5.22, z)), caps=(True, False))
+    cyl('lampbulb', .26, .26, .04, 10, C['lampglass'], X((x, 5.22, z)), caps=(True, False))
     col_cbox(px, pz, .3, 5, .3)
 
 def pole(x, z, h=8.5):
@@ -724,7 +738,7 @@ for x in (-44, -32):
         cyl('concrete', .4, .36, .5, 12, xf=X((x, 0, z)), caps=(False, True))
 for x in (-42, -38, -34):   # downlights under the canopy
     for z in (-31, -25):
-        box('flat', (x - .5, 4.58, z - .25), (x + .5, 4.6, z + .25), C['lampglass'])
+        box('lampbulb', (x - .5, 4.58, z - .25), (x + .5, 4.6, z + .25), C['lampglass'])
 for z in (-30, -26):   # pump islands
     GRIME[0] = True; cbox('concrete', -38, z, 8, .2, 1.4, col=True); GRIME[0] = False
     for k, x in enumerate((-41, -35)):
@@ -767,7 +781,7 @@ cbox('paint', -24.8, -24.8, .6, 1.4, .5, lin((.3, .5, .7)), col=True)   # the ai
 # SW: the houses (a sage-green plaster house, a mustard clapboard house, a red shed), picket fences, a yard tree
 # =====================================================================================================================
 SAGE, MUST = C['sage'], C['mustard']
-room(-54, 26, -40, 38, 3.0, {'n': [(-47, 1.1, 'door', 0, 2.15, 100, lin((.55, .2, .16))), (-51.5, 1.4, 'window'), (-43, 1.4, 'broken')],
+room(-54, 26, -40, 38, 3.0, {'n': [(-48.7, 1.2, 'door', 0, 2.15, 100, lin((.55, .2, .16))), (-51.5, 1.4, 'window'), (-43, 1.4, 'broken')],
                              'e': [(30, 1.4, 'window'), (35, 1.4, 'boarded')], 'w': [(32, 1.4, 'window')], 's': [(-50, 1.4, 'broken'), (-44, 1.4, 'window')]},
      'plaster', SAGE, innc=lin((.92, .88, .8)), trim=C['trim'])
 GRIME[0] = True
@@ -777,7 +791,7 @@ gable('z', -54, 26, 38, -1, 3.0, r_a, .3, 'plaster', SAGE); gable('z', -40, 26, 
 box('brick', (-51.6, 3.0, 30.6), (-50.8, 3.0 + r_a + 1.1, 31.4), lin((.8, .75, .72)))   # chimney
 GRIME[0] = False
 # porch on the north side
-box('wood', (-51, 0, 23.6), (-43, .3, 25.85), lin((.75, .66, .56)), col=True); box('wood', (-48, 0, 22.9), (-46, .15, 23.6), lin((.7, .6, .5)), col=True)
+box('wood', (-51, 0, 23.6), (-43, .3, 25.85), lin((.75, .66, .56)), col=True); box('wood', (-49.7, 0, 22.9), (-47.7, .15, 23.6), lin((.7, .6, .5)), col=True)
 for x in (-50.8, -43.2): cyl('paint', .07, .07, 2.6, 6, C['trim'], X((x, .3, 23.8)), caps=(False, False)); col_cbox(x, 23.8, .16, 2.9, .16)
 hexa('tin', [(-51.3, 2.75, 23.3), (-42.7, 2.75, 23.3), (-42.7, 3.0, 25.85), (-51.3, 3.0, 25.85), (-51.3, 2.85, 23.3), (-42.7, 2.85, 23.3), (-42.7, 3.1, 25.85), (-51.3, 3.1, 25.85)], lin((.6, .68, .62)))
 crate(-43.5, 31, s=.7, col=False)   # (the Parts crate pile stands here; this is only a box under it)
@@ -829,7 +843,7 @@ def picket(x0, z0, x1, z1, gaps=(), color=None):
             poly('wood', [(u, 0, .03), (u + .09, 0, .03), (u + .09, hk, .03), (u + .045, hk + .07, .03), (u, hk, .03)], c, xf, hint=(0, 0, -1))
         for k in range(int(ln / 2) + 1): box('wood', (min(ln, k * 2) - .05, 0, -.06), (min(ln, k * 2) + .05, 1.15, .02), tint(c, .85), xf)
         col_box((0, 0, -.08), (ln, 1.15, .06), xf)
-picket(-58, 22, -36, 22, gaps=[(10, 12)])
+picket(-58, 22, -36, 22, gaps=[(7.9, 10.7)])   # the gate lines up with the door and the porch steps (x -49.7..-47.7)
 picket(-58, 42, -50, 42)
 for x in (-44.3, -38.7): cyl('wood', .05, .05, 2.1, 5, lin((.55, .45, .35)), X((x, 0, 49.5))); col_cbox(x, 49.5, .12, 2.1, .12)
 tube('rubber', sag((-44.3, 2.0, 49.5), (-38.7, 2.0, 49.5), .25, 6), .008, 3, lin((.8, .8, .78)))
@@ -839,7 +853,7 @@ for u in (-45.3, -42.7):
 barrel(-39, 46); barrel(-38.2, 46.6, mat='paint', color=C['blue']); crate(-37.5, 44, s=.8)
 tree(-37, 29.5, 7.5, seed=3); tree(-57, 37, 8.5, seed=4); tree(-27.5, 55, 7, seed=5)
 car(-15, 30, 0, C['teal']); car(-30, 56, 100, C['red'], wrecked=True)
-cbox('paint', -46.5, 21.7, .25, .35, .45, lin((.25, .35, .55)), y0=1.0); cyl('wood', .04, .04, 1.0, 5, xf=X((-46.5, 0, 21.75)))   # mailbox
+cbox('paint', -46.6, 21.55, .25, .35, .45, lin((.25, .35, .55)), y0=1.0); cyl('wood', .04, .04, 1.0, 5, xf=X((-46.6, 0, 21.6))); col_cbox(-46.6, 21.55, .3, 1.35, .45)   # mailbox, beside the gate (not in it)
 
 # =====================================================================================================================
 # SE: the depot (tin warehouse, loading dock, containers, the water tower)
@@ -922,9 +936,9 @@ cbox('concrete', 54, 54, 5.6, .25, 5.6, y0=-.04)
 # =====================================================================================================================
 # along the roads: cars, drums, jersey barriers, utility poles with sagging wires, street lamps
 # =====================================================================================================================
-car(2.2, -30, 92, C['red']); car(-2.6, 34, 265, C['teal'], wrecked=True); car(32, 2.4, 8, C['cream']); car(-30, -2, 170, C['blue'])
-for x, z in [(-12, -40), (13, 44), (40, -12), (-44, 12)]: barrel(x, z)
-barrel(-11.2, -40.6, tipped=True)
+car(3.8, -30, 92, C['red']); car(-3.8, 34, 265, C['teal'], wrecked=True); car(32, 3.8, 8, C['cream']); car(-30, -3.8, 170, C['blue'])   # parked at the kerbs, the lanes clear
+for x, z in [(-7.4, -40), (7.4, 44), (40, -7.4), (-44, 7.4)]: barrel(x, z)   # on the pavements in front of the terraces
+barrel(-7.5, -41.5, tipped=True)
 def jersey(x, z, yaw):
     xf = X((x, 0, z), yaw)
     prof = [(-.32, 0), (.32, 0), (.12, .25), (.09, .82), (-.09, .82), (-.12, .25)]
@@ -935,7 +949,7 @@ def jersey(x, z, yaw):
     box('hazard', (-1.5, .55, .095), (1.5, .7, .105), xf=xf); box('hazard', (-1.5, .55, -.105), (1.5, .7, -.095), xf=xf)
     col_box((-1.5, 0, -.32), (1.5, .85, .32), xf)
 for x, z, yaw in [(-8, -26, 0), (8, 24, 0), (26, -8, 90), (-26, 8, 90)]: jersey(x, z, yaw)
-POLES = {'ns': [(7, z) for z in (-74, -50, -35, 35, 50, 74)], 'ew': [(x, -7) for x in (-74, -50, -35, 35, 50, 74)]}
+POLES = {'ns': [(7, z) for z in (-110, -92, -74, -50, -35, 35, 50, 74, 92, 110)], 'ew': [(x, -7) for x in (-110, -92, -74, -50, -35, 35, 53, 74, 92, 110)]}
 for line, pts in POLES.items():
     tops = []
     for x, z in pts:
@@ -952,12 +966,615 @@ for x, z in LAMPS:
     lamp_post(x, z, (0, 0) if abs(x) == 17 else (0 if abs(x) > 10 else x, 0 if abs(z) > 10 else z) if False else ((0, z) if abs(x) < 10 else (x, 0)) if abs(x) != 17 else (0, 0))
 # the hanging lamps of the market, the depot and the canopy's lamp (lights LAMP_market, LAMP_depot, LAMP_station)
 for (x, y, z, top) in ((37, 4, -41, 5.2 + 7.8 * math.tan(math.radians(22)) * 0 + 4.6), (38, 5.2, 40, 6 + 2.0)):
-    rod('paint', (x, y + .3, z), (x, top, z), .012, 3, C['dark']); cyl('paint', .4, .12, .3, 12, C['dark'], X((x, y, z)), caps=(False, True)); cyl('flat', .1, .1, .05, 8, C['lampglass'], X((x, y - .02, z)))
+    rod('paint', (x, y + .3, z), (x, top, z), .012, 3, C['dark']); cyl('paint', .4, .12, .3, 12, C['dark'], X((x, y, z)), caps=(False, True)); cyl('lampbulb', .1, .1, .05, 8, C['lampglass'], X((x, y - .02, z)))
+
+# =====================================================================================================================
+# the town beyond the old ring (2026-12-12): ring streets at +-66, terraces of shops and houses along every street,
+# back yards behind them with walls and gates, lanes inside the blocks, a landmark in each corner block, and the
+# terraces lining the four roads near the square. The outer band is one quarter (the SE, a "template") turned four
+# times: Q = the quarter turn, all its geometry goes through Q.
+# =====================================================================================================================
+R = 118   # the barricade ring's half-size (the barricade below uses it)
+RING, RW = 66, 3.5   # ring streets: centre line and half-width (asphalt 62.5..69.5)
+LAMPM = []   # LAMP_<n> marker empties at the new fixtures: (x, y, z, kind)
+def lamp_mark(p, kind): LAMPM.append((round(p[0], 2), round(p[1], 2), round(p[2], 2), kind))
+NPILES, NTOWN = [], []   # gathering spots and town spawns added by the town (merged into PILES / TOWN below)
+TOWNCOL0 = len(COL)
+SHEETS = [lin(c) for c in ((.72, .74, .76), (.6, .32, .22), (.42, .55, .66), (.5, .6, .44), (.8, .76, .6), (.7, .7, .7))]
+def inside_col(x, z, y=.5, pad=0):
+    hits = []
+    for k, P in enumerate(COL):
+        if P[0][1] > y + .4 or P[4][1] < y: continue   # boxes only; the ground and things under/over the probe are skipped
+        if max(p[1] for p in P) < .3: continue
+        q = P[:4]; ok = True; sgn = 0   # point in the hexa's footprint (a convex quad, bottom face)
+        for i in range(4):
+            a, b = q[i], q[(i + 1) % 4]; cz = (b[0] - a[0]) * (z - a[2]) - (b[2] - a[2]) * (x - a[0])
+            ln = math.hypot(b[0] - a[0], b[2] - a[2]) or 1
+            d = cz / ln; s = 1 if cz > 0 else -1
+            if sgn == 0: sgn = s
+            if d * sgn < -pad: ok = False; break
+        if ok and P[0][1] > -.5: hits.append(k)
+    return hits
+def qyaw(Q, yaw=0):   # a template yaw as a world yaw
+    d = Q.n((1, 0, 0)); return math.degrees(math.atan2(-d[2], d[0])) + yaw
+_shop_i = [0]
+def next_shop(): n = SHOPQ[_shop_i[0] % len(SHOPQ)]; _shop_i[0] += 1; return n
+def street_lamp(x, z, toward):
+    lamp_post(x, z, toward); lamp_mark((x, 5.1, z), 'street')
+
+def qrect(Q, x0, z0, x1, z1):
+    a, c = Q.p((x0, 0, z0)), Q.p((x1, 0, z1)); return (min(a[0], c[0]), min(a[2], c[2]), max(a[0], c[0]), max(a[2], c[2]))
+def face_xf(x0, z0, x1, z1, f):   # a frame on a rect's face: local x along it (-W/2..W/2), +z out of the building, y up
+    cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
+    return {'n': (X((cx, 0, z0), 180), x1 - x0), 's': (X((cx, 0, z1), 0), x1 - x0), 'w': (X((x0, 0, cz), -90), z1 - z0), 'e': (X((x1, 0, cz), 90), z1 - z0)}[f]
+def qprop(Q, name, x, z, yaw=0, y=0, tint_c=WHITE, s=1.0, col=None, pitch=0):
+    xf = Q @ X((x, y, z), yaw, pitch); place(name, xf, tint_c, s)
+    if col: col_box((-col[0] / 2, 0, -col[2] / 2), (col[0] / 2, col[1], col[2] / 2), xf)
+    return xf
+def qpile(Q, x, z, kind): p = Q.p((x, 0, z)); NPILES.append((round(p[0], 2), round(p[2], 2), kind))
+def qtown(Q, x, z): p = Q.p((x, 0, z)); NTOWN.append((round(p[0], 2), round(p[2], 2)))
+
+STYLES = [('brick', lin((.82, .56, .47)), C['trim']), ('brick', lin((.66, .46, .4)), C['cream']), ('brick', lin((.76, .64, .54)), C['trim']),
+          ('plaster', lin((.93, .87, .74)), C['trimdark']), ('plaster', lin((.8, .85, .8)), C['trim']), ('plaster', lin((.92, .78, .66)), C['trim']),
+          ('siding', lin((.64, .74, .68)), C['trim']), ('siding', lin((.84, .82, .76)), C['trimdark']), ('siding', lin((.62, .68, .78)), C['trim']),
+          ('brick', lin((.58, .5, .46)), C['trim'])]
+SHOPS = ['BAKERY', 'BUTCHER', 'HARDWARE', 'PHARMACY', 'DINER', 'BARBER', 'POST OFFICE', 'LAUNDRY', 'BOOKS', 'TAVERN', 'FLORIST', 'TV REPAIR',
+         'GROCER', 'CAFE', 'TAILOR', 'PAWN', 'HOTEL', 'BANK', 'SHOES', 'TOYS', 'DRUGSTORE', 'RADIO', 'FEED STORE', 'DELI', 'HATS', 'GUNS', 'BAIT',
+         'MOTEL', 'PHOTO', 'FABRIC', 'LIQUOR', 'DONUTS', 'PIZZA', 'NEWS', 'OPTICIAN', 'BICYCLES', 'MUSIC', 'CANDY', 'DENTIST', 'INSURANCE']
+SHOPQ = list(SHOPS); random.Random(77).shuffle(SHOPQ)
+SIGNC = [C['red'], C['blue'], C['green'], C['dark'], C['teal'], lin((.5, .2, .35)), C['mustard'], C['cream']]
+AWNC = [lin((.7, .2, .16)), lin((.2, .4, .3)), lin((.24, .3, .5)), lin((.82, .62, .3)), lin((.4, .38, .36))]
+DOORC = [lin((.45, .16, .12)), lin((.2, .28, .4)), lin((.22, .34, .25)), lin((.5, .42, .32)), lin((.3, .3, .3)), lin((.85, .82, .72))]
+GLASS_DK = lin((.34, .4, .44))
+
+def win(xf, u, y, w, h, kind, trim):
+    q = [(u - w / 2, y, .02), (u + w / 2, y, .02), (u + w / 2, y + h, .02), (u - w / 2, y + h, .02)]
+    if kind == 'boarded':
+        poly('flat', q, C['black'], xf, hint=(0, 0, 1))
+        for k in range(2): box('wood', (u - w / 2 - .08, y + h * (.25 + .4 * k), .02), (u + w / 2 + .08, y + h * (.25 + .4 * k) + .2, .06), lin((.85, .74, .58)), xf)
+    else: poly('glass' if kind == 'glass' else 'flat', q, GLASS_DK if kind == 'glass' else lin((.05, .05, .06)), xf, hint=(0, 0, 1))
+    box('paint', (u - w / 2 - .1, y - .12, 0), (u + w / 2 + .1, y, .1), trim, xf)   # sill
+    box('paint', (u - w / 2 - .06, y + h, 0), (u + w / 2 + .06, y + h + .12, .05), trim, xf)   # lintel
+def door(xf, u, w, c, trim, step=True):
+    DOORS.append((xf.p((u, 0, 0)), xf.n((0, 0, 1)), w, 'outer'))
+    poly('paint', [(u - w / 2, 0, .025), (u + w / 2, 0, .025), (u + w / 2, 2.2, .025), (u - w / 2, 2.2, .025)], c, xf, hint=(0, 0, 1))
+    box('paint', (u - w / 2 - .1, 2.2, 0), (u + w / 2 + .1, 2.34, .1), trim, xf)
+    if step: box('concrete', (u - w / 2 - .15, 0, 0), (u + w / 2 + .15, .14, .35), lin((.7, .68, .64)), xf)
+def wall_lamp(xf, u, y, kind='porch'):
+    box('paint', (u - .04, y - .04, 0), (u + .04, y + .04, .3), C['dark'], xf)
+    cyl('paint', .19, .06, .15, 8, C['dark'], xf @ X((u, y - .12, .32)), caps=(False, True))
+    cyl('lampbulb', .07, .07, .07, 6, C['lampglass'], xf @ X((u, y - .2, .32)), caps=(True, False))
+    lamp_mark(xf.p((u, y - .2, .32)), kind)
+def ceil_lamp(Q, x, z, h):
+    rod('paint', Q.p((x, h, z)), Q.p((x, h - .5, z)), .015, 3, C['dark'])
+    cyl('paint', .32, .1, .16, 10, C['dark'], Q @ X((x, h - .62, z)), caps=(False, True))
+    cyl('lampbulb', .09, .09, .08, 6, C['lampglass'], Q @ X((x, h - .7, z)), caps=(True, False))
+    lamp_mark(Q.p((x, h - .66, z)), 'interior')
+def shop_sign(xf, W, name, rs, y=2.85):
+    sc = rs.choice(SIGNC); tc = C['dark'] if sc in (C['mustard'], C['cream']) else C['cream']
+    box('paint', (-W / 2 + .3, y, 0), (W / 2 - .3, y + .62, .12), sc, xf)
+    size = min(.44, (W - 1.0) / (.56 * len(name)))
+    text(name, size, xf @ X((0, y + .31, .125)), tc, depth=.02)
+def awning(xf, W, rs, y=2.72):
+    c = rs.choice(AWNC); a, b = -W / 2 + .35, W / 2 - .35
+    poly('paint', [(a, y, 0), (b, y, 0), (b, y - .42, 1.3), (a, y - .42, 1.3)], c, xf, hint=(0, 1, .3))
+    poly('paint', [(a, y - .02, 0), (b, y - .02, 0), (b, y - .44, 1.3), (a, y - .44, 1.3)], tint(c, .6), xf, hint=(0, -1, -.3))
+    box('paint', (a, y - .66, 1.28), (b, y - .42, 1.32), c, xf)
+
+def qroof(Q, x0, z0, x1, z1, h, along, pitch, mat, color, ends=(WHITE, 'brick'), oh=.35, inside=False):
+    """A pitched roof through Q, ridge along `along`; the gable triangles at both ends in the wall's material."""
+    if along == 'x': L0, L1, S0, S1 = x0, x1, z0, z1
+    else: L0, L1, S0, S1 = z0, z1, x0, x1
+    sm = (S0 + S1) / 2; half = (S1 - S0) / 2; rise = half * math.tan(math.radians(pitch)); dy = oh * math.tan(math.radians(pitch))
+    def P(l, s, y): return (l, y, s) if along == 'x' else (s, y, l)
+    def V(a, b): return (0, a, b) if along == 'x' else (b, a, 0)   # a direction: up a, across b
+    for side in (-1, 1):
+        se = sm + side * (half + oh)
+        top = [P(L0 - oh, se, h - dy), P(L1 + oh, se, h - dy), P(L1 + oh, sm, h + rise), P(L0 - oh, sm, h + rise)]
+        poly(mat, top, color, Q, hint=V(1, side * .7))
+        poly('wood', [(p[0], p[1] - .1, p[2]) for p in top], lin((.5, .42, .34)), Q, hint=V(-1, -side * .7))
+        f = [P(L0 - oh, se, h - dy - .2), P(L1 + oh, se, h - dy - .2), P(L1 + oh, se, h - dy), P(L0 - oh, se, h - dy)]
+        poly('paint', f, C['trim'], Q, hint=V(0, side))
+    rod('tin', Q.p(P(L0 - oh, sm, h + rise + .03)), Q.p(P(L1 + oh, sm, h + rise + .03)), .08, 4, lin((.45, .44, .42)))
+    for l, sg in ((L0, -1), (L1, 1)):
+        tri = [P(l, S0, h), P(l, S1, h), P(l, sm, h + rise)]
+        GRIME[0] = True
+        poly(ends[1], tri, ends[0], Q, hint=(sg, 0, 0) if along == 'x' else (0, 0, sg))
+        if inside: poly('plaster', [(p[0] - sg * .2, p[1], p[2]) if along == 'x' else (p[0], p[1], p[2] - sg * .2) for p in tri], WHITE, Q, hint=(-sg, 0, 0) if along == 'x' else (0, 0, -sg))
+        GRIME[0] = False
+    return rise
+
+def shell(Q, x0, z0, x1, z1, f, h, st, kind, rs, roof='flat', name=None):
+    """A closed building: one box (collision too) with a dressed street face: plinth, door, shop window or windows,
+    a storey band and upper windows, a parapet or a pitched roof."""
+    mat, wc, tc = st
+    ROOMS.append(qrect(Q, x0 - .3, z0 - .3, x1 + .3, z1 + .3))
+    GRIME[0] = True; box(mat, (x0, 0, z0), (x1, h, z1), wc, Q, bottom=False, top=(roof == 'flat')); GRIME[0] = False
+    col_box((x0, 0, z0), (x1, h, z1), Q)
+    fx, W = face_xf(x0, z0, x1, z1, f); xf = Q @ fx
+    box('concrete', (-W / 2, 0, 0), (W / 2, .4, .05), lin((.6, .58, .55)), xf, bottom=False)
+    n = max(1, int((W - .4) / 2.5)); slots = [-W / 2 + W * (i + .5) / n for i in range(n)]
+    up = max(0, int((h - 3.6 + .01) // 3.0))
+    bad = rs.random()   # how far gone the building is: more boarded and broken windows
+    def wk(): r = rs.random(); return 'boarded' if r < bad * .45 else 'broken' if r < bad * .7 else 'glass'
+    if kind == 'shop':
+        ds = rs.choice((-1, 1)); du = ds * (W / 2 - .95)
+        door(xf, du, 1.3, rs.choice(DOORC), tc)
+        g0, g1 = (-W / 2 + .45, du - .8) if ds > 0 else (du + .8, W / 2 - .45)
+        if g1 - g0 > .8:
+            k = wk() if bad > .5 else 'glass'
+            q = [(g0, .55, .02), (g1, .55, .02), (g1, 2.3, .02), (g0, 2.3, .02)]
+            if k == 'boarded':
+                poly('wood', q, lin((.86, .76, .6)), xf, hint=(0, 0, 1))
+                if rs.random() < .5: text(rs.choice(('CLOSED', 'KEEP OUT', 'NO FOOD', 'HELP', 'LOOTERS SHOT')), .26, xf @ X(((g0 + g1) / 2, 1.5, .035)), lin((.55, .1, .08)), .01)
+            else: poly('glass' if k == 'glass' else 'flat', q, GLASS_DK if k == 'glass' else lin((.05, .05, .06)), xf, hint=(0, 0, 1))
+            box('paint', (g0 - .05, .42, 0), (g1 + .05, .55, .12), tc, xf); box('paint', (g0 - .05, 2.3, 0), (g1 + .05, 2.42, .08), tc, xf)
+            if g1 - g0 > 2.6: box('paint', ((g0 + g1) / 2 - .04, .55, 0), ((g0 + g1) / 2 + .04, 2.3, .06), tc, xf)
+        shop_sign(xf, W, name or next_shop(), rs)
+        if rs.random() < .55: awning(xf, W, rs)
+    elif kind == 'garage':
+        box('tin', (-W / 2 + .5, 0, 0), (W / 2 - .5, 2.8, .04), lin((.75, .74, .7)), xf, bottom=False)
+        box('paint', (-W / 2 + .4, 2.8, 0), (W / 2 - .4, 3.0, .1), tc, xf)
+    else:
+        di = -1 if kind == 'hall' else rs.randrange(n) if n > 1 else 0
+        for i, u in enumerate(slots):
+            if i == di: door(xf, u if n > 1 else -W / 2 + 1.0, 1.1, rs.choice(DOORC), tc)
+            if i != di or (n == 1 and kind != 'hall'): win(xf, u if n > 1 else W / 2 - 1.2, 1.0, 1.2, 1.4, wk(), tc)
+        if di >= 0 and rs.random() < .3: wall_lamp(xf, (slots[di] if n > 1 else -W / 2 + 1.0) + .95, 2.45, 'porch')
+    for s in range(up):
+        y = 3.6 + s * 3.0 + .75
+        for u in slots: win(xf, u, y, min(1.25, W / n - .9), 1.45, wk(), tc)
+    if up: box('paint', (-W / 2 - .02, 3.42, 0), (W / 2 + .02, 3.56, .1), tc, xf)
+    if roof == 'flat':
+        box('paint', (-W / 2 - .05, h - .22, 0), (W / 2 + .05, h + .06, .14), tc, xf)   # cornice
+        box(mat, (-W / 2, h, -.2), (W / 2, h + .5, 0), wc, xf)   # parapet
+        box('concrete', (-W / 2 - .04, h + .5, -.24), (W / 2 + .04, h + .58, .04), lin((.7, .68, .64)), xf)
+    else:
+        along = 'x' if f in 'ns' else 'z'
+        rise = qroof(Q, x0, z0, x1, z1, h, along, rs.uniform(26, 36), roof, rs.choice((lin((.55, .45, .42)), lin((.42, .44, .48)), lin((.6, .5, .4)), WHITE)), ends=(wc, mat))
+        if rs.random() < .5:   # a chimney on the ridge
+            cx = x0 + .9 if along == 'x' else (x0 + x1) / 2; cz = (z0 + z1) / 2 if along == 'x' else z0 + .9
+            box('brick', (cx - .35, h, cz - .3), (cx + .35, h + rise + 1.0, cz + .3), lin((.7, .5, .44)), Q)
+
+def hut(Q, x0, z0, x1, z1, h, gaps, st, rs, roof='flat', t=.25, floor_mat='wood', pitch=30, roofmat='tin', inn=WHITE):
+    """An enterable building through Q: walls in two skins with openings, a floor, a roof. gaps: {face: [(u, width,
+    kind[, top])]} with u along the face's frame (face_xf); kinds door / open (no glass) / window / shop (glazed, solid)."""
+    mat, wc, tc = st
+    ROOMS.append(qrect(Q, x0 - .4, z0 - .4, x1 + .4, z1 + .4)); GRIME[0] = True
+    poly(floor_mat, [(x0, .03, z0), (x1, .03, z0), (x1, .03, z1), (x0, .03, z1)], WHITE, Q, hint=(0, 1, 0))
+    for f in 'nswe':
+        fx, W = face_xf(x0, z0, x1, z1, f); xf = Q @ fx
+        a, b = (-W / 2, W / 2) if f in 'ns' else (-W / 2 + t, W / 2 - t)
+        def piece(u0, u1, y0, y1):
+            if u1 - u0 < .02 or y1 - y0 < .02: return
+            box(mat, (u0, y0, -t / 2), (u1, y1, 0), wc, xf); box('plaster', (u0, y0, -t), (u1, y1, -t / 2), inn, xf)
+            col_box((u0, y0, -t), (u1, y1, 0), xf)
+        cur = a
+        for g in sorted(gaps.get(f, ())):
+            u, w, kind = g[0], g[1], g[2]
+            sill = {'window': .9, 'shop': .5}.get(kind, 0); top = g[3] if len(g) > 3 else (2.2 if kind in ('door', 'open') else 2.1 if kind == 'window' else 2.4)
+            piece(cur, u - w / 2, 0, h); piece(u - w / 2, u + w / 2, top, h); cur = u + w / 2
+            if kind in ('door', 'open'): DOORS.append((xf.p((u, 0, -t / 2)), xf.n((0, 0, 1)), w, 'enter'))
+            if sill: piece(u - w / 2, u + w / 2, 0, sill)
+            if kind in ('window', 'shop'):
+                for hn in (1, -1): poly('glass', [(u - w / 2, sill, -t / 2), (u + w / 2, sill, -t / 2), (u + w / 2, top, -t / 2), (u - w / 2, top, -t / 2)], GLASS_DK, xf, hint=(0, 0, hn))
+                col_box((u - w / 2, sill, -t), (u + w / 2, top, 0), xf)
+            box('paint', (u - w / 2 - .08, top, 0), (u + w / 2 + .08, top + .12, .06), tc, xf)
+        piece(cur, b, 0, h)
+    GRIME[0] = False
+    if roof == 'flat':
+        box('concrete', (x0 - .05, h, z0 - .05), (x1 + .05, h + .22, z1 + .05), lin((.72, .7, .66)), Q)
+        for f in 'nswe':
+            fx, W = face_xf(x0, z0, x1, z1, f); xf = Q @ fx
+            box(mat, (-W / 2, h + .22, -.2), (W / 2, h + .62, 0), wc, xf); box('paint', (-W / 2 - .05, h - .2, 0), (W / 2 + .05, h + .05, .12), tc, xf)
+        return 0
+    along = 'x' if (x1 - x0) >= (z1 - z0) else 'z'
+    return qroof(Q, x0, z0, x1, z1, h, along, pitch, roofmat, WHITE, ends=(wc, mat), inside=True)
+
+def furnish(xf, W, D, du, kind, rs):
+    """Kit furniture in an enterable unit, in its front face's frame (u across, v = depth in). Both doors are at u = du,
+    so a corridor |u - du| < 1 stays clear. Returns the spot for a gathering pile (world x, z)."""
+    s = 1 if du > 0 else -1; fy = 0 if s > 0 else 180   # fy: kit fronts (+x) face away from the far side wall
+    def ip(name, u, v, yaw=0, col=None, tint_c=WHITE, y=0):
+        f = xf @ X((u, y, -v), yaw); place(name, f, tint_c)
+        if col: col_box((-col[0] / 2, 0, -col[2] / 2), (col[0] / 2, col[1], col[2] / 2), f)
+    if kind == 'shop':
+        ip('counter', -s * (W / 2 - .5), 2.6, fy, (.64, .9, 1.84), lin((.85, .82, .7)))
+        ip('gondola' if rs.random() < .3 else 'shelf', -s * (W / 2 - 2.6), D * .55, 0, (.9, 1.6, 2))
+        ip('shelf', -s * (W / 2 - .4), D - 1.6, fy, (.42, 1.85, 1.02))
+        for i, (dv, dy) in enumerate(((0, 0), (.55, 0), (.25, .42))): ip('carton', -s * (W / 2 - 1.5) + dv, D - .5, rs.uniform(-10, 10), y=dy)   # a stack of stock by the back wall
+        col_box((-.4, 0, -.4), (.4, .8, .4), xf @ X((-s * (W / 2 - 1.5) + .27, 0, -(D - .5))))
+        ip('carton', -s * (W / 2 - 1.4), D * .3, rs.uniform(0, 90)); ip('carton', -s * (W / 2 - 1.6), D * .3 + .7, rs.uniform(0, 90))
+    elif kind == 'office':
+        ip('desk', -s * (W / 2 - .9), 3, fy, (.76, .8, 1.5), lin((.75, .78, .7))); ip('ochair', -s * (W / 2 - 1.8), 3, fy + 180 + rs.uniform(-30, 30))
+        ip('filing', -s * (W / 2 - .4), D - 1.2, fy, (.62, 1.32, .47), lin((.7, .72, .66))); ip('filing_open', -s * (W / 2 - .4), D - 1.9, fy, (.62, 1.32, .47))
+        ip('bookcase', -s * (W / 2 - .2), 6, fy, (.32, 1.8, .9))
+    else:
+        ip('rug', -s * 1.0, D / 2, 0, None, rs.choice((lin((.55, .3, .25)), lin((.3, .38, .5)))), y=.03)
+        ip('sofa', -s * (W / 2 - .5), D * .45, fy, (.85, .9, 2), rs.choice((lin((.45, .5, .38)), lin((.6, .35, .3)))))
+        ip('tv', -s * (W / 2 - 3.0), D * .45, fy + 180, (.6, 1, .9))
+        ip('table', -s * (W / 2 - 1.5), D - 1.2, 0, (1.4, .76, .85)); ip('chair', -s * (W / 2 - 1.5), D - 2.0, 90)
+        ip('bookcase', -s * (W / 2 - .2), D * .8, fy, (.32, 1.8, .9))
+    p = xf.p((0 if kind != 'house' else -s * .3, 0, -(D - 2.6))); return (p[0], p[2])
+
+def yard_wall(Q, x0, z0, x1, z1, gaps=(), kind='brick', h=1.9, rs=None):
+    """A straight yard wall (axis aligned in the template), gaps = [(centre, width)] along it."""
+    along = 'x' if abs(x1 - x0) >= abs(z1 - z0) else 'z'
+    a, b = (min(x0, x1), max(x0, x1)) if along == 'x' else (min(z0, z1), max(z0, z1)); w = z0 if along == 'x' else x0
+    segs, cur = [], a
+    for c, gw in sorted(gaps): segs.append((cur, c - gw / 2)); cur = c + gw / 2
+    segs.append((cur, b))
+    for s0, s1 in segs:
+        if s1 - s0 < .1: continue
+        lo, hi = ((s0, 0, w - .12), (s1, h, w + .12)) if along == 'x' else ((w - .12, 0, s0), (w + .12, h, s1))
+        if kind == 'chain':
+            q = [(s0, 0, w), (s1, 0, w), (s1, h, w), (s0, h, w)] if along == 'x' else [(w, 0, s0), (w, 0, s1), (w, h, s1), (w, h, s0)]
+            poly('chain', q, WHITE, Q, hint=(0, 0, 1) if along == 'x' else (1, 0, 0))
+            n = max(1, round((s1 - s0) / 2.6))
+            for k in range(n + 1):
+                u = s0 + (s1 - s0) * k / n; p = (u, 0, w) if along == 'x' else (w, 0, u)
+                cyl('paint', .04, .04, h + .05, 5, C['steel'], Q @ X(p), caps=(False, True))
+            rod('paint', Q.p((s0, h, w) if along == 'x' else (w, h, s0)), Q.p((s1, h, w) if along == 'x' else (w, h, s1)), .025, 4, C['steel'])
+            col_box(lo, hi, Q)
+        elif kind == 'fence':   # a board fence
+            box('wood', lo, hi, lin((.72, .6, .46)), Q, col=False); col_box(lo, hi, Q)
+            box('wood', (lo[0] - .02, .2, lo[2] - .02) if along == 'z' else (lo[0], .2, lo[2] - .03), (hi[0] + .02, .32, hi[2] + .02) if along == 'z' else (hi[0], .32, hi[2] + .03), lin((.6, .5, .38)), Q)
+        else:
+            GRIME[0] = True; box('brick' if kind == 'brick' else 'concrete', lo, hi, lin((.8, .58, .5)) if kind == 'brick' else lin((.8, .78, .74)), Q); GRIME[0] = False
+            col_box(lo, hi, Q)
+            clo, chi = ((s0 - .02, h, w - .16), (s1 + .02, h + .08, w + .16)) if along == 'x' else ((w - .16, h, s0 - .02), (w + .16, h + .08, s1 + .02))
+            box('concrete', clo, chi, lin((.72, .7, .66)), Q)
+
+def yard_stuff(Q, x0, z0, x1, z1, rs):
+    """One thing in a back yard (or nothing): a shed, bins, a washing line, a heap under a tarp, a tree."""
+    cx, cz = (x0 + x1) / 2, (z0 + z1) / 2; r = rs.random()
+    if r < .2 and (x1 - x0) > 3.2 and (z1 - z0) > 3.2:
+        box('tin', (x1 - 2.4, 0, z1 - 2.0), (x1 - .4, 2.1, z1 - .4), rs.choice(SHEETS), Q, col=True)
+        box('tin', (x1 - 2.55, 2.1, z1 - 2.15), (x1 - .25, 2.2, z1 - .25), lin((.6, .6, .6)), Q)
+    elif r < .38:
+        for k in range(rs.randint(1, 2)): barrel(*Q.p((x0 + .7 + k * .75, 0, z0 + .7))[::2], color=rs.choice([WHITE, C['blue'], C['green']]), mat=rs.choice(['rust', 'paint']))
+    elif r < .52:
+        a, b = Q.p((x0 + .5, 2.0, cz)), Q.p((x1 - .5, 2.0, cz))
+        rod('wood', Q.p((x0 + .5, 0, cz)), a, .04, 4, lin((.5, .4, .3))); rod('wood', Q.p((x1 - .5, 0, cz)), b, .04, 4, lin((.5, .4, .3)))
+        tube('rubber', sag(a, b, .25, 6), .008, 3, lin((.8, .8, .8)))
+    elif r < .64:
+        qprop(Q, rs.choice(('tarp0', 'tarp1', 'tarp2')), cx, cz, rs.uniform(0, 180), tint_c=rs.choice([lin((.25, .4, .62)), lin((.36, .46, .3)), lin((.62, .48, .3))]), col=(2.4, .7, 1.7))
+    elif r < .74 and (x1 - x0) > 3 and (z1 - z0) > 3:
+        p = Q.p((cx, 0, cz)); tree(p[0], p[2], rs.uniform(5, 7), seed=int(rs.random() * 1e6))
+    elif r < .84: qprop(Q, rs.choice(('mower', 'bike', 'gardentools')), cx, cz, rs.uniform(0, 360))
+
+def strip_units(u0, u1, alleys, rs, wmin=6.2, wmax=9.0):
+    """Split [u0, u1] into building plots of 6-9 m, leaving 3.5 m alleys at the given centres."""
+    out, cur = [], u0
+    for a in sorted(alleys) + [None]:
+        end = (a - 1.75) if a is not None else u1
+        L = end - cur
+        if L > 1:
+            n = max(1, round(L / ((wmin + wmax) / 2)))
+            cuts = [cur + L * k / n + (rs.uniform(-.8, .8) if 0 < k < n else 0) for k in range(n + 1)]
+            out += [(cuts[k], cuts[k + 1]) for k in range(n)]
+        if a is not None: cur = a + 1.75
+    return out
+
+def RECT(f, F, ua, ub, va, vb):   # a rect from (along the face, depth in from the face)
+    s = 1 if f in 'nw' else -1
+    if f in 'ns': return (ua, min(F + s * va, F + s * vb), ub, max(F + s * va, F + s * vb))
+    return (min(F + s * va, F + s * vb), ua, max(F + s * va, F + s * vb), ub)
+
+def terrace(Q, f, F, u0, u1, d, alleys, rs, enter=0, shop_p=.55, tall=.2, pave=None, yard=0, yrange=None, vacant=.1, roof_p=.4, store=None, inner=None, prange=None):
+    """A row of buildings along a street face. Returns the plots (ua, ub, kind)."""
+    plots = strip_units(u0, u1, alleys, rs)
+    ya, yb = yrange or (u0, u1)
+    cand = [i for i in range(len(plots)) if not yard or (plots[i][0] >= ya - .1 and plots[i][1] <= yb + .1)]   # the back door must open onto this terrace's own yard, not a corner neighbour
+    ent = set(sorted(cand, key=lambda i: -(plots[i][1] - plots[i][0]))[:enter]) if enter else set()
+    out = []
+    for i, (ua, ub) in enumerate(plots):
+        x0, z0, x1, z1 = RECT(f, F, ua, ub, 0, d)
+        st = rs.choice(STYLES)
+        if i in ent:
+            kind = 'shop' if rs.random() < shop_p else rs.choice(('house', 'office'))
+            fxf, W = face_xf(x0, z0, x1, z1, f); back = {'n': 's', 's': 'n', 'w': 'e', 'e': 'w'}[f]
+            ds = rs.choice((-1, 1)); du = ds * (W / 2 - 1.3)
+            gaps = {f: [(du, 1.4, 'door'), (-ds * (W / 4 - .2), max(1.2, W / 2 - 1.2), 'shop' if kind == 'shop' else 'window')], back: [(-du, 1.4, 'door')]}
+            hh = 3.8 if kind != 'office' else 3.6
+            hut(Q, x0 + (.0), z0, x1, z1, hh, gaps, st, rs, floor_mat='tiles' if kind == 'shop' else 'wood')
+            ceil_lamp(Q, (x0 + x1) / 2, (z0 + z1) / 2, hh)
+            xf = Q @ fxf
+            if kind == 'shop': shop_sign(xf, W, next_shop(), rs, y=hh + .15)
+            wall_lamp(xf, du - ds * 1.05, 2.5, 'porch')
+            pp = furnish(xf, W, d, du, kind, rs)
+            if inner is not None: inner.append(pp)
+            out.append((ua, ub, 'enter'))
+        elif rs.random() < vacant:   # an empty lot: rubble, weeds, a broken front wall
+            GRIME[0] = True
+            fxf, W = face_xf(x0, z0, x1, z1, f); xf = Q @ fxf
+            box('brick', (-W / 2, 0, -.3), (-W / 2 + 1.2, .9, -.05), lin((.75, .55, .48)), xf, col=True); box('brick', (W / 2 - .9, 0, -.3), (W / 2, 1.3, -.05), lin((.75, .55, .48)), xf, col=True)
+            GRIME[0] = False
+            p = Q.p(((x0 + x1) / 2, 0, (z0 + z1) / 2)); qprop(Q, rs.choice(('rubble0', 'rubble1')), (x0 + x1) / 2, (z0 + z1) / 2, rs.uniform(0, 360), col=(2.0, .55, 1.6))
+            patch('dirt', *qrect(Q, x0 + .4, z0 + .4, x1 - .4, z1 - .4)[:2], *qrect(Q, x0 + .4, z0 + .4, x1 - .4, z1 - .4)[2:], .0, seed=int(abs(p[0] * 7 + p[2])), color=lin((.85, .8, .72)))
+            out.append((ua, ub, 'vacant'))
+        else:
+            r = rs.random(); h = rs.uniform(3.9, 4.3) if r < .3 else rs.uniform(9.6, 10.2) if r > 1 - tall else rs.uniform(6.6, 7.4)
+            kind = 'shop' if rs.random() < shop_p else 'house'
+            roof = rs.choice(('shingle', 'tin', 'shingle')) if (rs.random() < roof_p and h < 8) else 'flat'
+            shell(Q, x0, z0, x1, z1, f, h, st, kind, rs, roof)
+            out.append((ua, ub, kind))
+    if pave:   # the pavement in front, to the kerb
+        p0, p1 = prange or (u0, u1); L = (p1 - p0); n = max(1, int(L / 10))
+        for k in range(n):
+            ua, ub = p0 + L * k / n, p0 + L * (k + 1) / n; r0 = RECT(f, F, ua, ub, -pave, 0)
+            poly('paving', [(r0[0], .025, r0[1]), (r0[2], .025, r0[1]), (r0[2], .025, r0[3]), (r0[0], .025, r0[3])], lin((.86, .85, .82)), Q, hint=(0, 1, 0))
+    if yard:   # back yards: walls between plots, a rear wall with a gate
+        ya, yb = yrange or (u0, u1); yk = rs.choice(('brick', 'brick', 'chain', 'fence', 'concrete')); done = set()
+        for i, (ua, ub, kind) in enumerate(out):
+            ua2, ub2 = max(ua, ya), min(ub, yb)
+            if ub2 - ua2 < 2.2: continue
+            if kind == 'vacant': continue
+            x0, z0, x1, z1 = RECT(f, F, ua2, ub2, d, d + yard)
+            if rs.random() < .35: yk = rs.choice(('brick', 'brick', 'chain', 'fence', 'concrete'))
+            for u in (ua2, ub2):   # side walls (one between two yards)
+                if round(u, 2) in done: continue
+                done.add(round(u, 2))
+                p0, p1 = RECT(f, F, u, u, d, d + yard)[0:2], RECT(f, F, u, u, d, d + yard)[2:4]
+                yard_wall(Q, p0[0], p0[1], p1[0], p1[1], kind=yk)
+            g = rs.uniform(ua2 + 1.2, ub2 - 1.2)
+            q0, q1 = RECT(f, F, ua2, ub2, d + yard, d + yard)[0:2], RECT(f, F, ua2, ub2, d + yard, d + yard)[2:4]
+            yard_wall(Q, q0[0], q0[1], q1[0], q1[1], gaps=[(g, 1.8)], kind=yk)
+            yard_stuff(Q, x0 + .4, z0 + .4, x1 - .4, z1 - .4, rs)
+            if store is not None: store.append((x0, z0, x1, z1))
+    return out
+
+def block(Q, x0, z0, x1, z1, fronts, rs, d=11, yd=5, enter=1, inner=None):
+    """A town block: terraces on its street faces (the first takes the corners), back yards, a lane in the middle.
+    fronts: [(face, alleys, pavement)]. Returns the lane rect and the yards."""
+    first = fronts[0][0]; perp = [g for g, _, _ in fronts[1:]]
+    def edge(f): return (x0, x1) if f in 'ns' else (z0, z1)
+    def F(f): return {'n': z0, 's': z1, 'w': x0, 'e': x1}[f]
+    near = {'n': 'z0', 's': 'z1', 'w': 'x0', 'e': 'x1'}
+    yards = []
+    for i, (f, alleys, pave) in enumerate(fronts):
+        u0, u1 = edge(f); ya, yb = u0, u1
+        if i == 0:
+            for g in perp:
+                if near[g] in ('x0', 'z0'): ya = u0 + d + yd
+                else: yb = u1 - d - yd
+        else:
+            if near[first] in ('x0', 'z0'): u0 += d
+            else: u1 -= d
+            ya, yb = u0, u1
+            if near[first] in ('x0', 'z0'): ya += yd   # the yards start where the lane does (not beside the first front's yards)
+            else: yb -= yd
+        terrace(Q, f, F(f), u0, u1, d, alleys, rs, enter=enter if i < 2 else 0, pave=pave, yard=yd, yrange=(ya, yb), store=yards, tall=.25 if pave and pave > 3 else .1, inner=inner, prange=edge(f))
+    lx0, lz0, lx1, lz1 = x0, z0, x1, z1
+    for f, _, _ in fronts:
+        if f == 'n': lz0 += d + yd
+        if f == 's': lz1 -= d + yd
+        if f == 'w': lx0 += d + yd
+        if f == 'e': lx1 -= d + yd
+    a, b = qrect(Q, lx0 + .3, lz0 + .3, lx1 - .3, lz1 - .3)[0:2], qrect(Q, lx0 + .3, lz0 + .3, lx1 - .3, lz1 - .3)[2:4]
+    patch('gravel', a[0], a[1], b[0], b[1], -.02, step=5, seed=int(abs(a[0] * 3 + a[1])), color=lin((.85, .82, .76)))
+    return (lx0, lz0, lx1, lz1), yards
+
+def lane_junk(Q, x, z, rs, yaw=0):
+    """A junk heap in a lane: drums, tyres, a pallet or two, cartons."""
+    xf = Q @ X((x, 0, z), yaw)
+    for i in range(rs.randint(1, 2)): barrel(*xf.p((rs.uniform(-1, 1), 0, rs.uniform(-.5, .5)))[::2], col=False, color=rs.choice([WHITE, C['blue'], C['red']]), mat=rs.choice(['rust', 'paint']))
+    for i in range(rs.randint(0, 1)): tyre(xf @ X((rs.uniform(-.6, .6), .24 * i, rs.uniform(.6, 1))))
+    pallet(xf @ X((-.2, 0, -1.1), rs.uniform(-20, 20)))
+    col_box((-1.4, 0, -1.6), (1.4, 1.2, 1.4), xf)
+
+def container(Q, x, z, yaw, color, y=0):
+    xf = Q @ X((x, y, z), yaw)
+    box('paint', (-3.05, 0, -1.22), (3.05, 2.6, 1.22), color, xf, col=True)
+    for k in range(9): box('paint', (-2.8 + k * .7, .12, 1.22), (-2.66 + k * .7, 2.48, 1.27), tint(color, .85), xf)
+    box('rust', (3.05, .05, -1.15), (3.1, 2.55, 1.15), WHITE, xf)
+
+# ---- the streets: ring streets (asphalt, kerbs, dashes), the main roads out to the barricade -------------------------
+for k in range(4):
+    Q = X((0, 0, 0), -90 * k)
+    # this quarter's half of the ring street running along z = 66 (x from 0 to the wall) and the street along x = 66 from z = 0 out
+    for a0, a1 in [(5, 62.5), (69.5, R + .5)]:
+        for s0 in range(int(a0), int(a1), 10):
+            s1 = min(a1, s0 + 10)
+            poly('asphalt', [(s0, 0, RING - RW), (s1, 0, RING - RW), (s1, 0, RING + RW), (s0, 0, RING + RW)], WHITE, Q, hint=(0, 1, 0))
+    for s0 in range(5, int(R + .5), 10):
+        s1 = min(R + .5, s0 + 10)
+        poly('asphalt', [(RING - RW, 0, s0), (RING + RW, 0, s0), (RING + RW, 0, s1), (RING - RW, 0, s1)], WHITE, Q, hint=(0, 1, 0))
+    fade = lin((.75, .68, .45))
+    for u in range(8, int(R), 4):
+        if abs(u - RING) < 5: continue
+        poly('flat', [(u - 1, .006, RING - .08), (u + 1, .006, RING - .08), (u + 1, .006, RING + .08), (u - 1, .006, RING + .08)], fade, Q, hint=(0, 1, 0))
+        poly('flat', [(RING - .08, .006, u - 1), (RING + .08, .006, u - 1), (RING + .08, .006, u + 1), (RING - .08, .006, u + 1)], fade, Q, hint=(0, 1, 0))
+    for s in (-1, 1):   # kerbs either side of both ring streets in this quarter
+        for a0, a1 in [(5.3, RING - RW - .2), (RING + RW + .2, R - .6)]:
+            box('concrete', (a0, 0, RING + s * (RW + .15) - .15), (a1, .12, RING + s * (RW + .15) + .15), xf=Q)
+            box('concrete', (RING + s * (RW + .15) - .15, 0, a0), (RING + s * (RW + .15) + .15, .12, a1), xf=Q)
+    for z in (84, 106): street_lamp(*Q.p((5.9, 0, z))[::2], Q.p((0, 0, z))[::2])   # main road (template: the S road's east side)
+    for u in (30, 92): street_lamp(*Q.p((u, 0, RING + RW + .4))[::2], Q.p((u, 0, RING))[::2])
+    for u in (34, 96): street_lamp(*Q.p((RING + RW + .4, 0, u))[::2], Q.p((RING, 0, u))[::2])
+
+# ---- the outer blocks, quarter by quarter -----------------------------------------------------------------------------
+LANDMARK = {0: 'warehouse', 1: 'hall', 2: 'garage', 3: 'church'}
+EDGE = R - .6   # the blocks stop at the barricade's inner face
+for k in range(4):
+    Q = X((0, 0, 0), -90 * k); rs = random.Random(400 + k)
+    # block A: between the main road and the x = 66 street, from the ring street out to the wall
+    inner = []
+    lane, yards = block(Q, 8.5, RING + RW + 2.5, RING - RW - 2.5, EDGE, [('n', [34], 2.5), ('w', [97], 3.2), ('e', [101], 2.5)], rs, inner=inner)
+    lx0, lz0, lx1, lz1 = lane; mx, mz = (lx0 + lx1) / 2, (lz0 + lz1) / 2
+    lane_junk(Q, lx0 + 4.6, lz1 - 3, rs, 15)   # clear of the last back yard's gate; lane_junk(Q, lx1 - 2.2, lz0 + 6, rs, -70)
+    if k % 2 == 0: car(*Q.p((mx + 2, 0, lz0 + 12))[::2], qyaw(Q, rs.uniform(60, 110)), rs.choice([C['red'], C['blue'], C['cream'], C['teal']]), wrecked=True)
+    qpile(Q, mx - 4, lz0 + 4, 'wreck'); qtown(Q, mx - 3, mz + 3)
+    for yd in yards[len(yards) // 3:] + yards:   # a back yard; the first whose middle is clear of the yard's shed or heap
+        p = Q.p(((yd[0] + yd[2]) / 2, 0, (yd[1] + yd[3]) / 2))
+        if not inside_col(p[0], p[2], pad=.6): qpile(Q, (yd[0] + yd[2]) / 2, (yd[1] + yd[3]) / 2, 'crate' if k % 2 else 'fuel'); break
+    # block B: between the main road (E) and the ring street, from the x = 66 street out to the wall
+    lane, yards = block(Q, RING + RW + 2.5, 8.5, EDGE, RING - RW - 2.5, [('w', [34], 2.5), ('n', [93], 3.2), ('s', [99], 2.5)], rs, inner=inner)
+    lx0, lz0, lx1, lz1 = lane; mx, mz = (lx0 + lx1) / 2, (lz0 + lz1) / 2
+    lane_junk(Q, lx1 - 3, lz0 + 2.5, rs, 80); lane_junk(Q, lx0 + 6, lz1 - 2, rs, 10)
+    qprop(Q, 'dumpster', lx0 + 2.2, mz, 90, tint_c=rs.choice([lin((.36, .5, .36)), lin((.3, .4, .55))]), col=(1.95, 1.45, 1.2))
+    qpile(Q, mx, mz - 3, 'scrap'); qtown(Q, mx + 5, mz + 3)
+    for x, z in inner[(k * 3) % max(1, len(inner)):] + inner:   # inside one of the enterable shops and houses (the first spot clear of the furniture)
+        if not inside_col(x, z, pad=.6): NPILES.append((round(x, 2), round(z, 2), 'crate')); break
+    # the dead end where the z = 66 street meets the wall: a road block of junk
+    jersey(*Q.p((EDGE - 3.2, 0, RING - 1.6))[::2], qyaw(Q, 90)); jersey(*Q.p((EDGE - 3.2, 0, RING + 1.6))[::2], qyaw(Q, 90))
+    car(*Q.p((EDGE - 8, 0, RING + .5))[::2], qyaw(Q, 75), rs.choice([C['red'], C['blue'], C['cream']]), wrecked=True)
+    for i in range(3): barrel(*Q.p((EDGE - 1.3, 0, RING - 2 + i * 1.6))[::2], color=rs.choice([WHITE, C['red']]))
+    xf = Q @ X((EDGE - 3.6, 0, RING), 90)
+    box('wood', (-1.3, .9, -.04), (1.3, 1.6, .04), lin((.92, .82, .66)), xf); text('ROAD CLOSED', .3, xf @ X((0, 1.25, .045)), lin((.6, .1, .08)), .01)
+    text('ROAD CLOSED', .3, xf @ X((0, 1.25, -.045), 180), lin((.6, .1, .08)), .01)
+    qpile(Q, EDGE - 13.5, RING - 2, 'wreck')
+
+# ---- the landmarks, one in each corner block (x, z 72..117.4 in the template) -----------------------------------------
+CX0 = RING + RW + 2.5
+def church(Q, rs):
+    stone = ('brick', lin((.7, .66, .62)), C['trim'])
+    yard_wall(Q, CX0 + .3, CX0 + .3, EDGE, CX0 + .3, gaps=[(92, 2.6)], kind='concrete', h=.95)   # churchyard wall along both streets
+    yard_wall(Q, CX0 + .3, CX0 + .3, CX0 + .3, EDGE, gaps=[(100, 2.2)], kind='concrete', h=.95)
+    hut(Q, 86, 84, 98, 110, 6.5, {'n': [(0, 1.8, 'door', 3.0)], 'w': [(u, 1.3, 'window', 4.6) for u in (-8, -2.5, 3, 8.5)], 'e': [(u, 1.3, 'window', 4.6) for u in (-8, -2.5, 3, 8.5)], 's': [(0, 1.4, 'door')]},
+        stone, rs, roof='gable', pitch=50, roofmat='shingle', floor_mat='tiles')
+    for zz in (90, 102): ceil_lamp(Q, 92, zz, 6.5 + 4.5)
+    wall_lamp(Q @ face_xf(86, 84, 98, 110, 'n')[0], 1.5, 3.4)
+    for row in range(7):   # pews
+        for sx in (-1, 1):
+            z = 88.5 + row * 2.2; x0, x1 = (87.2, 91.0) if sx < 0 else (93.0, 96.8)
+            box('wood', (x0, .42, z), (x1, .48, z + .5), lin((.55, .4, .3)), Q, col=False); box('wood', (x0, .48, z + .42), (x1, 1.0, z + .5), lin((.5, .36, .27)), Q)
+            for xx in (x0, x1 - .06): box('wood', (xx, 0, z), (xx + .06, 1.0, z + .5), lin((.45, .33, .25)), Q)
+            col_box((x0, 0, z), (x1, .9, z + .5), Q)
+    box('concrete', (89.5, 0, 106.5), (94.5, 1.0, 108), lin((.85, .82, .76)), Q, col=True); box('paint', (89.4, 1.0, 106.4), (94.6, 1.06, 108.1), lin((.75, .1, .1)), Q)
+    # the tower: a stone shaft with belfry openings, a spire and a cross
+    GRIME[0] = True; box('brick', (99.5, 0, 79), (105, 16, 84.5), stone[1], Q, bottom=False); GRIME[0] = False; col_box((99.5, 0, 79), (105, 16, 84.5), Q)
+    ROOMS.append(qrect(Q, 99.2, 78.7, 105.3, 84.8))
+    for f in 'nswe':
+        fxf, W = face_xf(99.5, 79, 105, 84.5, f); xf = Q @ fxf
+        poly('flat', [(-1, 12.5, .02), (1, 12.5, .02), (1, 14.6, .02), (-1, 14.6, .02)], C['black'], xf, hint=(0, 0, 1))
+        box('paint', (-2.85, 11.8, 0), (2.85, 12.0, .12), C['trim'], xf); box('paint', (-2.85, 15.8, 0), (2.85, 16.1, .14), C['trim'], xf)
+        if f == 'n':
+            cyl('flat', .9, .9, .06, 16, C['cream'], xf @ X((0, 9.6, 0), pitch=90), caps=(False, True))
+            for L, ang in ((.6, 30), (.75, 160)): box('paint', (-.04, 0, 0), (.04, L, .03), C['dark'], xf @ X((0, 9.6, .07), roll=ang))
+            win(xf, 0, 3.0, .9, 2.2, 'glass', C['trim']); win(xf, 0, 6.6, .9, 2.2, 'glass', C['trim'])
+    apex = Q.p((102.25, 23.5, 81.75)); base = [Q.p(p) for p in ((99.3, 16.1, 78.8), (105.2, 16.1, 78.8), (105.2, 16.1, 84.7), (99.3, 16.1, 84.7))]
+    for i in range(4): poly('shingle', [base[i], base[(i + 1) % 4], apex], lin((.5, .5, .55)), hint=sub(centroid([base[i], base[(i + 1) % 4]]), Q.p((102.25, 16, 81.75))))
+    box('paint', (102.2, 23.3, 81.7), (102.3, 25.0, 81.8), C['dark'], Q); box('paint', (101.8, 24.3, 81.7), (102.7, 24.4, 81.8), C['dark'], Q)
+    xf = Q @ face_xf(86, 84, 98, 110, 'n')[0]
+    box('paint', (-3.0, 3.4, 0), (3.0, 4.1, .1), C['cream'], xf); text('ST MELON', .42, xf @ X((0, 3.75, .105)), C['dark'], .02)
+    # the graveyard: rows of stones, a few crosses, yews
+    gr2 = random.Random(91 + id(Q) % 7)
+    for x0, x1, z0, z1 in [(74.5, 83.5, 77, 115), (106.5, 115.5, 88, 115)]:
+        for gx in range(int((x1 - x0) / 2.2) + 1):
+            for gz in range(int((z1 - z0) / 2.6) + 1):
+                x, z = x0 + gx * 2.2 + gr2.uniform(-.2, .2), z0 + gz * 2.6 + gr2.uniform(-.2, .2)
+                if abs(z - 100) < 2 or gr2.random() < .2: continue
+                xf = Q @ X((x, 0, z), gr2.uniform(-8, 8), roll=gr2.uniform(-6, 6))
+                c = lin((gr2.uniform(.66, .8),) * 3)
+                if gr2.random() < .2: box('concrete', (-.05, 0, -.06), (.05, 1.1, .06), c, xf); box('concrete', (-.3, .7, -.06), (.3, .8, .06), c, xf)
+                else: box('concrete', (-.3, 0, -.08), (.3, gr2.uniform(.6, .95), .08), c, xf)
+                col_box((-.32, 0, -.1), (.32, .9, .1), xf)
+    for x, z in ((78, 82), (112, 92), (80, 108)):
+        p = Q.p((x, 0, z)); tree(p[0], p[2], 7, seed=int(x * z))
+    street_lamp(*Q.p((92, 0, 74.5))[::2], Q.p((92, 0, 70))[::2])
+    qpile(Q, 95.5, 104.5, 'crate'); qpile(Q, 79, 100, 'scrap'); qtown(Q, 92, 79.5)
+def town_hall(Q, rs):
+    st = ('plaster', lin((.94, .9, .8)), C['trim'])
+    patch('paving', *qrect(Q, CX0, CX0, EDGE, 81.5)[:2], *qrect(Q, CX0, CX0, EDGE, 81.5)[2:], .02, step=5, seed=17, color=lin((.9, .88, .84)))
+    shell(Q, 81, 81.5, 109, 97, 'n', 9.4, st, 'hall', rs, 'flat')
+    xf = Q @ face_xf(81, 81.5, 109, 97, 'n')[0]
+    for u in (-5.25, -1.75, 1.75, 5.25):   # the portico
+        cyl('concrete', .34, .3, 6.2, 10, lin((.92, .9, .86)), xf @ X((u, .6, 2.6)), caps=(False, False)); col_cbox(*xf.p((u, 0, 2.6))[::2], .7, 6.8, .7)
+    box('concrete', (-6.6, 6.8, 0), (6.6, 7.4, 3.3), lin((.9, .88, .84)), xf)
+    tri = [(-6.8, 7.4, 3.25), (6.8, 7.4, 3.25), (0, 9.2, 3.25)]; poly('plaster', tri, lin((.94, .9, .8)), xf, hint=(0, 0, 1))
+    for a, b in ((tri[0], tri[2]), (tri[2], tri[1])): poly('plaster', [a, b, (b[0], b[1], 0), (a[0], a[1], 0)], lin((.8, .78, .72)), xf, hint=(0, 1, 0))
+    cyl('flat', .55, .55, .05, 16, C['cream'], xf @ X((0, 8.1, 3.3), pitch=90), caps=(False, True))
+    for L, ang in ((.35, 60), (.45, 200)): box('paint', (-.03, 0, 0), (.03, L, .03), C['dark'], xf @ X((0, 8.1, 3.36), roll=ang))
+    for s in range(3): box('concrete', (-6.2 + s * .1, 0, 0), (6.2 - s * .1, .6 - s * .2, 3.4 - s * .9 + .6), lin((.85, .83, .8)), xf, col=True)
+    poly('paint', [(-1.0, .6, .03), (1.0, .6, .03), (1.0, 3.4, .03), (-1.0, 3.4, .03)], lin((.3, .2, .14)), xf, hint=(0, 0, 1))
+    text('TOWN HALL', .55, xf @ X((0, 6.0, .06)), C['dark'], .03)
+    for u in (-1.6, 1.6): wall_lamp(xf, u, 3.2)
+    # flagpole and a statue of the founder on the plaza
+    p = Q.p((76, 0, 76.5)); cyl('paint', .06, .04, 9, 6, C['steel'], X(p), caps=(False, True)); col_cbox(p[0], p[2], .2, 9, .2)
+    fx = Q @ X((76, 7.4, 76.5)); poly('paint', [(0, 0, 0), (2.1, -.1, .15), (2.1, 1.2, .15), (0, 1.3, 0)], C['melon'], fx, hint=(0, 0, 1)); poly('paint', [(0, 0, 0), (2.1, -.1, .15), (2.1, 1.2, .15), (0, 1.3, 0)], C['melon'], fx, hint=(0, 0, -1))
+    sx, sz = 113.5, 76.5
+    box('concrete', (sx - 1, 0, sz - 1), (sx + 1, 1.4, sz + 1), lin((.8, .78, .74)), Q, col=True)
+    for c, rx, ry, rz in (((sx, 2.0, sz), .32, .6, .25), ((sx, 2.85, sz), .17, .2, .17), ((sx, 1.55, sz), .28, .2, .2)):
+        blob('concrete', Q.p(c), rx, ry, rz, lin((.5, .62, .5)), seed=int(c[1] * 10))
+    # the walled garden behind it
+    yard_wall(Q, 76, 100, 116.5, 100, gaps=[(78.5, 2.0), (113.5, 2.0)], kind='brick', h=2.0)
+    for x, z in ((86, 108), (98, 112), (106, 106)):
+        p = Q.p((x, 0, z)); tree(p[0], p[2], 6.5, seed=int(x + z * 3))
+    street_lamp(*Q.p((96, 0, 104))[::2], Q.p((96, 0, 100))[::2])
+    qpile(Q, 92, 106, 'crate'); qpile(Q, 77, 92, 'fuel'); qtown(Q, 96, 110)
+def garage(Q, rs):
+    st = ('brick', lin((.74, .7, .64)), C['trimdark'])
+    patch('concrete', *qrect(Q, CX0, CX0, EDGE, 80)[:2], *qrect(Q, CX0, CX0, EDGE, 80)[2:], .015, step=5, seed=23, color=lin((.86, .85, .82)))
+    yard_wall(Q, CX0 + .3, 80, CX0 + .3, EDGE, kind='chain', h=2.3)
+    hut(Q, 76, 80, 100, 95, 5.4, {'n': [(-6, 4.2, 'open', 3.8), (5.5, 1.3, 'door')], 's': [(0, 1.4, 'door')], 'e': [(0, 1.4, 'window')]}, st, rs, floor_mat='concrete')
+    xf = Q @ face_xf(76, 80, 100, 95, 'n')[0]
+    box('tin', (-8.1, 3.0, .02), (-3.9, 3.8, .35), lin((.7, .7, .68)), xf)   # the roller door, rolled up
+    box('paint', (-11.8, 3.9, 0), (11.8, 4.8, .14), C['red'], xf); text('AUTO REPAIR', .6, xf @ X((0, 4.35, .145)), C['cream'], .02)
+    for u in (-8.5, 8.5): wall_lamp(xf, u, 3.6, 'porch')
+    for x in (82, 94): ceil_lamp(Q, x, 87.5, 5.4)
+    car(*Q.p((82, 0, 88))[::2], qyaw(Q, 90), C['blue'], col=True)
+    qprop(Q, 'desk', 98.8, 90, -90, tint_c=lin((.6, .6, .58)), col=(.76, .8, 1.5)); qprop(Q, 'rack', 77, 92, 90, col=(.4, 1.3, .7)); qprop(Q, 'rack', 77, 85, 90, col=(.4, 1.3, .7))
+    for i in range(4): tyre(Q @ X((96.5, .25 * i, 82.5)))
+    col_cbox(*Q.p((96.5, 0, 82.5))[::2], 1.0, 1.0, 1.0)
+    for i in range(3): barrel(*Q.p((90 + i * .8, 0, 94.2))[::2], color=C['red'])
+    # the forecourt: an old pump island, a wreck, tyres
+    box('concrete', (106, 0, 74.5), (110, .2, 76.5), lin((.8, .78, .74)), Q, col=True)
+    for u in (107, 109): box('paint', (u - .35, .2, 75.1), (u + .35, 1.8, 75.9), C['red'], Q, col=True)
+    car(*Q.p((112.5, 0, 86))[::2], qyaw(Q, 20), C['cream'], wrecked=True)
+    # the scrapyard behind
+    yard_wall(Q, 100.5, 97, EDGE, 97, gaps=[(106, 3.2)], kind='chain', h=2.3)
+    yard_wall(Q, CX0 + .3, 97, 76, 97, kind='chain', h=2.3)
+    for x, z, yw, y in ((84, 106, 10, 0), (84.3, 106.2, 25, 1.42), (106, 110, 80, 0)):
+        place('carwreck', Q @ X((x, y, z), yw), lerp(rs.choice([C['red'], C['blue'], C['cream'], C['teal']]), RUSTY, .6))
+        if y == 0: col_box((-2.3, 0, -.92), (2.3, 2.9 if x == 84 else 1.45, .92), Q @ X((x, 0, z), yw))
+    for i in range(6): tyre(Q @ X((112 + (i % 2) * .9, .25 * (i // 2), 103)))
+    col_cbox(*Q.p((112.45, 0, 103))[::2], 2.0, .9, 1.0)
+    qpile(Q, 92, 104, 'wreck'); qpile(Q, 94, 85, 'crate'); qtown(Q, 100, 106)
+def warehouse(Q, rs):
+    yard_wall(Q, CX0 + .3, CX0 + .3, EDGE, CX0 + .3, gaps=[(89, 6.0)], kind='chain', h=2.4)
+    yard_wall(Q, CX0 + .3, CX0 + .3, CX0 + .3, EDGE, gaps=[(98, 1.6)], kind='chain', h=2.4)
+    patch('concrete', *qrect(Q, CX0 + .5, CX0 + .5, EDGE, 92)[:2], *qrect(Q, CX0 + .5, CX0 + .5, EDGE, 92)[2:], .015, step=6, seed=29, color=lin((.84, .83, .8)))
+    st = ('tin', lin((.62, .7, .66)), C['trim'])
+    hut(Q, 86, 93, 116.4, 116.4, 6.5, {'n': [(1, 5.0, 'open', 4.6), (-10, 1.4, 'door')], 'w': [(-4, 1.4, 'door')]}, st, rs, roof='gable', pitch=16, roofmat='tin', floor_mat='concrete')
+    for x in (94, 108): ceil_lamp(Q, x, 105, 6.5 + 2.8)
+    for row in range(3):
+        for i in range(3):
+            x, z = 90 + i * 8.5, 99.5 + row * 5
+            if row == 1 and i == 1: continue
+            xf = Q @ X((x, 0, z), 0)
+            for lv in range(3): box('paint', (-3, .1 + lv * 1.4, -.55), (3, .2 + lv * 1.4, .55), C['orange'], xf)
+            for u in (-3, 3): box('paint', (u - .05, 0, -.55), (u + .05, 4.2, .55), C['blue'], xf)
+            col_box((-3.05, 0, -.6), (3.05, 4.2, .6), xf)
+            for lv in range(2):
+                if rs.random() < .6: crate(*xf.p((rs.uniform(-2, 2), 0, 0))[::2], y=.2 + lv * 1.4, s=.9, col=False)
+    for x, z, yw, c, y in ((78, 80, 0, lin((.5, .2, .16)), 0), (78, 80.2, 4, lin((.24, .38, .55)), 2.6), (112, 79, 90, lin((.3, .45, .32)), 0), (80, 104, 90, lin((.6, .45, .25)), 0)):
+        container(Q, x, z, yw, c, y)
+    for i in range(4): pallet(Q @ X((96 + i * 1.3, 0, 77), rs.uniform(-10, 10)))
+    for i in range(3): barrel(*Q.p((104 + i * .8, 0, 89))[::2], color=rs.choice([C['blue'], WHITE]))
+    p = Q.p((100, 0, 85)); pole(p[0], p[2], 8)
+    fx = Q @ X((100, 7.6, 85), 180)
+    for u in (-.5, .5):
+        box('paint', (u - .3, -.2, .1), (u + .3, .2, .3), C['dark'], fx); poly('lampbulb', [(u - .25, -.15, .31), (u + .25, -.15, .31), (u + .25, .15, .31), (u - .25, .15, .31)], C['lampglass'], fx, hint=(0, 0, 1))
+    lamp_mark(fx.p((0, 0, .5)), 'flood')
+    qpile(Q, 101, 107, 'crate'); qpile(Q, 105.5, 87, 'fuel'); qtown(Q, 88, 86)
+for k in range(4):
+    Q = X((0, 0, 0), -90 * k); rs = random.Random(500 + k)
+    {'warehouse': warehouse, 'hall': town_hall, 'garage': garage, 'church': church}[LANDMARK[k]](Q, rs)
+
+# ---- terraces along the four roads inside the old ring (between the square's arms and the old landmarks) --------------
+I4 = X()
+ri = random.Random(611)
+terrace(I4, 'w', 8.8, -60, -33, 10, [-46], ri, enter=1, pave=3.5)     # north road, east side (by the market)
+terrace(I4, 'e', -8.8, -60, -33, 10, [-44], ri, enter=1, pave=3.5)    # north road, west side (by the gas station)
+terrace(I4, 's', -8.8, 27.5, 58, 10, [41], ri, enter=0, pave=3.5)     # east road, north side (in front of the market)
+terrace(I4, 'w', 8.8, 33, 60, 10, [46], ri, enter=1, pave=3.5)        # south road, east side (by the depot)
+terrace(I4, 'n', 8.8, -58, -32, 10, [-42], ri, enter=0, pave=3.5)     # west road, south side (in front of the houses)
 
 # =====================================================================================================================
 # the barricade ring: mixed scrap (sheets, pallets, doors, plywood, tyres) on I-beam posts, with gaps
 # =====================================================================================================================
-R, GAP = 62, 6.0
+GAP = 6.0   # R (118) is set with the town
 SHEETS = [lin(c) for c in ((.72, .74, .76), (.6, .32, .22), (.42, .55, .66), (.5, .6, .44), (.8, .76, .6), (.7, .7, .7))]
 def scrap_piece(xf, w, h, kind, r):
     if kind == 'sheet':
@@ -988,7 +1605,7 @@ def barricade_run(axis, fixed, a, b, r):
         u = a
         while u < b - .05:
             wd = min(b - u, r.uniform(1.1, 2.4)); h = r.uniform(3.0, 4.3) if layer == 0 else r.uniform(2.4, 4.0)
-            kind = r.choices(['sheet', 'rusty', 'ply', 'pallet', 'door', 'tyres'], [5, 3, 2, 2, 1.2, .8])[0]
+            kind = r.choices(['sheet', 'rusty', 'ply', 'pallet', 'door', 'tyres'], [5, 3, 2, 2, .8, .3])[0]
             if kind == 'tyres': wd = .8; h = min(h, 2.4)
             if kind == 'door': wd = min(wd, 1.2); h = min(h, 1.5)
             x, z = W(u, w)
@@ -1000,20 +1617,20 @@ def barricade_run(axis, fixed, a, b, r):
     while k <= b:   # I-beam posts, most propped from inside by a timber brace (drawn later, clear of the piles)
         x, z = W(k, 0)
         cbox('rust', x, z, .22, 4.6 + r.uniform(-.3, .3), .22, yaw=yaw)
-        if r.random() < .65: BRACES.append((axis, fixed, k + r.uniform(-.3, .3), inside, r.uniform(2.4, 3.1), r.uniform(1.5, 2.0)))
+        if r.random() < .4: BRACES.append((axis, fixed, k + r.uniform(-.3, .3), inside, r.uniform(2.4, 3.1), r.uniform(1.5, 2.0)))
         k += r.uniform(2.6, 3.4)
     u = a + 1
     while u < b - 3:   # stretches of sandbags along the inside foot
-        if r.random() < .16: BAGRUNS.append((axis, fixed, u, min(b - .5, u + r.uniform(2.5, 4.5)), inside))
+        if r.random() < .08: BAGRUNS.append((axis, fixed, u, min(b - .5, u + r.uniform(2.5, 4.5)), inside))
         u += 4.5
     # a base of jersey-ish blocks and sandbags here and there
     p0, p1 = W(a, -.45), W(b, .45)
     col_box((min(p0[0], p1[0]), 0, min(p0[1], p1[1])), (max(p0[0], p1[0]), 4.3, max(p0[1], p1[1])))
 BRACES, BAGRUNS = [], []
-road_gaps = [(0, GAP)]; field = {'n': -38, 's': 38, 'w': 38, 'e': -38}
+road_gaps = [(0, GAP)]; field = {'n': -66, 's': 66, 'w': 66, 'e': -66}   # the ring streets' open ends (the other ends are blocked)
 rr = random.Random(21)
 for side, axis, fixed in [('n', 'x', -R), ('s', 'x', R), ('w', 'z', -R), ('e', 'z', R)]:
-    gaps = sorted(road_gaps + [(field[side], 4.0)])
+    gaps = sorted(road_gaps + [(field[side], 5.0)])
     cur = -R - .4
     for c, w in gaps:
         barricade_run(axis, fixed, cur, c - w / 2 - .35, rr); cur = c + w / 2 + .35
@@ -1034,7 +1651,7 @@ for side, axis, fixed in [('n', 'x', -R), ('s', 'x', R), ('w', 'z', -R), ('e', '
 # =====================================================================================================================
 PILES = [
     # by the square and along the roads
-    (6.5, -27, 'scrap'), (-6, 31, 'scrap'), (29, 6.5, 'scrap'), (-27, -6, 'scrap'), (-12, -36, 'scrap'), (14, 40, 'scrap'),
+    (6.5, -27, 'scrap'), (-6, 31, 'scrap'), (29, 6.5, 'scrap'), (-27, -6, 'scrap'), (-14, -44, 'scrap'), (14, 46, 'scrap'),
     # the market (NE)
     (40, -33, 'crate'), (46.5, -49, 'crate'), (27.5, -50, 'scrap'), (36, -38.5, 'scrap'),
     # the gas station (NW)
@@ -1044,13 +1661,13 @@ PILES = [
     # the depot (SE)
     (44, 43.5, 'crate'), (30, 39.5, 'crate'), (45.5, 39, 'fuel'), (24, 21.5, 'scrap'), (57, 49, 'crate'),
     # big wrecks against the town wall
-    (52, -14, 'wreck'), (-55.5, 8, 'wreck'), (14, -55.5, 'wreck'), (-14, 55.5, 'wreck'), (55.5, 22, 'fuel'),
-]
+    (59, -24, 'wreck'), (-60.4, 24.6, 'wreck'), (21.5, -58, 'wreck'), (-14, 55.5, 'wreck'), (55.5, 22, 'fuel'),
+] + NPILES
 # ---- markers (as make-shelter-map.py) -----------------------------------------------------------------------------
 markers = [('PLAYER_SPAWN', (0, 0, 7), 90)]
-for side, (x, z) in {'n': (0, -68), 's': (0, 68), 'w': (-68, 0), 'e': (68, 0), 'nf': (-38, -68), 'sf': (38, 68), 'wf': (-68, 38), 'ef': (68, -38)}.items():
+for side, (x, z) in {'n': (0, -124), 's': (0, 124), 'w': (-124, 0), 'e': (124, 0), 'nf': (-66, -124), 'sf': (66, 124), 'wf': (-124, 66), 'ef': (124, -66)}.items():
     markers.append(('ZSPAWN_start_' + side, (x, 0, z), 0, {'walk': True}))
-TOWN = [(37, -24), (-38, -40), (-44, 30), (36, 20), (14, -48), (-12, 50), (50, -10), (-52, 4)]
+TOWN = [(37, -24), (-38, -40), (-44, 30), (36, 20), (14, -46), (-12, 50), (41, -14), (-52, 4)] + NTOWN
 for i, (x, z) in enumerate(TOWN): markers.append((f'ZSPAWN_town_{i}', (x, 0, z), 0))
 lights = [(f'LAMP_{i}', (x, 5.2, z), (1, .78, .5), 60) for i, (x, z) in enumerate(LAMPS)]
 lights += [('LAMP_market', (37, 4, -41), (.85, .9, 1), 45), ('LAMP_depot', (38, 5.2, 40), (1, .7, .45), 45), ('LAMP_station', (-38, 4.3, -28), (.85, 1, .9), 40)]
@@ -1059,15 +1676,16 @@ lights += [('LAMP_market', (37, 4, -41), (.85, .9, 1), 45), ('LAMP_depot', (38, 
 KEEP_CLEAR = [(x, z, 4.5 if k == 'wreck' else 3.0) for x, z, k in PILES] + [(x, z, 3) for x, z in TOWN]
 def clear(x, z, extra=0): return all(math.hypot(x - a, z - b) > r + extra for a, b, r in KEEP_CLEAR)
 jr = random.Random(5)
-for k in range(-56, 57, 9):
+def in_rooms(x, z, pad=0): return any(a - pad <= x <= c + pad and b - pad <= z <= d + pad for a, b, c, d in ROOMS)
+for k in range(-112, 113, 8):
     for side in range(4):
-        if abs(k) < 6 or abs(abs(k) - 38) < 5: continue
+        if abs(k) < 6 or abs(abs(k) - RING) < 6: continue
         x, z = [(k, -R + 1.6), (k, R - 1.6), (-R + 1.6, k), (R - 1.6, k)][side]
-        if not clear(x, z): continue
+        if not clear(x, z) or in_rooms(x, z, 1.6) or inside_col(x, z, pad=1.4): continue   # only where the lanes and yards meet the wall
         yaw = 0 if side < 2 else 90; xf = X((x, 0, z), yaw + jr.uniform(-15, 15))
         kind = jr.choice(['drums', 'tyres', 'sheets', 'crates'])
         if kind == 'drums':
-            for i in range(jr.randint(2, 4)): barrel(*xf.p((jr.uniform(-1, 1), 0, jr.uniform(-.4, .4)))[::2], col=False, color=jr.choice([WHITE, C['blue'], C['red']]), mat=jr.choice(['rust', 'paint']))
+            for i in range(jr.randint(0, 1)): barrel(*xf.p((jr.uniform(-1, 1), 0, jr.uniform(-.4, .4)))[::2], col=False, color=jr.choice([WHITE, C['blue'], C['red']]), mat=jr.choice(['rust', 'paint']))
         elif kind == 'tyres':
             for i in range(jr.randint(3, 6)): tyre(xf @ X((jr.uniform(-.8, .8), .24 * (i % 3), jr.uniform(-.3, .3))))
         elif kind == 'sheets':
@@ -1079,14 +1697,14 @@ def wpt(axis, fixed, u, w, y=0): return (u, y, fixed + w) if axis == 'x' else (f
 braces = bags = 0
 for axis, fixed, u, inside, top, reach in BRACES:   # a raking timber prop: from high on the wall's inside face to a foot block on the ground
     hi, lo = wpt(axis, fixed, u, inside * .32, top), wpt(axis, fixed, u, inside * (.32 + reach), .06)
-    if not clear(lo[0], lo[2], .3): continue
+    if not clear(lo[0], lo[2], .3) or in_rooms(lo[0], lo[2], .4) or inside_col(lo[0], lo[2], pad=.3) or abs(abs(u) - RING) < 4: continue
     c = lin((.58, .48, .38) if braces % 3 else (.5, .42, .34))
     rod('wood', hi, lo, .07, 4, c); cbox('wood', lo[0], lo[2], .3, .12, .3, yaw=0 if axis == 'x' else 90, color=tint(c, .85))
     braces += 1
 br = random.Random(31)
 for axis, fixed, u0, u1, inside in BAGRUNS:   # two courses of sandbags, staggered, against the inside foot
     m0, m1 = wpt(axis, fixed, u0, inside * .65), wpt(axis, fixed, u1, inside * .65)
-    if not (clear(m0[0], m0[2], .5) and clear(m1[0], m1[2], .5)): continue
+    if not (clear(m0[0], m0[2], .5) and clear(m1[0], m1[2], .5)) or any(in_rooms(m[0], m[2], .5) or inside_col(m[0], m[2], pad=.3) for m in (m0, m1, centroid([m0, m1]))): continue
     yaw = 0 if axis == 'x' else 90
     for layer in range(2):
         u = u0 + layer * .3
@@ -1097,7 +1715,7 @@ for axis, fixed, u0, u1, inside in BAGRUNS:   # two courses of sandbags, stagger
     col_box((min(lo[0], hi[0]), 0, min(lo[2], hi[2])), (max(lo[0], hi[0]), .32, max(lo[2], hi[2])))
 print('wall braces', braces, 'sandbags', bags)
 # ploughed fields outside the wall (zombies come in along the roads and the field gaps, so the corners are free)
-FIELDS = [(84, 86, 8, 30, 34), (-86, 84, -12, 32, 30), (85, -85, -6, 28, 32), (-84, -86, 14, 30, 30)]
+FIELDS = [(142, 144, 8, 30, 34), (-144, 142, -12, 32, 30), (143, -143, -6, 28, 32), (-142, -144, 14, 30, 30)]   # in the corners outside the barricade
 def in_field(x, z, pad=2):
     for cx, cz, yw, w, d in FIELDS:
         a = math.radians(-yw); dx, dz = x - cx, z - cz
@@ -1112,34 +1730,36 @@ for fi, (cx, cz, yw, w, d) in enumerate(FIELDS):   # furrows across the field's 
         for k in range(4):
             v0, v1 = segs[k], segs[k + 1]
             for (a0, y0), (a1, y1), shade in (((u, -.03), (u + pitch / 2, .16), 1.0), ((u + pitch / 2, .16), (u + pitch, -.03), .78)):
-                q = [(a0, y0, v0), (a1, y1, v0), (a1, y1, v1), (a0, y0, v1)]
-                nx = -(y1 - y0) / (a1 - a0); nn = nrm((nx, 1, 0))
+                q = [xf.p(p) for p in ((a0, y0, v0), (a1, y1, v0), (a1, y1, v1), (a0, y0, v1))]
+                q = [(p[0], p[1] + max(0, far_h(p[0], p[2]) + .06), p[2]) for p in q]   # on the far land's rise
+                nx = -(y1 - y0) / (a1 - a0); nn = xf.n(nrm((nx, 1, 0)))
                 g = fr.uniform(.92, 1.06); c = lin((.9 * shade * g, .76 * shade * g, .6 * shade * g))
-                poly('dirt', q, c, xf, hint=(0, 1, 0), normals=[nn] * 4)
+                poly('dirt', q, c, hint=(0, 1, 0), normals=[nn] * 4)
 tr = random.Random(9)
 for i in range(70):   # trees in the fields outside the wall
     for _ in range(20):
-        a = tr.uniform(0, 2 * math.pi); d = tr.uniform(72, 104); x, z = math.cos(a) * d, math.sin(a) * d
-        if abs(x) > 9 and abs(z) > 9 and max(abs(x), abs(z)) > 66 and not in_field(x, z) and all(math.hypot(x - m[1][0], z - m[1][2]) > 6 for m in markers): break
-    tree(x, z, tr.uniform(6, 10), seed=100 + i, col=False)
+        a = tr.uniform(0, 2 * math.pi); d = tr.uniform(124, 165); x, z = math.cos(a) * d, math.sin(a) * d
+        if abs(x) > 9 and abs(z) > 9 and min(abs(abs(x) - RING), abs(abs(z) - RING)) > 7 and max(abs(x), abs(z)) > R + 5 and not in_field(x, z) and all(math.hypot(x - m[1][0], z - m[1][2]) > 6 for m in markers): break
+    tree(x, z, tr.uniform(6, 10), seed=100 + i, col=False, y0=max(0, far_h(x, z)))
 for i in range(16):   # windbreaks of trees further out, the horizon's tree line
-    a = 2 * math.pi * (i + tr.uniform(-.3, .3)) / 16; d = tr.uniform(130, 190)
+    a = 2 * math.pi * (i + tr.uniform(-.3, .3)) / 16; d = tr.uniform(180, 240)
     for k in range(tr.randint(3, 6)):
         x, z = math.cos(a) * d + tr.uniform(-12, 12), math.sin(a) * d + tr.uniform(-12, 12)
         if abs(x) > 9 and abs(z) > 9: tree(x, z, tr.uniform(9, 14), seed=300 + i * 10 + k, col=False, y0=max(0, far_h(x, z)))
 for i in range(12):   # hay bales
-    a = tr.uniform(0, 2 * math.pi); d = tr.uniform(68, 90); x, z = math.cos(a) * d, math.sin(a) * d
-    if abs(x) < 9 or abs(z) < 9 or max(abs(x), abs(z)) < 66 or in_field(x, z): continue   # outside the wall's square (a radius alone put trees and bales in the gas station's shop on the diagonals)
+    a = tr.uniform(0, 2 * math.pi); d = tr.uniform(126, 150); x, z = math.cos(a) * d, math.sin(a) * d
+    if abs(x) < 9 or abs(z) < 9 or max(abs(x), abs(z)) < R + 5 or min(abs(abs(x) - RING), abs(abs(z) - RING)) < 7 or in_field(x, z) or max(abs(x), abs(z)) > GROUND - 2: continue   # outside the wall's square (a radius alone put trees and bales in the gas station's shop on the diagonals)
     if i % 3 == 2:   # a short stack of square bales
         y0 = tr.uniform(0, 360)
         for k, (u, w, h) in enumerate(((-.52, 0, 0), (.52, 0, 0), (0, .05, .42))): prop('balesq', *X((x, 0, z), y0).p((u, h, w))[::2], yaw=y0 + tr.uniform(-6, 6), y=h)
     else: prop('bale', x, z, tr.uniform(0, 180))
 gr = random.Random(13)
 tufts = 0
-for i in range(1400):
-    x, z = gr.uniform(-75, 75), gr.uniform(-75, 75)
+for i in range(3200):
+    x, z = gr.uniform(-125, 125), gr.uniform(-125, 125)
     if max(abs(x), abs(z)) < 21 and min(abs(abs(x) - 20), abs(abs(z) - 20)) > .8: continue   # the square stays clean (a few at its edge)
-    if abs(x) < 5.4 or abs(z) < 5.4: continue   # not on the roads
+    if abs(x) < 5.4 or abs(z) < 5.4 or abs(abs(x) - RING) < 3.7 or abs(abs(z) - RING) < 3.7: continue   # not on the roads
+    if max(abs(x), abs(z)) > RING + 3 and max(abs(x), abs(z)) < R - .5 and not gr.random() < .5: continue   # fewer in the town's outer band (yards and lanes)
     if any(a <= x <= c and b <= z <= d for a, b, c, d in ROOMS): continue   # not indoors
     near_wall = abs(abs(x) - R) < 2.5 or abs(abs(z) - R) < 2.5
     edge = min(abs(abs(x) - 6.5), abs(abs(z) - 6.5)) < 1.5
@@ -1148,13 +1768,13 @@ for i in range(1400):
 
 # ---- the prop kit round town: signs, hydrants, cones, sandbag nests, propane, AC units, transformers, tarps, rubble ---
 def ok(x, z, r=1.0): return clear(x, z, r)
-for x, z, yaw, kind in [(-7.6, 56, 0, 'town'), (7.6, -56, 180, 'town'), (-6.3, -22, 180, 'stop'), (6.3, 22, 0, 'stop'), (22, -6.3, 90, 'stop'),
+for x, z, yaw, kind in [(-6.0, 115.5, 0, 'town'), (6.0, -115.5, 180, 'town'), (-6.3, -22, 180, 'stop'), (6.3, 22, 0, 'stop'), (22, -6.3, 90, 'stop'),
                         (-22, 6.3, -90, 'stop'), (6.3, -46, 180, 'yield'), (-46, -6.3, -90, 'yield'), (-6.3, 44, 0, 'speed'), (48, 6.3, 90, 'speed')]:
     if kind != 'town': yaw += 180   # the road signs face the square, where the players are; the town signs the gates
     if ok(x, z, .3): prop('sign_' + kind, x, z, yaw + rng.uniform(-4, 4), col=(.12, 2.5, .12))
 for x, z in [(-6.4, 26), (6.4, -38), (40, 6.4), (-38, -6.4)]:
     if ok(x, z, .4): prop('hydrant', x, z, rng.uniform(0, 90), col=(.34, .82, .34))
-for x, z, tip in [(-4.4, -42.8, 0), (-1.6, -42.6, 0), (-4.5, -45.3, 0), (-1.4, -45.4, 1), (1.6, 31, 0), (1.7, 33, 0), (1.5, 35.2, 1), (1.4, 37.2, 0), (55, -3, 0), (57, -1.5, 1)]:
+for x, z, tip in [(-4.6, -42.8, 0), (-3.3, -42.6, 0), (-4.6, -45.3, 0), (-3.3, -45.4, 1), (-3.4, 30.9, 0), (-4.3, 31.1, 0), (-3.3, 37.2, 1), (-4.3, 37.4, 0), (55, -4.2, 0), (57, -3.6, 1)]:
     if tip: place('cone', X((x, .16, z), rng.uniform(0, 360), roll=90 + rng.uniform(-8, 8)) @ X((0, -.3, 0)))
     else: prop('cone', x, z, rng.uniform(0, 90))
 def sandbag_nest(cx, cz, rad=1.9, layers=4):
@@ -1200,26 +1820,89 @@ patch('gravel', 18, 9, 61, 28.5, -.02, seed=71)
 patch('grass', -61, 50, -36, 61, -.02, seed=72, color=lin((.8, .8, .62))); patch('grass', -36, 22, -8, 32, -.02, seed=73, color=lin((.8, .8, .62)))
 
 # ---- checks: no pile or marker inside a collision box ------------------------------------------------------------------
-def inside_col(x, z, y=.5, pad=0):
-    hits = []
-    for k, P in enumerate(COL):
-        if P[0][1] > y + .4 or P[4][1] < y: continue   # boxes only; the ground and things under/over the probe are skipped
-        if max(p[1] for p in P) < .3: continue
-        # point in the hexa's footprint (a convex quad, bottom face)
-        q = P[:4]; ok = True; sgn = 0
-        for i in range(4):
-            a, b = q[i], q[(i + 1) % 4]; cz = (b[0] - a[0]) * (z - a[2]) - (b[2] - a[2]) * (x - a[0])
-            ln = math.hypot(b[0] - a[0], b[2] - a[2]) or 1
-            d = cz / ln
-            s = 1 if cz > 0 else -1
-            if sgn == 0: sgn = s
-            if d * sgn < -pad: ok = False; break
-        if ok and P[0][1] > -.5: hits.append(k)
-    return hits
 bad = [(x, z, k) for x, z, k in PILES if inside_col(x, z, pad=(1.2 if k == 'wreck' else .45))]
 bad += [(m[0], m[1]) for m in markers if inside_col(m[1][0], m[1][2], pad=.5)]
 print('KIT placed (copies, triangles):', ', '.join('%s %d/%dk' % (n, c, c * len(KITS[n]) // 1000) for n, c in sorted(KCOUNT.items(), key=lambda t: -t[1] * len(KITS[t[0]]))))
 print('CHECK piles/markers in collision:', bad or 'none')
+def _bb(P): return (min(p[0] for p in P), min(p[2] for p in P), max(p[0] for p in P), max(p[2] for p in P), max(p[1] for p in P))
+_old = [_bb(P) for P in COL[:TOWNCOL0] if max(p[1] for p in P) > .3 and min(p[1] for p in P) < 2]   # (roofs are left out)
+_hit = []
+for P in COL[TOWNCOL0:]:
+    a = _bb(P)
+    if a[4] < .3 or min(p[1] for p in P) >= 2: continue
+    for b in _old:
+        if a[0] < b[2] - .15 and b[0] < a[2] - .15 and a[1] < b[3] - .15 and b[1] < a[3] - .15: _hit.append((tuple(round(v, 1) for v in a[:4]), tuple(round(v, 1) for v in b[:4]))); break
+print('CONFLICT town boxes over older ones: %d' % len(_hit), _hit[:12])
+inside = [i for i, m in enumerate(LAMPM) if m[3] == 'interior']
+print('LAMP_ empties: %d (street %d, porch %d, interior %d = LAMP_%s)' % (len(LAMPM), sum(m[3] == 'street' for m in LAMPM), sum(m[3] == 'porch' for m in LAMPM), len(inside), ','.join(str(8 + i) for i in inside)))
+print('PILES %d (%s), TOWN spawns %d' % (len(PILES), ', '.join('%s %d' % (k, sum(1 for p in PILES if p[2] == k)) for k in ('scrap', 'wreck', 'crate', 'fuel')), len(TOWN)))
+
+# ---- the path check: every doorway needs a clear way (1.5 m wide) out to the square; 3 m routes from every gap ----
+# Blockers are the collision boxes (0.5 m to 2 m up) plus every kit copy and tree trunk, with collision or not, since a
+# prop players can walk through still reads as blocking. Distances to the nearest blocker go on a 0.5 m grid, then a
+# flood from the square finds what is reachable. The build fails if a door is cut off (--allow-blocked to override).
+import numpy as np
+G0, GS = -128.0, .25; GN = int(-2 * G0 / GS)
+gx = (G0 + GS * (np.arange(GN) + .5)).astype(np.float32)
+DIST = np.full((GN, GN), 9.0, np.float32); SRC = np.full((GN, GN), -1, np.int32); SRCS = []
+def gi(v): return int((v - G0) / GS)
+def stamp(q, label):
+    xs = [p[0] for p in q]; zs = [p[1] for p in q]
+    i0, i1 = max(0, gi(min(xs) - 1.6)), min(GN, gi(max(xs) + 1.6) + 1); j0, j1 = max(0, gi(min(zs) - 1.6)), min(GN, gi(max(zs) + 1.6) + 1)
+    if i0 >= i1 or j0 >= j1: return
+    PX, PZ = np.meshgrid(gx[i0:i1], gx[j0:j1], indexing='ij'); d = np.full(PX.shape, 9.0, np.float32); pos = np.ones(PX.shape, bool); neg = np.ones(PX.shape, bool)
+    for k in range(4):
+        (ax, az), (bx, bz) = q[k], q[(k + 1) % 4]; ex, ez = bx - ax, bz - az; L2 = ex * ex + ez * ez or 1e-9
+        c = ex * (PZ - az) - ez * (PX - ax); pos &= c >= 0; neg &= c <= 0
+        t = np.clip(((PX - ax) * ex + (PZ - az) * ez) / L2, 0, 1); d = np.minimum(d, np.hypot(PX - ax - t * ex, PZ - az - t * ez))
+    d[pos | neg] = 0
+    sub, ss = DIST[i0:i1, j0:j1], SRC[i0:i1, j0:j1]; m = d < sub; sub[m] = d[m]; ss[m] = len(SRCS); SRCS.append(label)
+for k, P in enumerate(COL):
+    ys = [p[1] for p in P]
+    if max(ys) < .5 or min(ys) > 1.9: continue   # walkable (kerbs, porches, steps) or overhead (lintels, awnings)
+    q = [(p[0], p[2]) for p in P[:4]]; stamp(q, 'box %s' % '..'.join('(%.1f,%.1f)' % (min(v), max(v)) for v in ([p[0] for p in q], [p[1] for p in q])))
+for name, q, y0, y1 in PLACED:
+    if y1 - max(y0, 0) < .45 or y0 > 1.9: continue
+    stamp(q, '%s at (%.1f,%.1f)' % (name, sum(p[0] for p in q) / 4, sum(p[1] for p in q) / 4))
+for x, z in TRUNKS: stamp([(x - .2, z - .2), (x + .2, z - .2), (x + .2, z + .2), (x - .2, z + .2)], 'tree at (%.1f,%.1f)' % (x, z))
+PX, PZ = np.meshgrid(gx, gx, indexing='ij')
+near_door = np.zeros((GN, GN), bool)
+for c, n, w, kd in DOORS:
+    if kd == 'enter': near_door |= np.hypot(PX - c[0], PZ - c[2]) < 1.6
+def flood(free):
+    r = free & (np.abs(PX) < 12) & (np.abs(PZ) < 12)
+    while True:
+        g = r
+        for _ in range(12): h = g.copy(); h[1:] |= g[:-1]; h[:-1] |= g[1:]; h[:, 1:] |= g[:, :-1]; h[:, :-1] |= g[:, 1:]; g = h & free
+        if (g == r).all(): return r
+        r = g
+REACH = flood((DIST > .75) | (near_door & (DIST > .3)))
+WIDE = flood(DIST > 1.5)
+def reached(R, x, z, rad=.4):
+    i0, i1, j0, j1 = max(0, gi(x - rad)), min(GN, gi(x + rad) + 1), max(0, gi(z - rad)), min(GN, gi(z + rad) + 1)
+    return bool(R[i0:i1, j0:j1].any())
+def why(c, n):   # what stands in the 1.5 m strip straight out of a door
+    out = set()
+    for t in np.arange(.4, 4.5, .25):
+        for l in (-.6, 0, .6):
+            x, z = c[0] + n[0] * t - n[2] * l, c[2] + n[2] * t + n[0] * l; i, j = gi(x), gi(z)
+            if 0 <= i < GN and 0 <= j < GN and DIST[i, j] < .75 and SRC[i, j] >= 0: out.add(SRCS[SRC[i, j]])
+    return sorted(out)[:4]
+blocked = []
+for c, n, w, kd in DOORS:
+    pts = [(c[0] + n[0] * .9, c[2] + n[2] * .9)] + ([(c[0] - n[0] * .9, c[2] - n[2] * .9)] if kd == 'enter' else [])
+    if not all(reached(REACH, x, z) for x, z in pts): blocked.append(((round(c[0], 1), round(c[2], 1)), kd, w, why(c, n)))
+print('DOORS checked %d (walk-in %d, drawn on shells %d), blocked %d' % (len(DOORS), sum(d[3] == 'enter' for d in DOORS), sum(d[3] == 'outer' for d in DOORS), len(blocked)))
+for b in blocked: print('  BLOCKED door', b)
+cut = [m[0] for m in markers if m[0].startswith('ZSPAWN_start') and not reached(WIDE, m[1][0] - math.copysign(5, m[1][0]) * (abs(m[1][0]) > 120), m[1][2] - math.copysign(5, m[1][2]) * (abs(m[1][2]) > 120), 1.0)]
+print('ROUTES 3 m wide from the barricade gaps to the square: cut off', cut or 'none')
+lost = [p for p in PILES if not reached(REACH, p[0], p[1], 1.0)] + [t for t in TOWN if not reached(REACH, t[0], t[1], 1.0)]
+print('PILES/TOWN spawns out of reach (1.5 m path):', lost or 'none')
+road = [(nm, q) for nm, q, y0, y1 in PLACED if y1 - max(y0, 0) >= .45 and y0 < 2 for cx, cz in [(sum(p[0] for p in q) / 4, sum(p[1] for p in q) / 4)]
+        if (min(abs(cx), abs(cz)) < 3.0 and 21 < max(abs(cx), abs(cz)) < 116) or (abs(abs(cx) - RING) < 2.6 and 4 < abs(cz) < 100) or (abs(abs(cz) - RING) < 2.6 and 4 < abs(cx) < 100)]   # (past 100 the ring streets are dead ends, closed with junk on purpose)
+print('TIDY props standing in a carriageway: %d' % len(road), ['%s (%.0f,%.0f)' % (nm, sum(p[0] for p in q) / 4, sum(p[1] for p in q) / 4) for nm, q in road][:30])
+if '--dump' in ARGS: np.savez_compressed(str(ROOT / 'scratch/fallow2/reach.npz'), DIST=DIST, REACH=REACH, WIDE=WIDE, SRC=SRC); (ROOT / 'scratch/fallow2/srcs.json').write_text(json.dumps(SRCS))
+if (blocked or cut) and '--allow-blocked' not in ARGS: raise SystemExit('path check failed: %d blocked doors, %d cut-off gaps' % (len(blocked), len(cut)))
 
 # =====================================================================================================================
 # write the GLB
@@ -1256,7 +1939,7 @@ def write_glb():
         if tx: pbr['baseColorTexture'] = {'index': tex_index(tx)}
         md = {'name': 'fallow_' + m, 'pbrMetallicRoughness': pbr}
         if nm: md['normalTexture'] = {'index': tex_index(nm)}
-        if m == 'tuft': md.update(alphaMode='MASK', alphaCutoff=.5, doubleSided=True)
+        if m in ('tuft', 'chain'): md.update(alphaMode='MASK', alphaCutoff=.5, doubleSided=True)
         materials.append(md)
     nodes, meshes, verts = [], [], 0
     for (m, cx, cz), b in sorted(B.items()):
@@ -1284,6 +1967,7 @@ def write_glb():
         meshes.append({'name': name, 'primitives': [prim]}); nodes.append({'name': name, 'mesh': len(meshes) - 1})
     col_mesh('COL_world', COL); col_mesh('CLIP_gaps', CLIP)
     for i, (name, pos, _, _) in enumerate(lights): nodes.append({'name': name, 'translation': list(pos), 'extensions': {'KHR_lights_punctual': {'light': i}}})
+    for i, (x, y, z, kind) in enumerate(LAMPM): nodes.append({'name': f'LAMP_{8 + i}', 'translation': [x, y, z], 'extras': {'lamp': kind}})   # plain empties (no light): the runtime decides
     def yaw_rotation(deg): r = math.radians(deg) / 2; return [0, math.sin(r), 0, math.cos(r)]
     for mk in markers: nodes.append({'name': mk[0], 'translation': list(mk[1]), 'rotation': yaw_rotation(mk[2]), **({'extras': mk[3]} if len(mk) > 3 else {})})
     while len(blob) % 4: blob.append(0)
