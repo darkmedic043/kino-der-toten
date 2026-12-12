@@ -1,8 +1,8 @@
 // Shelter step 4, building (2026-12-11, docs/fork/shelter.md). B toggles build mode: a ghost of the chosen piece
 // follows your aim, snapped to a 32-unit grid anchored at the Core (so every base lines up and walls meet at their
 // ends), green where it can go and red (with the reason) where it can't. Click places it for Scrap from the team pool,
-// R or the mouse wheel turns it 90 degrees, 1-5 or Q picks the piece, F on a piece of yours recycles it (day only,
-// half back). Out of build mode, F on a damaged piece repairs it, and on an Ammo Crate refills the gun in hand.
+// R or the mouse wheel turns it 90 degrees, Q changes the tab (structures, shop, defences), 1-9 picks the piece in it,
+// F on a piece of yours recycles it (day only, half back). Out of build mode, F on a damaged piece repairs it, and on an Ammo Crate refills the gun in hand.
 // Pieces block players and bullets (world.dynamic colliders) but not the zombies' routes: a zombie walking into one
 // stops and tears at it until it breaks, then walks on (enemies.js `z.ai`). The tier (step 5) sets the radius and limit.
 import * as THREE from 'three';
@@ -23,13 +23,24 @@ export const PIECES={
   perk:{label:'Perk Machine',w:44,h:100,d:36,cost:{parts:15,fuel:2},hp:1600,block:true,fix:true,pick:true},   // one perk, chosen when placed
   box:{label:'Mystery Box',w:76,h:40,d:36,cost:{scrap:20,parts:10},hp:1600,block:true,fix:true},
   pap:{label:'Pack-a-Punch',w:72,h:92,d:48,cost:{scrap:40,parts:30,fuel:5},hp:2500,block:true,fix:true},
+  // defences (defences.js): tier-gated structures, and turrets and generators as fixtures; power: runs only near a running generator
+  gate:{label:'Gate',w:128,h:128,d:14,cost:{scrap:10},hp:1400,block:true,tier:2,gate:true},   // the use key swings it open (no collider) and shut
+  spikes:{label:'Spike strip',w:128,h:10,d:32,cost:{scrap:6,parts:2},hp:700,block:false,tier:2,tab:2},   // zombies cross it slowed and bleeding; it wears down
+  fence:{label:'Electric fence',w:128,h:112,d:10,cost:{scrap:12,parts:6},hp:1600,block:true,tier:3,power:true,tab:2},   // shocks a zombie tearing at it
+  turret:{label:'Light turret',w:40,h:56,d:40,cost:{scrap:14,parts:6},hp:1200,block:true,fix:true,tab:2},
+  twin:{label:'Twin turret',w:48,h:62,d:48,cost:{scrap:22,parts:14,fuel:2},hp:1800,block:true,fix:true,power:true,tab:2},
+  heavy:{label:'Heavy turret',w:64,h:74,d:64,cost:{scrap:35,parts:28,fuel:4},hp:2600,block:true,fix:true,power:true,tab:2},
+  gen:{label:'Generator',w:72,h:56,d:44,cost:{scrap:25,parts:15,fuel:2},hp:2000,block:true,fix:true,tab:2},   // burns 1 Fuel from the stores each dusk
 };
-export const FIX_LIMIT={mount:[0,2,4,6,8],perk:[0,0,2,4,6],box:[0,0,1,1,1],pap:[0,0,0,0,1]};   // per Core tier (index = tier)
+for(const k of ['mount','perk','box','pap'])PIECES[k].tab=1;
+export const TABS=['Structures','Shop','Defences'];
+export const TURRET_Y={turret:38,twin:44,heavy:52};   // the turning head's pivot height (defences.js)
+export const FIX_LIMIT={mount:[0,2,4,6,8],perk:[0,0,2,4,6],box:[0,0,1,1,1],pap:[0,0,0,0,1],turret:[0,0,2,3,4],twin:[0,0,0,2,3],heavy:[0,0,0,0,2],gen:[0,0,0,1,2]};   // per Core tier (index = tier)
 export const TIERS=[null,   // the Core's level: projects at the terminal (tiers.js) raise it
   {name:'Camp',radius:600,limit:40,core:2500,unlocks:['2 Weapon Mounts (Common, Uncommon guns)']},
-  {name:'Outpost',cost:{scrap:60,parts:10},radius:900,limit:70,core:3500,unlocks:['Sheet metal: upgrade walls and barricades with Parts (1.8x health)','4 Weapon Mounts (+ Rare), 2 Perk Machines, the Mystery Box']},
-  {name:'Stronghold',cost:{scrap:120,parts:30,fuel:5},radius:1200,limit:100,core:5000,unlocks:['Ammo Crates also refill grenades','Repairs restore 40% instead of 25%','6 Weapon Mounts (+ Epic), 4 Perk Machines']},
-  {name:'Fortress',cost:{scrap:200,parts:60,fuel:15},radius:1500,limit:140,core:7000,unlocks:['Concrete: upgrade sheet metal with Scrap and Parts (3x health)','8 Weapon Mounts (+ Legendary), 6 Perk Machines, Pack-a-Punch']},
+  {name:'Outpost',cost:{scrap:60,parts:10},radius:900,limit:70,core:3500,unlocks:['Sheet metal: upgrade walls and barricades with Parts (1.8x health)','4 Weapon Mounts (+ Rare), 2 Perk Machines, the Mystery Box','Gates, Spike strips, 2 Light turrets','The MEDIC kit (SHELTER app)']},
+  {name:'Stronghold',cost:{scrap:120,parts:30,fuel:5},radius:1200,limit:100,core:5000,unlocks:['Ammo Crates also refill grenades','Repairs restore 40% instead of 25%','6 Weapon Mounts (+ Epic), 4 Perk Machines','A Generator (1 Fuel a night) powering Electric fences and 2 Twin turrets','The RADIO supply drop (SHELTER app)']},
+  {name:'Fortress',cost:{scrap:200,parts:60,fuel:15},radius:1500,limit:140,core:7000,unlocks:['Concrete: upgrade sheet metal with Scrap and Parts (3x health)','8 Weapon Mounts (+ Legendary), 6 Perk Machines, Pack-a-Punch','2 Heavy turrets, a second Generator, 4 Light and 3 Twin turrets']},
 ];
 export const GRADES=[{name:'Wood',hp:1},{name:'Sheet metal',hp:1.8,tier:2},{name:'Concrete',hp:3,tier:4}];   // upgrade in place (the use key on a whole piece)
 const GRADED={wall:'wall',half:'half wall',barricade:'barricade'};
@@ -88,6 +99,28 @@ function model(kind,grade=0){   // original plank-and-post pieces, vertex colour
     parts.push(boxGeo(w,h*.55,d,0,h*.275,0,0x3b3550),boxGeo(w-10,h*.32,d-10,0,h*.55+h*.16,0,0x4a4366),boxGeo(w-20,8,6,0,h*.55-6,d/2+2,0x111111));
     for(const x of [-18,0,18])parts.push(boxGeo(10,10,d-6,x,h*.87+5,0,0x6b6480));
     parts.push(boxGeo(w+2,5,d+2,0,2.5,0,0x222222),boxGeo(w-6,4,1.2,0,h*.4,d/2+.6,0xc9a227),boxGeo(10,22,1.2,-w/2+10,h*.25,d/2+.6,0x8a2be2));
+  }else if(kind==='gate'){   // a plank gate on a frame: Z brace, iron straps, a handle; it swings on its left post
+    for(const sd of [-1,1])parts.push(boxGeo(9,h+4,d,sd*(w/2-4.5),(h+4)/2,0,0x3b2a1a));
+    const n=6,pw=(w-18)/n;for(let i=0;i<n;i++)parts.push(boxGeo(pw-1.2,h-14,d*.5,-w/2+9+pw*(i+.5),(h-14)/2+8,0,wood[(i+2)%5]));
+    for(const y of [h*.2,h*.8])parts.push(boxGeo(w-18,9,d*.5+3,0,y,0,0x4f3822),boxGeo(w-20,3,d*.5+3.6,0,y,0,0x2f2f2f));
+    parts.push(boxGeo(Math.hypot(w-24,h*.6),8,d*.5+2.4,0,h/2,0,0x5a4026,0,Math.atan2(h*.6,w-24)),boxGeo(4,8,4,w/2-20,h*.5,d*.4,0x2a2a2a));
+  }else if(kind==='spikes'){   // a board with yellow edges and three rows of steel spikes
+    parts.push(boxGeo(w,3,d,0,1.5,0,0x3a3631),boxGeo(w,1.4,4,0,3.4,-d/2+2,0xd6b23a),boxGeo(w,1.4,4,0,3.4,d/2-2,0xd6b23a));
+    for(let i=0;i<14;i++)for(const z of [-8,0,8])parts.push(boxGeo(1.8,10,1.8,-w/2+5+i*(w-10)/13+(z?2:0),7,z,0x9aa2a6,0,(r()-.5)*.5));
+  }else if(kind==='fence'){   // three posts on footings, five wires on yellow insulators, a warning plate
+    for(const sd of [-1,0,1])parts.push(boxGeo(6,h,6,sd*(w/2-6),h/2,0,0x4a4f52),boxGeo(12,8,12,sd*(w/2-6),4,0,0x8f8d86));
+    for(let j=0;j<5;j++){const y=14+j*(h-22)/4;parts.push(boxGeo(w-4,1.2,1.2,0,y,4,0x8c9296));for(const sd of [-1,0,1])parts.push(boxGeo(3,4,3,sd*(w/2-6),y,3,0xd6b23a));}
+    parts.push(boxGeo(26,18,1,-w/4,h*.5,5,0xd6b23a),boxGeo(4,12,1.1,-w/4,h*.5,5.3,0x111111,0,.4));
+  }else if(TURRET_Y[kind]){   // a tripod with a hub and an ammo can; the turning head is defences.js's own instanced mesh
+    const s=kind==='heavy'?1.4:kind==='twin'?1.15:1,top=TURRET_Y[kind]-4;
+    for(let i=0;i<3;i++){const a=i*Math.PI*2/3+.5;parts.push(boxGeo(4*s,top+6,4*s,Math.cos(a)*w*.24,top/2,-Math.sin(a)*w*.24,0x34383b,a,.32),boxGeo(9*s,2,9*s,Math.cos(a)*w*.38,1,-Math.sin(a)*w*.38,0x2a2a2a));}
+    parts.push(boxGeo(14*s,8,14*s,0,top,0,0x2b2f31),boxGeo(10*s,10*s,7*s,0,top-16,0,0x3d4a2c));
+    if(kind==='heavy')for(let i=0;i<6;i++){const a=i*Math.PI/3;parts.push(boxGeo(22,10,12,Math.cos(a)*(w/2-8),5,-Math.sin(a)*(w/2-8),0x8a7a58,a+Math.PI/2));}   // sandbags
+  }else if(kind==='gen'){   // a skid-mounted generator: engine, fuel tank, exhaust, a panel with two lamps
+    parts.push(boxGeo(w,5,d,0,2.5,0,0x2a2a2a),boxGeo(w*.55,30,d*.7,-w*.18,20,0,0xb8862a),boxGeo(w*.38,24,d*.6,w*.28,17,0,0x6b7a3a));
+    parts.push(boxGeo(w*.5,14,d*.8,-w*.18,42,0,0xc79430),boxGeo(5,22,5,w*.3,40,-d*.2,0x2f2f2f),boxGeo(7,4,7,w*.3,52,-d*.2,0x1f1f1f));
+    parts.push(boxGeo(14,10,1.2,w*.28,22,d*.3+.6,0x1c1c1c),boxGeo(3,3,1.6,w*.24,24,d*.3+1,0x7cff4a),boxGeo(3,3,1.6,w*.32,24,d*.3+1,0xff4a3a));
+    for(const sd of [-1,1])parts.push(boxGeo(w+4,4,4,0,2,sd*(d/2-2),0x3a3a3a));
   }else{   // ammo crate: an olive box with a yellow band and two cans on the lid
     parts.push(boxGeo(44,24,28,0,12,0,0x3d4a2c),boxGeo(46,4,30,0,26,0,0x2e3822),boxGeo(10,8,28.6,0,15,0,0xd6b23a));
     parts.push(boxGeo(13,9,9,-10,32.5,0,0x4b5320),boxGeo(13,9,9,10,32.5,0,0x4b5320),boxGeo(5,2,2,-10,38,0,0x2a2a2a),boxGeo(5,2,2,10,38,0,0x2a2a2a));
@@ -147,6 +180,7 @@ export function installBuilding(api,S,ctx){
   function check(kind,rot,point,o){   // -> {ok, why, x, y, z, box}
     const P=PIECES[kind],T=tier(),out={ok:false,why:'',x:0,y:0,z:0,box:null};
     if(P.fix&&(out.why=fixWhy(kind)))return out;
+    if(!P.fix&&P.tier>S.tier){out.why=`Unlocks at ${TIERS[P.tier].name}`;return out;}
     // a point on a wall face: pull it back toward the player so the piece lands in front of the wall, not inside it
     const back=point.clone().sub(o).setY(0);if(back.lengthSq()>1)point=point.clone().addScaledVector(back.normalize(),-Math.min(P.d,P.w)/2);
     out.x=corePos.x+snap(point.x-corePos.x);out.z=corePos.z+snap(point.z-corePos.z);
@@ -172,7 +206,9 @@ export function installBuilding(api,S,ctx){
 
   // ---- pieces ------------------------------------------------------------------------------------------------------
   const mk=p=>p.kind+(p.grade||'');
-  function setMatrix(p){q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP,p.rot*Math.PI/2);meshes[mk(p)].setMatrixAt(p.i,m4.compose(new THREE.Vector3(p.x,p.y,p.z),q,one));meshes[mk(p)].instanceMatrix.needsUpdate=true;}
+  function setMatrix(p){const a0=p.rot*Math.PI/2,a=a0+(p.open?Math.PI/2:0),W=PIECES[p.kind].w/2,pos=new THREE.Vector3(p.x,p.y,p.z);
+    if(p.open){pos.x+=W*(Math.cos(a)-Math.cos(a0));pos.z+=W*(Math.sin(a0)-Math.sin(a));}   // an open gate turns about its left post
+    q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP,a);meshes[mk(p)].setMatrixAt(p.i,m4.compose(pos,q,one));meshes[mk(p)].instanceMatrix.needsUpdate=true;}
   function tint(p,c){meshes[mk(p)].setColorAt(p.i,c);meshes[mk(p)].instanceColor.needsUpdate=true;}
   function unslot(p){meshes[mk(p)].setMatrixAt(p.i,zero);meshes[mk(p)].instanceMatrix.needsUpdate=true;tint(p,white);free[mk(p)].push(p.i);}
   function regrade(p,g){   // sheet metal or concrete in place: the same box, more health, another model
@@ -209,14 +245,16 @@ export function installBuilding(api,S,ctx){
   bar.style.cssText='position:fixed;bottom:118px;left:50%;transform:translateX(-50%);z-index:20;pointer-events:none;padding:6px 12px 7px;background:rgba(8,10,12,.66);border:1px solid rgba(124,255,74,.4);font:600 10px/1.35 inherit;letter-spacing:1px;color:#e9e4da;text-align:center;text-transform:uppercase';
   document.body.append(bar);
   const key=(a,d)=>binds()[a]??d,kname=c=>String(c).replace(/^Key|^Digit/,'');
+  const tabList=t=>ORDER.filter(k=>(PIECES[k].tab|0)===t),need=k=>PIECES[k].fix?FIX_LIMIT[k].findIndex(n=>n>0):PIECES[k].tier|0,locked=k=>need(k)>S.tier;
   function paintBar(){
     if(!on&&!warmBar){bar.hidden=true;return;}bar.hidden=false;
-    const T=tier(),cell=(k,i)=>`<span style="padding:1px 6px;${k===kind?'background:rgba(124,255,74,.25);color:#fff':'color:#a9a296'}">${i+1} ${PIECES[k].label} <span style="color:#d8c49a">${fmtMats(PIECES[k].cost)}</span></span>`;
-    const row=ORDER.map((k,i)=>PIECES[k].fix?'':cell(k,i)).join('')+'<br>'+ORDER.map((k,i)=>PIECES[k].fix?cell(k,i):'').join('');
+    const T=tier(),cell=(k,i)=>`<span style="padding:1px 6px;${k===kind?'background:rgba(124,255,74,.25);color:#fff':'color:#a9a296'}${locked(k)?';opacity:.45':''}">${i+1} ${PIECES[k].label} <span style="color:#d8c49a">${locked(k)?TIERS[need(k)]?.name:fmtMats(PIECES[k].cost)}</span></span>`;
+    const tab=PIECES[kind].tab|0,row=tabList(tab).map(cell).join('');
+    const tabs=TABS.map((t,i)=>`<span style="padding:0 6px;color:${i===tab?'#7cff4a':'#6f6a60'}">${t}</span>`).join('')+`<span style="color:#6f6a60"> · ${kname(key('swap','KeyQ'))} next tab</span>`;
     const pick=PIECES[kind].pick&&!target?`<span style="color:#d8c49a">${kname(key('grenade','KeyG'))}: ${S.fx?.choiceLabel?.(kind)??'-'} · </span>`:'';
     const state=target?`<span style="color:#f3c03a">${pieceLabel(target)} ${Math.ceil(target.hp)}/${target.max} · ${kname(key('use','KeyF'))} recycle${session.phase==='fighting'?' (day only)':` (+${fmtMats(refund(target))||'nothing'})`}</span>`
       :pick+(last?.ok?`<span style="color:#7cff4a">click to place · ${kname(key('reload','KeyR'))} / wheel turn</span>`:`<span style="color:#ff7a5c">${last?.why||'aim at the ground'}</span>`);
-    bar.innerHTML=`<div style="color:#7cff4a;font-size:9px;letter-spacing:3px">BUILD · ${T.name.toUpperCase()} · ${structures()} / ${T.limit} · ${kname(key('build','KeyB'))} to leave</div><div style="margin:3px 0">${row}</div><div>${state}</div>`;
+    bar.innerHTML=`<div style="color:#7cff4a;font-size:9px;letter-spacing:3px">BUILD · ${T.name.toUpperCase()} · ${structures()} / ${T.limit} · ${kname(key('build','KeyB'))} to leave</div><div style="font-size:9px;letter-spacing:2px;margin-top:2px">${tabs}</div><div style="margin:3px 0">${row}</div><div>${state}</div>`;
   }
   let lastBar='';const paintSoon=()=>{const sig=[on,kind,rot,last?.ok,last?.why,target?.id,target&&Math.ceil(target.hp),S.pieces.length,S.mats.scrap,S.mats.parts,S.mats.fuel,S.tier,S.fx?.choiceLabel?.(kind)].join('|');if(sig!==lastBar){lastBar=sig;paintBar();}};
   function setOn(v){on=v;ghost.visible=false;ringMesh.visible=v;if(!v&&target){shade(target);target=null;}lastBar='';paintBar();if(v)audio?.play?.('board',.3);}
@@ -238,8 +276,9 @@ export function installBuilding(api,S,ctx){
     if(e.code===key('build','KeyB')){if(!live())return;e.stopImmediatePropagation();if(!e.repeat)setOn(!on);return;}
     if(!on||!live())return;
     const n=/^Digit([1-9])$/.exec(e.code)?.[1];
-    if(n&&ORDER[n-1]){kind=ORDER[n-1];e.stopImmediatePropagation();return;}
-    if(e.code===key('swap','KeyQ')){kind=ORDER[(ORDER.indexOf(kind)+1)%ORDER.length];e.stopImmediatePropagation();return;}
+    const list=tabList(PIECES[kind].tab|0);
+    if(n&&list[n-1]){kind=list[n-1];e.stopImmediatePropagation();return;}
+    if(e.code===key('swap','KeyQ')){const l=tabList(((PIECES[kind].tab|0)+1)%TABS.length);kind=l.find(k=>!locked(k))??l[0];e.stopImmediatePropagation();return;}   // the next tab, on its first piece this tier allows
     if(e.code===key('reload','KeyR')){rot=(rot+1)%4;e.stopImmediatePropagation();return;}
     if(e.code===key('grenade','KeyG')&&PIECES[kind].pick){e.stopImmediatePropagation();S.fx?.next?.(kind);lastBar='';return;}   // the gun or perk this fixture will offer
     if(e.code===key('use','KeyF')){e.stopImmediatePropagation();if(target)recycle(target);return;}
@@ -269,12 +308,14 @@ export function installBuilding(api,S,ctx){
   (host.prompts??=[]).push({
     find(){if(on||S.done)return null;
       const fx=nearPiece(60,p=>PIECES[p.kind].fix&&!p.off&&p.hp>=p.max*.5);if(fx){const t=S.fx?.prompt(fx.p);if(t)return {text:t,distance:fx.d};}   // a fixture's own use first, unless it needs repair
+      const g=nearPiece(70,p=>PIECES[p.kind].gate&&p.hp>=p.max*.5);if(g)return {text:g.p.open?'Close the gate':'Open the gate',distance:g.d};
       const a=nearPiece(60,p=>PIECES[p.kind].ammo);if(a&&!ammoFull())return {text:`Ammo Crate · refill ammo (${PIECES.ammo.ammo} Scrap)`,distance:a.d};
       const r=nearPiece(50,p=>p.hp<p.max);if(r)return {text:`Repair ${pieceLabel(r.p)} ${Math.round(100*r.p.hp/r.p.max)}% (${fmtMats(repairCost(r.p))})`,distance:r.d};
       const u=nearPiece(50,canGrade);if(u)return {text:`Upgrade ${pieceLabel(u.p)} to ${GRADES[(u.p.grade|0)+1].name.toLowerCase()} (${fmtMats(gradeCost(u.p))})`,distance:u.d};
       return null;},
     use(){
       const fx=nearPiece(60,p=>PIECES[p.kind].fix&&!p.off&&p.hp>=p.max*.5);if(fx&&S.fx?.prompt(fx.p))return S.fx.use(fx.p);
+      const g=nearPiece(70,p=>PIECES[p.kind].gate&&p.hp>=p.max*.5);if(g)return swing(g.p);
       const a=nearPiece(60,p=>PIECES[p.kind].ammo);
       if(a&&!ammoFull()){if((S.mats.scrap|0)<PIECES.ammo.ammo){toast(`Needs ${PIECES.ammo.ammo} Scrap`,2);return false;}
         S.mats.scrap-=PIECES.ammo.ammo;const w=session.weapon,d=session.def;w.reserve=w.upgraded?d.upgrade?.maxAmmo??d.maxAmmo:d.maxAmmo;if(S.tier>=3)session.grenades=Math.max(session.grenades,4);audio?.play?.('buy',.7);toast('Ammo refilled',1.4);paint();return true;}
@@ -287,6 +328,11 @@ export function installBuilding(api,S,ctx){
       pay(c);r.p.hp=Math.min(r.p.max,r.p.hp+r.p.max*fix());if(r.p.off){r.p.off=false;r.p.dyn.enabled=true;toast(`The ${PIECES[r.p.kind].label} is back online`,1.6);}shade(r.p);audio?.play?.('board',.6);host.emit('shelterRepair',{kind:r.p.kind,cost:c});paint();return true;}
   });
 
+  function swing(p,open=!p.open){   // a gate: open has no collider; it won't shut on a player
+    if(!open){const f=feet();if(f.x>p.box.min.x-16&&f.x<p.box.max.x+16&&f.z>p.box.min.z-16&&f.z<p.box.max.z+16){toast('Step out of the gateway',1.4);return false;}}
+    p.open=open;p.dyn.enabled=!open;setMatrix(p);audio?.play?.('board',.45);host.emit('shelterGate',{open});return true;
+  }
+
   // ---- zombies: one walking into a piece stops there and tears at it -----------------------------------------------
   const inside=(p,v,pad)=>v.x>p.box.min.x-pad&&v.x<p.box.max.x+pad&&v.z>p.box.min.z-pad&&v.z<p.box.max.z+pad&&v.y<p.box.max.y-6&&v.y+60>p.box.min.y;
   const nearOn=(p,v)=>new THREE.Vector3(Math.max(p.box.min.x,Math.min(v.x,p.box.max.x)),v.y,Math.max(p.box.min.z,Math.min(v.z,p.box.max.z)));
@@ -294,13 +340,13 @@ export function installBuilding(api,S,ctx){
   function bash(z,p){
     z.shBash=p;z.shT=.2;z.shHit=false;z.state='chase';z.vel=0;
     z.ai=dt=>{
-      const b=z.shBash;if(!b||b.hp<=0||S.done){stopBash(z);return;}
+      const b=z.shBash;if(!b||b.hp<=0||b.open||b.off||S.done){stopBash(z);return;}
       const at=nearOn(b,z.root.position),want=Math.atan2(-(at.z-z.root.position.z),at.x-z.root.position.x);
       let dy=((want-z.root.rotation.y+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;z.root.rotation.y+=dy*Math.min(1,dt*6);
       const v=enemies.targetFor?.(z,feet())??{position:feet()},tp=v.position;   // a player close by on this side pulls it off the wall
       if(tp&&!v.core&&tp.distanceTo(z.root.position)<70&&world.lineClear(z.root.position.clone().setY(z.root.position.y+45),tp.clone().setY(tp.y+40))){stopBash(z);return;}
       z.shT-=dt;
-      if(!z.shHit&&z.shT<BASH-.55){z.shHit=true;damage(b,(z.tempo?.5:1)*(18+3*Math.max(0,S.night-1))*(z.kind==='dog'?.6:1));const d=b.box.getCenter(new THREE.Vector3()).distanceTo(feet());if(d<900&&session.time-boardAt>.3&&(boardAt=session.time))audio?.play?.('board',Math.max(.15,.7-d/1400));}
+      if(!z.shHit&&z.shT<BASH-.55){z.shHit=true;damage(b,(z.tempo?.5:1)*(18+3*Math.max(0,S.night-1))*(z.kind==='dog'?.6:1)*(S.def?.bashHit?.(z,b)??1));const d=b.box.getCenter(new THREE.Vector3()).distanceTo(feet());if(d<900&&session.time-boardAt>.3&&(boardAt=session.time))audio?.play?.('board',Math.max(.15,.7-d/1400));}
       if(z.shT<=0){z.shT=BASH;z.shHit=false;z.rig.play('attack',false);}
     };
   }
@@ -313,7 +359,7 @@ export function installBuilding(api,S,ctx){
       const pos=z.root.position;
       if(z.ai||z.state!=='chase'||z.hop){z.shPrev=null;continue;}
       for(const p of S.pieces){
-        if(!PIECES[p.kind].block||p.off||!inside(p,pos,ZR))continue;
+        if(!PIECES[p.kind].block||p.off||p.open||!inside(p,pos,ZR))continue;
         const prev=z.shPrev;
         if(prev&&!inside(p,prev,ZR))pos.copy(prev);   // walked into it this frame: back to where it was
         else{const c=p.box.getCenter(new THREE.Vector3()),e={x:(p.box.max.x-p.box.min.x)/2+ZR+1,z:(p.box.max.z-p.box.min.z)/2+ZR+1},dx=pos.x-c.x,dz=pos.z-c.z;   // already inside (placed on it, a hitch): out by the shallow side
@@ -326,5 +372,5 @@ export function installBuilding(api,S,ctx){
   host.on('warmHud',on2=>{warmBar=!!on2;if(on2){last={ok:false,why:'aim at the ground'};}lastBar='';paintBar();});
   host.on('reset',()=>{for(const p of [...S.pieces])remove(p,'reset');setOn(false);S.tier=1;});
   setTimeout(()=>{if(!S.done)toast(`Press ${kname(key('build','KeyB'))} to build · walls cost Scrap from the Core`,5);},9000);
-  return {pieces:S.pieces,add,remove,damage,check,shade,fixWhy,structures,place:()=>place(),setOn,regrade,ring:()=>ringMesh.scale.setScalar(tier().radius),get on(){return on;},set kind(k){kind=k;},set rot(r){rot=r;},aim,recycle};
+  return {pieces:S.pieces,add,remove,damage,check,shade,fixWhy,structures,swing,mat,feet,nearPiece,place:()=>place(),setOn,regrade,ring:()=>ringMesh.scale.setScalar(tier().radius),get on(){return on;},set kind(k){kind=k;},set rot(r){rot=r;},aim,recycle};
 }

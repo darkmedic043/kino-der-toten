@@ -2,7 +2,7 @@
 
 Shelter is the Play screen's third mode (next to Standard and Gun Game), started 2026-12-10. It is a co-op base-defence mode loosely inspired by Counter-Strike Nexon's Zombie Shelter: days to scavenge and build, nights to hold a Core against the horde. The full design (v17, every system and the build order) is in the Helm note **"Shelter mode (design draft)"** (`b9180dc182`). This file covers what is built.
 
-Build order (refining the map added as step 3 on 2026-12-11, user's request): 1 core loop (**done**), 2 gathering (**done**), 3 refine Fallow Crossing (art pass, **done**), 4 building (**done**), 5 tiers and fixtures (**done**; still to do: the kit picker, turrets, power, MEDIC and RADIO), 6 player tiers, 7 co-op, specials and bosses, 8 other maps, 9 the user's own map.
+Build order (refining the map added as step 3 on 2026-12-11, user's request): 1 core loop (**done**), 2 gathering (**done**), 3 refine Fallow Crossing (art pass, **done**), 4 building (**done**), 5 tiers, fixtures, defences and services (**done**; still to do: the kit picker), 6 player tiers, 7 co-op, specials and bosses, 8 other maps, 9 the user's own map.
 
 ## Files
 
@@ -12,6 +12,7 @@ Build order (refining the map added as step 3 on 2026-12-11, user's request): 1 
 | `export/web/mods/shelter/build.js` | Step 4: build mode, pieces, colliders, zombies bashing, repair, recycle, Ammo Crate (`installBuilding`, called from shelter.js) |
 | `export/web/mods/shelter/tiers.js` | Step 5: tier projects, Core repair, the SHELTER app's data (`installTiers`, called from shelter.js) |
 | `export/web/mods/shelter/fixtures.js` | Step 5: Weapon Mount, Perk Machine, Mystery Box and Pack-a-Punch at runtime (`installFixtures`, sets `S.fx`) |
+| `export/web/mods/shelter/defences.js` | Step 5: turrets, generators and power, spike strips, electric fences, the MEDIC kit and the RADIO drop (`installDefences`, `S.dbg.def`) |
 | `.tools/build_fallow_map.py`, `.tools/fallow_textures.py` | Step 3: Fallow Crossing's Blender build and its procedural textures |
 | `export/web/mods/shelter/shelter.js` | The mode: `installShelter(api, O)`, called from `mods/game-options/mod.js` when `O.mode==='shelter'` |
 | `export/web/game-options.js` | `MODES` entry, rows `shNights` (code `H`: 10 / 15 / 20 / Endless = 0) and `shDay` (code `S`, day length %), `M=s` |
@@ -105,7 +106,7 @@ On a map with no `shelter.core` the Core stands at the player spawn, and a toast
 
 ### Fixtures (step 5, 2026-12-11)
 
-The shop the team builds: four more pieces in the BUILD menu (keys 6-9, a second row of the build bar), placed like walls but with a **limit per kind and tier** (`FIX_LIMIT` in build.js) that doesn't count against the structure limit. `fixtures.js` runs them (`S.fx`).
+The shop the team builds: four more pieces in the BUILD menu (the Shop tab of the build bar; see Defences for the tabs), placed like walls but with a **limit per kind and tier** (`FIX_LIMIT` in build.js) that doesn't count against the structure limit. `fixtures.js` runs them (`S.fx`).
 
 | Fixture | Size | Cost to place | HP | Camp / Outpost / Stronghold / Fortress | Use |
 |---|---|---|---|---|---|
@@ -123,6 +124,30 @@ The shop the team builds: four more pieces in the BUILD menu (keys 6-9, a second
 - Measured (2026-12-11, `scratch/shelter/play6.js`, Fallow, phone profile): Camp refuses perk machine/box ("Unlocks at Outpost") and Pack-a-Punch ("Unlocks at Fortress") and a third mount ("Weapon Mount limit reached (2 at Camp)"); Olympia bought for 3 Parts, ammo for 3 Scrap; Quick Revive drunk for 6 Parts (+5 for the retune), retuned to Speed Cola; four box rolls (Python, CZ75, Python), the teddy on the 5th locked it; the Python Pack-a-Punched to the Cobra for 30 Parts; a wrecked Pack-a-Punch offline, back after one 19-Scrap repair at 1000/2500. Placing fixtures compiles nothing (`play6b.js`: 68 program names before and after). Renderer peak 1.08-1.25 GB.
 - **Late programs that are not Shelter's** (`play6c.js`, same with a plain `giveWeapon`): the first Olympia compiles `mtl_clan_tag` and the first Cobra the Python's `camo-pap` program (153 → 155). The engine's weapon warm-up misses both on every map; a job for the warm-up, not for the fixtures.
 
+### Defences and services (step 5, 2026-12-11)
+
+The build bar has three **tabs** (`TABS` in build.js): Structures, Shop (the fixtures), Defences. **Q** moves to the next tab, digits pick within it; only the current tab's row is drawn, and a piece the tier hasn't unlocked is dimmed with the tier's name in place of its cost ("Unlocks at Outpost" when you try it). New pieces (build.js `PIECES`; `defences.js` runs them, `S.dbg.def`):
+
+| Piece | Size | Cost | HP | Needs | Limit (Camp / Outpost / Stronghold / Fortress) |
+|---|---|---|---|---|---|
+| Gate (Structures) | 128 x 128 x 14 | 10 Scrap | 1400 | Outpost | structure limit |
+| Spike strip | 128 x 10 x 32 | 6 Scrap, 2 Parts | 700 | Outpost | structure limit |
+| Electric fence | 128 x 112 x 10 | 12 Scrap, 6 Parts | 1600 | Stronghold, power | structure limit |
+| Light turret | 40 x 56 x 40 | 14 Scrap, 6 Parts | 1200 | | 0 / 2 / 3 / 4 |
+| Twin turret | 48 x 62 x 48 | 22 Scrap, 14 Parts, 2 Fuel | 1800 | power | 0 / 0 / 2 / 3 |
+| Heavy turret | 64 x 74 x 64 | 35 Scrap, 28 Parts, 4 Fuel | 2600 | power | 0 / 0 / 0 / 2 |
+| Generator | 72 x 56 x 44 | 25 Scrap, 15 Parts, 2 Fuel | 2000 | | 0 / 0 / 1 / 2 |
+
+- **Turrets** (`TURRETS`): Light 700 range, 4 shots/s, damage `zombieHealth*.1+18`; Twin 850, 9/s, `*.09+16`, two barrels; Heavy 1100, 1.2/s, `*.55+80` plus half that in a 110 splash (explosion fx). Each retargets every .2 s to the nearest living zombie in range with a clear line (`world.lineClear`, with the turret's own collider switched off for the scan, or the ray starts inside it and nothing is ever clear), turns its head at a capped rate and fires within .15 rad: a pooled tracer (48 line segments, one draw), the muzzle flash and a throttled shot sound (HK21, the L96 for the Heavy). The heads are InstancedMeshes per kind on build.js's material; a turret piece gets a head slot when it appears and frees it when recycled. Offline or unpowered = silent.
+- **Power**: a **running Generator** powers pieces within 900 units. At dusk (`shelterDusk`, emitted by shelter.js) each online generator burns 1 Fuel or stops for the night with a toast; one placed at night burns its Fuel at once; dawn restarts them. Unpowered pieces are tinted blue-grey, a dry generator dull (checked every .5 s).
+- **Spike strip**: no collider; a zombie on it walks at x.45 speed (restored when it leaves) and takes `zombieHealth*.05+8` every .5 s, the strip 10 damage a tick.
+- **Electric fence**: a wall that shocks the zombie bashing it (`S.def.bashHit`, called from build.js's bash loop): `zombieHealth*.45+40`, a ground bolt, its next swing .7 s later, and the fence takes half damage. Unpowered it is a plain wall.
+- **Gate**: a wall you open and close with the use key (within 70, at half HP or more): it swings 90 degrees about its left post and its collider goes off; it won't close on a player standing in it ("Step out of the gateway"). Zombies ignore an open gate.
+- **MEDIC kit** (Outpost, the SHELTER app): 10 Parts, one carried, one a day. The hit that would down you uses it instead: back to 60% health and 3 s untouchable (wraps `session.damage`).
+- **RADIO drop** (Stronghold, the SHELTER app): 3 Fuel, by day, once a day; at dawn the drop lands: +35 Scrap, +15 Parts and a Max Ammo. The SHELTER app shows POWER, MEDIC and RADIO rows and both buttons with the reason when refused.
+- Not built: floodlights (a light added mid-game recompiles every lit program; they would need lights made at setup and driven by intensity), the kit picker, turrets picking targets by threat.
+- Measured (2026-12-11, `scratch/shelter/play7.js`, Fallow, phone profile): every check passed: Camp locks, gate open/close, a Light turret killing a zombie (5 shots), a spike strip slowing 52 → 23.4 with 3 ticks, a Twin turret silent and tinted until a generator went down, then killing; Fuel 40 → 39 at dusk, a dry generator stopping and unpowering the Twin, dawn restoring both; a fence shock taking a zombie from 150 to 42.5 HP at factor .5; the MEDIC saving a 10 HP player from an 80 hit (health 90); the RADIO paying +35/+15 at dawn; a Heavy turret killing 3 grouped zombies in 2 shots; head slots freed on recycling. **153 programs before and after** (nothing compiles mid-game). Renderer peak 1.03-1.06 GB.
+
 ## Fallow Crossing (`fallow`)
 
 Original map. Until 2026-12-11 it was a box blockout from `.tools/make-shelter-map.py` (742 boxes, about 560 KB; the script still writes that version). A crossroads hamlet: the Core housing in the middle of a paved 40 m square (`shelter.core` at 49 units), the market hall (NE), the gas station (NW), two houses and a shed (SW), the depot and the FALLOW water tower (SE), wrecked cars, poles and a scrap barricade ring at 62 m with player-only gaps, fields and trees beyond. Scale 39.37, `exposure` 0.72, fog 0.00006.
@@ -134,6 +159,7 @@ Step 3, the art pass (2026-12-11, commit `8a8ef545`): Fallow Crossing is built b
 - `MAP=fallow QS='opts=M%3Ds' ~/.local/bin/lowpri node .tools/warm-check.mjs`: ready in about 23 s, renderer about 1.3 GB, 145 programs.
 - `MAP=fallow PLAY=scratch/shelter/play.js` (or `play2.js`) with `.tools/map-test.mjs` and `QS='opts=M%3Ds'` plays a match (the phone profile: the desktop one passed the 3 GB watchdog while loading). Renderer about 1.24 GB steady, 1.9 GB peak while loading.
 - Measured (2026-12-10): night 1 = 13 zombies at speed 71-81, reaching the Core about 40 s in; an undefended Core falls about 70 s into night 1.
+- `scratch/shelter/play7.js` checks defences and services (tabs and locks, gate, the three turrets, spikes, power and Fuel, fence, MEDIC, RADIO, head slots).
 - `scratch/shelter/play6.js` checks fixtures (tier limits, mount buy and ammo, perk drink and retune, box rolls and the teddy lock, Pack-a-Punch, offline and repair, the build bar); `play6b.js` lists programs added by placing and using them.
 - `scratch/shelter/play5.js` checks tiers (projects, refusals, night pause), grades, Core repair and the SHELTER app.
 - `scratch/shelter/play4.js` checks building (placing and refusals, recycle, collision, a night against a walled Core, repair, Ammo Crate).
@@ -144,7 +170,7 @@ Step 3, the art pass (2026-12-11, commit `8a8ef545`): Fallow Crossing is built b
 
 - Co-op: the Core's HP and the day clock are not synced between players yet (step 7).
 - The dawn heal and Max Ammo are placeholders.
-- The map's box, Pack-a-Punch and wall buys stay off; guns come from the fixtures (step 5). No kit picker yet.
+- The map's box, Pack-a-Punch and wall buys stay off; guns come from the fixtures (step 5). No kit picker yet: the kit is the Mystery Box list.
 - Materials, piles and dropped packs are per player until co-op sync (step 7); a teammate can't pick up your dropped pack.
 - Day walkers don't guard the big piles yet.
 - Pieces are per player until co-op sync (step 7). No doors or stairs yet; floors only matter on uneven ground.

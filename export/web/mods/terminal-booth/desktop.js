@@ -880,11 +880,15 @@ function build() {
     keepScroll(shBody).innerHTML = `<h2>${esc(st.name.toUpperCase())}</h2>
       <div class="state ${st.night ? 'no' : 'go'}">${st.done ? 'THE MATCH IS OVER' : st.night ? `NIGHT ${st.nights}` : `DAY ${st.day} · DUSK IN ${mm(st.left ?? 0)}`}</div>${proj}
       <dl><dt>CORE</dt><dd>${Math.ceil(st.core[0])} / ${st.core[1]} HP</dd><dt>STORES</dt><dd>${m.scrap ?? 0} Scrap · ${m.parts ?? 0} Parts · ${m.fuel ?? 0} Fuel</dd>
-      <dt>RADIUS</dt><dd>${st.radius}</dd><dt>PIECES</dt><dd>${st.pieces} / ${st.limit}</dd><dt>NIGHTS</dt><dd>${st.nights}${st.goal ? ' / ' + st.goal : ''}</dd></dl>
+      <dt>RADIUS</dt><dd>${st.radius}</dd><dt>PIECES</dt><dd>${st.pieces} / ${st.limit}</dd><dt>NIGHTS</dt><dd>${st.nights}${st.goal ? ' / ' + st.goal : ''}</dd>
+      ${st.power?.gens ? `<dt>POWER</dt><dd>${st.power.running} / ${st.power.gens} GENERATOR${st.power.gens > 1 ? 'S' : ''} RUNNING</dd>` : ''}${st.medic ? `<dt>MEDIC</dt><dd>${st.medic.held ? 'KIT CARRIED' : 'NO KIT'}</dd>` : ''}${st.radio?.pending ? '<dt>RADIO</dt><dd>DROP AT DAWN</dd>' : ''}</dl>
       ${st.unlocked?.length ? `<ul>${st.unlocked.map(u => `<li>${esc(u)}</li>`).join('')}</ul>` : ''}
       ${next}
       <div class="row"><button class="buy" data-a="fix"${st.core[0] >= st.core[1] || st.done ? ' disabled' : ''}>REPAIR CORE · ${cost(st.fix?.cost)} · +${st.fix?.pct ?? 10}%</button>
       <button class="buy" data-a="night"${st.night || st.done ? ' disabled' : ''}>CALL THE NIGHT</button></div>
+      ${st.medic ? `<div class="row"><button class="buy" data-a="medic"${st.medic.why ? ' disabled' : ''}>MEDIC KIT · ${cost(st.medic.cost)}</button>
+      <button class="buy" data-a="radio"${st.radio?.why ? ' disabled' : ''}>RADIO DROP · ${cost(st.radio?.cost)}</button></div>
+      <div class="msg">${esc([st.medic.why && 'MEDIC: ' + st.medic.why, st.radio?.why && 'RADIO: ' + st.radio.why].filter(Boolean).join(' · ').toUpperCase())}</div>` : ''}
       ${shMsg ? `<div class="msg bad">${esc(shMsg)}</div>` : ''}`;
     for (const b of shBody.querySelectorAll('[data-a]:not([disabled])')) b.addEventListener('click', () => {
       const r = opts.shelterAct?.(b.dataset.a) ?? 'SHELTER.EXE is not installed';
