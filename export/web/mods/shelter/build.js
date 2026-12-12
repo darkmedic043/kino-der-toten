@@ -447,5 +447,5 @@ export function installBuilding(api,S,ctx){
   host.on('warmHud',on2=>{warmBar=!!on2;if(on2){last={ok:false,why:'aim at the ground'};}lastBar='';paintBar();});
   host.on('reset',()=>{for(const p of [...S.pieces])remove(p,'reset');setOn(false);S.tier=1;});
   setTimeout(()=>{if(!S.done)toast(`Press ${kname(key('build','KeyB'))} to build · walls cost Scrap from the Core`,5);},9000);
-  return {pieces:S.pieces,add,remove,move,lift,get carry(){return carry?.p??null;},damage,check,shade,fixWhy,structures,swing,mat,feet,nearPiece,place:()=>place(),setOn,regrade,bump:id=>{uid=Math.max(uid,id);},above,ring:()=>ringMesh.scale.setScalar(tier().radius),recenter:()=>ringMesh.position.set(corePos.x,ctx.ground+3,corePos.z),get on(){return on;},get loose(){return loose;},set loose(v){loose=!!v;},set kind(k){kind=k;},set rot(r){rot=r;},aim,recycle};
+  return {get on(){return on;},pieces:S.pieces,add,remove,move,lift,get carry(){return carry?.p??null;},damage,check,shade,fixWhy,structures,swing,mat,feet,nearPiece,place:()=>place(),setOn,regrade,bump:id=>{uid=Math.max(uid,id);},above,ring:()=>ringMesh.scale.setScalar(tier().radius),recenter:()=>ringMesh.position.set(corePos.x,ctx.ground+3,corePos.z),get on(){return on;},get loose(){return loose;},set loose(v){loose=!!v;},set kind(k){kind=k;},set rot(r){rot=r;},aim,recycle};
 }

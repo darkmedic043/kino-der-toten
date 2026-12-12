@@ -16,6 +16,8 @@ import { installRoles } from './roles.js';
 import { installCoop } from './coop.js';
 import { installDefences } from './defences.js';
 import { installSpecials } from './specials.js';
+import { installNight } from './night.js';
+import { binds } from '../../settings.js';
 import { shelterSite, scrapDoors } from './site.js';
 import { installPlacement } from './place.js';
 import { installShelterTerminal } from './terminal.js';
@@ -116,12 +118,14 @@ export function installShelter(api,O){
     if(S.done||session.phase!=='fighting')return spawn0.apply(this,a);
     const r=session.round;session.round=Math.max(r,nightRound(r));try{return spawn0.apply(this,a);}finally{session.round=r;}
   };
+  installNight(api,S,{players});   // bigger, faster nights: surges, runners, a siren at dusk (night.js)
 
   // ---- day and night ----------------------------------------------------------------------------------------
   let prev=session.phase;
   function nightStarts(){
     S.night=session.round;S.nightT=0;S.capped=false;
     session.spawned=enemies.list.filter(z=>!z.tempo&&z.state!=='dead').length;session.killed=0;session.total=roundPopulation(S.night+2,data.rules,players());
+    S.horde?.start();   // night.js: the night's own (bigger) horde
     host.emit('shelterDusk',{night:S.night});   // defences.js: generators burn their Fuel
   }
   function nightEnds(){   // dawn: the night cap ran out, so the rest of the horde falls back
@@ -130,6 +134,7 @@ export function installShelter(api,O){
     session.spawned=session.total;
   }
   function dawn(){
+    S.horde?.end();
     S.carry=S.capped?0:Math.min(60,Math.max(0,nightCap(S.night)-S.nightT));
     if(goal&&S.night>=goal){finish(true);return;}
     S.day=session.round;session.countdown=dayLen(S.day)+S.carry;
@@ -217,7 +222,7 @@ export function installShelter(api,O){
   function paint(){
     const night=session.phase==='fighting',hp=S.coreHp/S.coreMax,dusk=!night&&session.countdown<=DUSK;
     const head=night?`NIGHT ${S.night}${goal?' / '+goal:''}`:`DAY ${S.day}`;
-    const sub=night?`${Math.max(0,session.total-session.killed)} left · dawn in ${clock(Math.max(0,nightCap(S.night)-S.nightT))}`:dusk?`dusk · night in ${clock(session.countdown)}`:`night in ${clock(session.countdown)}`;
+    const sub=night?`${S.horde?.surging?'<span style="color:#ff4a3a">SURGE</span> · ':''}${Math.max(0,session.total-session.killed)} left · dawn in ${clock(Math.max(0,nightCap(S.night)-S.nightT))}`:dusk?`dusk · night in ${clock(session.countdown)}`:`night in ${clock(session.countdown)}`;
     hud.innerHTML=`<div style="color:${night||dusk?'#ff7a5c':'#7cff4a'};font-size:9px;letter-spacing:3px">SHELTER · ${head}</div>`
       +`<div style="font-size:12px;letter-spacing:1px;margin:2px 0 4px">${sub}</div>`
       +`<div style="height:4px;background:rgba(255,255,255,.12)"><div style="height:100%;width:${(hp*100).toFixed(1)}%;background:${hp>.5?'#7cff4a':hp>.25?'#f3c03a':'#ff4a3a'}"></div></div>`
@@ -225,8 +230,10 @@ export function installShelter(api,O){
       +(S.project?`<div style="font-size:9px;margin-top:2px;color:${S.project.paused?'#a9a296':'#f3c03a'}">BUILDING ${S.project.name.toUpperCase()} · ${S.project.paused?'PAUSED TILL DAY':Math.ceil(S.project.need-S.project.t)+' S'}</div>`:'')
       +(S.mats?`<div style="display:flex;gap:10px;justify-content:center;font-size:10px;letter-spacing:1px;margin-top:4px;padding-top:4px;border-top:1px solid rgba(255,255,255,.1)">`
         +[['SCRAP','scrap','#d8c49a'],['PARTS','parts','#9dff7a'],['FUEL','fuel','#ff8a5c']].map(([l,k,c])=>`<span style="color:${c}">${l} ${S.mats[k]}${S.pack[k]?`<span style="color:#fff;opacity:.75"> +${S.pack[k]}</span>`:''}</span>`).join('')
-        +`</div><div style="font-size:9px;color:#a9a296;margin-top:2px">PACK ${S.pack.scrap+S.pack.parts+S.pack.fuel} / ${S.packMax}</div>`:'')+(S.roles?.hud?.()??'');
+        +`</div><div style="font-size:9px;color:#a9a296;margin-top:2px">PACK ${S.pack.scrap+S.pack.parts+S.pack.fuel} / ${S.packMax}</div>`:'')+(S.roles?.hud?.()??'')
+      +(S.dbg.build?.on?'':`<div style="font-size:9px;margin-top:4px;padding-top:3px;border-top:1px solid rgba(255,255,255,.1);color:#7cff4a">${buildKey()} BUILD · walls, gates, turrets${night?'':' · hold Alt: off the grid'}</div>`);   // always on screen: the user couldn't find build mode
   }
+  const buildKey=()=>String(binds().build??'KeyB').replace(/^Key|^Digit/,'');
   host.on('warmHud',on=>{if(on)paint();});
 
   function saveBest(nights){   // best nights held per map, goal, day length and difficulty; returns the old best

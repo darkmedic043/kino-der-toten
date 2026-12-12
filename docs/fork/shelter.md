@@ -16,6 +16,7 @@ Build order (refining the map added as step 3 on 2026-12-11, user's request): 1 
 | `export/web/mods/shelter/roles.js` | Step 6: the Scavenger, Engineer and Guard lines (`installRoles`, `S.roles`), the shield wave, pile markers |
 | `export/web/mods/shelter/coop.js` | Step 7: co-op sync of the shared state (`installCoop`, `S.coop`, `S.client`): materials, pieces, the Core, tiers, piles, RADIO, the end |
 | `export/web/mods/shelter/specials.js` | Step 7: special night zombies (Breaker, Climber, Spitter) and the boss nights' Wrecker or the map's own boss (`installSpecials`, `S.spec`, `S.boss`) |
+| `export/web/mods/shelter/night.js` | Heavy nights: the night's horde size, spawn pace, alive cap, runners, surges, dusk siren (`installNight`, `S.horde`) |
 | `export/web/mods/shelter/site.js` | Step 8: Shelter on custom maps not built for it: an automatic Core and terminal spot (`shelterSite`, its checks in `siteTools`) and doors that cost Scrap (`scrapDoors`) |
 | `export/web/mods/shelter/terminal.js` | SHELTER OS, the Core's terminal page with seven apps (`installShelterTerminal`, `kino.shelter.page`) |
 | `export/web/mods/shelter/place.js` | Step 8: the team moves the Core in the first minute of day 1 on those maps (`installPlacement`, `K.shelter.place`) |
@@ -39,6 +40,8 @@ The session's phases are reused: `preparing` (the countdown) is the **day**, `fi
 - **Night cap** `nightCap(n) = min(240, 120 + 15(n-1))` s. If the horde isn't dead by then, `nightEnds` removes the rest and dawn comes with no carry (`S.capped`).
 - **Carry**: a night cleared early adds the time left (up to 60 s) to the next day.
 - **Night population** `roundPopulation(night+2, rules, players)`; night zombies spawn at the speed of round `round(2 + 1.6n)` (the `enemies.spawn` wrap raises `session.round` for the call). Dog rounds off (`nextDogRound = Infinity`).
+- **Heavy nights** (2026-12-12, `night.js`, `S.horde`, user: "make sure night times feel intense"): the host replaces the night's total with `NIGHT.total(n,p) = min(260, round((22+8n)(1+.6(p-1))))` (night 1: 30, 5: 62, 10: 102 solo; was 13 / 41 / 90), cuts `enemies.nextSpawn` to `max(.35, 1.05 × .92^(n-1))` s (a round's is 2 s), and raises `enemies.maxAlive` by `min(10, 4+2n)` for the night (restored at dawn). Every night zombie gets `10 + 6·min(n,12)` speed, and a share `min(.5, .1+.05n)` sprints (+50 more); specials keep their own tuning (`S.spec.regait` fixes the walk clip). **Surges**: 30 s in, then every 40-55 s while zombies are still to come, 9 s of spawns every .3 s, 6 more alive, `3+n` extra zombies (× players), all running (+40), and one special forced in (`S.spec.force()`); a low horn (WebAudio), a toast, a red SURGE on the HUD; guests get `spfx` `k:'surge'`. A siren wails at dusk (30 s left, with a toast) and again at nightfall. Measured (`scratch/night/run.js`, Fallow light copy, nobody killing): night 1 reached 34 alive in 34 s (walk fast/run, mean speed 97, 3 Breakers, one surge); night 4 39 alive (run/sprint, mean 155, 4 Breakers and 4 Climbers); renderer 1.47 GB steady with 39 zombies, 1.87 GB peak at load, programs 182 as before.
+- **Build hint** (2026-12-12): the HUD always shows "B BUILD · walls, gates, turrets · hold Alt: off the grid" (the bound key) while build mode is off; the user couldn't find build mode from the one toast.
 - **Day walkers**: every 6-9 s, up to `4 + 2(players-1)` roaming zombies; `tempo` (they don't hold up the round) and not counted in `spawned`.
 - **No points from kills**: a `scoreHit` wrap puts `points`/`totalScore` back. Materials replace them in step 2.
 - **Core**: `CORE_MAX` 2500 HP. At night every non-tempo zombie targets its own point on a ring of radius 80 round the Core (`targetFor` wrap), unless a living player is within 260 of it. A swipe on the Core does half damage (`onDamage` wrap → `hurtCore`). Toast under 60%, at most every 8 s. Both wraps are re-applied every frame (`ensureWraps`), because the multiplayer mod re-sets them when it becomes host.
@@ -203,13 +206,13 @@ Shelter rides on the multiplayer mod's room (`kino.coop`): the host runs the zom
 
 ### Specials and boss nights (step 7, 2026-12-11)
 
-`specials.js` wraps `enemies.spawn`: on the host, a night spawn (zombie kind, not the boss's own) may come out as a special. Chance `min(.2, .04 + .016 × night)` from night 2, at most `2 + floor(night / 2)` alive, picked by weight among the kinds open that night. Specials are ordinary zombies scaled and retuned (`look`: size and hit box; `make`: health and speed; `regait`: the walk clip that fits the new speed), so nothing new is compiled (programs stay 153).
+`specials.js` wraps `enemies.spawn`: on the host, a night spawn (zombie kind, not the boss's own) may come out as a special. Chance `min(.3, .08 + .025 × night)` from night 1 (2026-12-12; was `min(.2, .04+.016n)` from night 2), at most `3 + floor(night / 2)` alive (was 2+), one forced into every surge, picked by weight among the kinds open that night. Specials are ordinary zombies scaled and retuned (`look`: size and hit box; `make`: health and speed; `regait`: the walk clip that fits the new speed), so nothing new is compiled (programs stay 153).
 
 | Kind | From night | Size | Health | Speed | Structures | Core |
 |---|---|---|---|---|---|---|
-| Breaker | 2 | 1.22 | ×3 | ×.72 | ×3 | ×2 |
-| Climber | 3 | .9 | ×.8 | ×1.2 | goes over | ×1 |
-| Spitter | 4, only while a turret stands | 1.05 | ×1.5 | ×.9 | ×1 | ×1 |
+| Breaker | 1 | 1.22 | ×3 | ×.72 | ×3 | ×2 |
+| Climber | 2 | .9 | ×.8 | ×1.2 | goes over | ×1 |
+| Spitter | 3, only while a turret stands | 1.05 | ×1.5 | ×.9 | ×1 | ×1 |
 
 - **Climber**: where a zombie would bash a wall, half wall, barricade or gate (`build.js` asks `S.spec.over(z,p)` first), it arcs over the piece's thin side instead: 0.7 + h/220 s, lifted h + 10, landing on the navmesh (`world.closest`). Never over a fence, turret or fixture.
 - **Spitter**: every 0.5 s it looks for a turret within 640 that it can see (`world.lineClear`, the turret's own box switched off for the ray); in range it stops, winds up 0.55 s and spits every 2.6 s. The glob is an fx glow sprite that flies 0.75 s and does 80 to the piece (host only), with a green burst. Guests draw the glob from an `spfx` message.

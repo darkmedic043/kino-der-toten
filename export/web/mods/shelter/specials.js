@@ -12,9 +12,9 @@
 import * as THREE from 'three';
 
 export const SPECIALS={
-  breaker:{name:'Breaker',from:2,w:4,scale:1.22,hp:3,speed:.72,bash:3,core:2},
-  climber:{name:'Climber',from:3,w:3,scale:.9,hp:.8,speed:1.2,bash:1,core:1},
-  spitter:{name:'Spitter',from:4,w:3,scale:1.05,hp:1.5,speed:.9,bash:1,core:1,turret:true},
+  breaker:{name:'Breaker',from:1,w:4,scale:1.22,hp:3,speed:.72,bash:3,core:2},
+  climber:{name:'Climber',from:2,w:3,scale:.9,hp:.8,speed:1.2,bash:1,core:1},
+  spitter:{name:'Spitter',from:3,w:3,scale:1.05,hp:1.5,speed:.9,bash:1,core:1,turret:true},
   boss:{name:'Wrecker',scale:1.9,bash:6,core:4},
 };
 export const SPIT={range:640,near:120,every:2.6,windup:.55,fly:.75,dmg:80};
@@ -59,8 +59,10 @@ export function installSpecials(api,S,ctx){
   // ---- which night spawns turn special -----------------------------------------------------------------------------
   const alive=()=>enemies.list.filter(z=>z.shSpec&&z.shSpec!=='boss'&&z.state!=='dead');
   const turrets=()=>S.pieces.filter(p=>TURRETS.has(p.kind)&&p.hp>0&&!p.off);
-  function roll(z){
-    const n=S.night|0;if(n<2||Math.random()>=Math.min(.2,.04+.016*n)||alive().length>=2+Math.floor(n/2))return;
+  let forceNext=false;
+  function roll(z){   // 2026-12-12: from night 1, more often, more at once (night.js forces one into every surge)
+    const n=S.night|0,forced=forceNext;forceNext=false;
+    if(n<1||(!forced&&Math.random()>=Math.min(.3,.08+.025*n))||alive().length>=3+Math.floor(n/2))return;
     const can=Object.entries(SPECIALS).filter(([k,D])=>D.from&&n>=D.from&&(!D.turret||turrets().length));
     let r=Math.random()*can.reduce((a,[,D])=>a+D.w,0);for(const [k,D] of can)if((r-=D.w)<=0){make(z,k);return;}
   }
@@ -228,9 +230,10 @@ export function installSpecials(api,S,ctx){
   function fx(m){
     if(m.k==='spit'){glob(new THREE.Vector3(...m.f),new THREE.Vector3(...m.to),null);return;}
     if(m.k==='slam'){blast(new THREE.Vector3(...m.at));return;}
+    if(m.k==='surge'){S.horde?.announce?.(m.n);return;}   // night.js: the host's surge
     if(m.k==='boss'||m.k==='bossDown'){toast(m.msg,5);if(m.k==='boss')audio?.play?.('round',.8);}
   }
-  S.spec={list,apply,fx,look,over,core:z=>SPECIALS[z?.shSpec]?.core??1,bash:z=>SPECIALS[z?.shSpec]?.bash??1,stats,spawnBoss,make,
+  S.spec={list,apply,fx,look,over,regait,force:()=>{const n=S.night|0;if(n<1||alive().length>=3+Math.floor(n/2))return false;forceNext=true;return true;},core:z=>SPECIALS[z?.shSpec]?.core??1,bash:z=>SPECIALS[z?.shSpec]?.bash??1,stats,spawnBoss,make,
     get plan(){return plan;},set plan(v){plan=v;},get lastBoss(){return lastBoss;}};
   return S.spec;
 }
