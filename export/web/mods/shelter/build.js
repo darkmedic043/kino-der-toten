@@ -208,6 +208,17 @@ export function installBuilding(api,S,ctx){
       best={t,rot:FRONT.findIndex(f=>f[0]===-dx&&f[1]===-dz),x:x+dx*(t-P.d/2-1),z:z+dz*(t-P.d/2-1)};}
     return best;
   }
+  let loose=false;const LOOSE_CATCH=10;   // hold Alt in build mode: free placement
+  function looseAt(kind,rot,px,pz,mv){   // -> {x,z}: the aimed spot; near a piece it butts onto one of its sides and lines up with it (edge or centre), within LOOSE_CATCH
+    const s=size(kind,rot),C=LOOSE_CATCH,near=(v,cs)=>{let b=v,d=C;for(const c of cs){const e=Math.abs(c-v);if(e<d){d=e;b=c;}}return b;};
+    let best=null,bd=Infinity,ax=px,az=pz,dax=C,daz=C;
+    for(const q of S.pieces){if(q===mv)continue;const b=q.box,lx=[b.min.x+s.x/2,b.max.x-s.x/2,q.x],lz=[b.min.z+s.z/2,b.max.z-s.z/2,q.z];
+      if(b.min.x-s.x/2-C>px||b.max.x+s.x/2+C<px||b.min.z-s.z/2-C>pz||b.max.z+s.z/2+C<pz)continue;
+      for(const cx of [b.min.x-s.x/2,b.max.x+s.x/2]){const d=Math.abs(cx-px);if(d>=C||pz<b.min.z-s.z/2||pz>b.max.z+s.z/2)continue;const cz=near(pz,lz),sc=d+Math.abs(cz-pz);if(sc<bd){bd=sc;best={x:cx,z:cz};}}   // against an x side
+      for(const cz of [b.min.z-s.z/2,b.max.z+s.z/2]){const d=Math.abs(cz-pz);if(d>=C||px<b.min.x-s.x/2||px>b.max.x+s.x/2)continue;const cx=near(px,lx),sc=d+Math.abs(cx-px);if(sc<bd){bd=sc;best={x:cx,z:cz};}}   // against a z side
+      for(const c of lx){const d=Math.abs(c-px);if(d<dax){dax=d;ax=c;}}for(const c of lz){const d=Math.abs(c-pz);if(d<daz){daz=d;az=c;}}}   // else: in line with a piece's edge or centre
+    return best??{x:dax<C?ax:Math.round(px),z:daz<C?az:Math.round(pz)};
+  }
   function check(kind,rot,point,o,mv){   // -> {ok, why, x, y, z, rot, box}; a hanging piece (mount) may turn to its wall; mv: the piece being moved (no cost, limit or overlap with itself)
     const P=PIECES[kind],T=tier(),out={ok:false,why:'',x:0,y:0,z:0,box:null};
     if(S.place?.carrying){out.why='Set the Core down first';return out;}
@@ -215,7 +226,8 @@ export function installBuilding(api,S,ctx){
     if(!P.fix&&P.tier>S.tier){out.why=`Unlocks at ${TIERS[P.tier].name}`;return out;}
     // a point on a wall face: pull it back toward the player so the piece lands in front of the wall, not inside it
     const back=point.clone().sub(o).setY(0);if(back.lengthSq()>1)point=point.clone().addScaledVector(back.normalize(),-Math.min(P.d,P.w)/2);
-    out.x=corePos.x+snap(point.x-corePos.x);out.z=corePos.z+snap(point.z-corePos.z);
+    if(loose){const f=looseAt(kind,rot,point.x,point.z,mv);out.x=f.x;out.z=f.z;out.loose=true;}   // Alt held: off the grid, caught by nearby pieces' edges
+    else{out.x=corePos.x+snap(point.x-corePos.x);out.z=corePos.z+snap(point.z-corePos.z);}
     const y=heightAt(out.x,out.z,point.y+70,kind);if(y==null){out.why='No ground here';return out;}
     const sup=supportOf(kind,out.x,y,out.z);out.lv=sup?(sup.lv|0)+1:0;
     if(sup){if(rot%2!==sup.rot%2)rot=sup.rot;const n=STACK_LV[Math.min(S.tier,4)]|0;   // a stacked wall follows the wall under it
@@ -297,9 +309,9 @@ export function installBuilding(api,S,ctx){
     const pick=PIECES[kind].pick&&!target?`<span style="color:#d8c49a">${kname(key('grenade','KeyG'))}: ${S.fx?.choiceLabel?.(kind)??'-'} · </span>`:'';
     const state=target?`<span style="color:#f3c03a">${pieceLabel(target)} ${Math.ceil(target.hp)}/${target.max} · ${kname(key('use','KeyF'))} recycle${session.phase==='fighting'?' (day only)':` (+${fmtMats(refund(target))||'nothing'})${PIECES[target.kind].fix?` · hold ${kname(key('use','KeyF'))} move`:''}`}</span>`
       :(carry?`<span style="color:#d8c49a">moving the ${pieceLabel(carry.p).toLowerCase()} · ${kname(key('build','KeyB'))} cancels · </span>`:pick)+(last?.ok?`<span style="color:#7cff4a">click to place · ${kname(key('reload','KeyR'))} / wheel turn</span>`:`<span style="color:#ff7a5c">${last?.why||'aim at the ground'}</span>`);
-    bar.innerHTML=`<div style="color:#7cff4a;font-size:9px;letter-spacing:3px">BUILD · ${T.name.toUpperCase()} · ${structures()} / ${T.limit} · ${kname(key('build','KeyB'))} to leave</div><div style="font-size:9px;letter-spacing:2px;margin-top:2px">${tabs}</div><div style="margin:3px 0">${row}</div><div>${state}</div>`;
+    bar.innerHTML=`<div style="color:#7cff4a;font-size:9px;letter-spacing:3px">BUILD · ${T.name.toUpperCase()} · ${structures()} / ${T.limit} · ${kname(key('build','KeyB'))} to leave · ${loose?'<span style="color:#f3c03a">OFF THE GRID</span>':'hold Alt: off the grid'}</div><div style="font-size:9px;letter-spacing:2px;margin-top:2px">${tabs}</div><div style="margin:3px 0">${row}</div><div>${state}</div>`;
   }
-  let lastBar='';const paintSoon=()=>{const sig=[on,kind,rot,carry?.p.id,last?.ok,last?.why,target?.id,target&&Math.ceil(target.hp),S.pieces.length,S.mats.scrap,S.mats.parts,S.mats.fuel,S.tier,S.roles?.lv.eng,S.fx?.choiceLabel?.(kind)].join('|');if(sig!==lastBar){lastBar=sig;paintBar();}};
+  let lastBar='';const paintSoon=()=>{const sig=[on,loose,kind,rot,carry?.p.id,last?.ok,last?.why,target?.id,target&&Math.ceil(target.hp),S.pieces.length,S.mats.scrap,S.mats.parts,S.mats.fuel,S.tier,S.roles?.lv.eng,S.fx?.choiceLabel?.(kind)].join('|');if(sig!==lastBar){lastBar=sig;paintBar();}};
   function setOn(v){on=v;ghost.visible=false;if(!v)drop();holdF=null;ringMesh.visible=v;if(!v&&target){shade(target);target=null;}lastBar='';paintBar();if(v)audio?.play?.('board',.3);}
   const refund=p=>{const out={};for(const [k,n] of Object.entries(PIECES[p.kind].cost))out[k]=Math.floor(n*.5*p.hp/p.max);return out;};
   function lift(p){   // hold F on a fixture: it comes up as the ghost, its own spot left empty in the checks
@@ -322,6 +334,10 @@ export function installBuilding(api,S,ctx){
     toast(`Recycled · +${fmtMats(back)||'nothing'}`,1.6);paint();return true;
   }
   const live=()=>!!(K.debug?.getState?.().active&&api.getState?.().started&&!S.done);
+  const altKey=e=>e.code==='AltLeft'||e.code==='AltRight';
+  addEventListener('keydown',e=>{if(altKey(e)&&on&&live()){e.preventDefault();if(!loose){loose=true;lastBar='';}}},true);   // preventDefault: Alt alone would focus the browser's menu
+  addEventListener('keyup',e=>{if(altKey(e)){if(on)e.preventDefault();if(loose){loose=false;lastBar='';}}},true);
+  addEventListener('blur',()=>{loose=false;});
   addEventListener('keydown',e=>{
     if(e.repeat&&e.code!==key('build','KeyB'))return;
     if(e.code===key('build','KeyB')){if(!live())return;e.stopImmediatePropagation();if(!e.repeat)setOn(!on);return;}
@@ -431,5 +447,5 @@ export function installBuilding(api,S,ctx){
   host.on('warmHud',on2=>{warmBar=!!on2;if(on2){last={ok:false,why:'aim at the ground'};}lastBar='';paintBar();});
   host.on('reset',()=>{for(const p of [...S.pieces])remove(p,'reset');setOn(false);S.tier=1;});
   setTimeout(()=>{if(!S.done)toast(`Press ${kname(key('build','KeyB'))} to build · walls cost Scrap from the Core`,5);},9000);
-  return {pieces:S.pieces,add,remove,move,lift,get carry(){return carry?.p??null;},damage,check,shade,fixWhy,structures,swing,mat,feet,nearPiece,place:()=>place(),setOn,regrade,bump:id=>{uid=Math.max(uid,id);},above,ring:()=>ringMesh.scale.setScalar(tier().radius),recenter:()=>ringMesh.position.set(corePos.x,ctx.ground+3,corePos.z),get on(){return on;},set kind(k){kind=k;},set rot(r){rot=r;},aim,recycle};
+  return {pieces:S.pieces,add,remove,move,lift,get carry(){return carry?.p??null;},damage,check,shade,fixWhy,structures,swing,mat,feet,nearPiece,place:()=>place(),setOn,regrade,bump:id=>{uid=Math.max(uid,id);},above,ring:()=>ringMesh.scale.setScalar(tier().radius),recenter:()=>ringMesh.position.set(corePos.x,ctx.ground+3,corePos.z),get on(){return on;},get loose(){return loose;},set loose(v){loose=!!v;},set kind(k){kind=k;},set rot(r){rot=r;},aim,recycle};
 }

@@ -84,6 +84,7 @@ On a map with no `shelter.core` the Core stands at the player spawn, and a toast
 
 - **Build mode**: B (`build` in Settings → Keybinds; `ACTIONS` in settings.js) toggles it while the match runs. 1-5 or Q pick the piece, R or the wheel turn it 90°, click places, F recycles the piece you look at (day only, refunds half the cost scaled by its HP). The gun can't fire in build mode (`host.holdFire`). Bar `#shelter-build` at the bottom: tier, count / limit, pieces and costs, then "click to place", the reason it can't, or the targeted piece. A green or red ghost shows the spot, a ring the build radius.
 - **Placing** (`check`): the aim ray hits the level or a piece's top; the spot snaps to a 32-unit grid anchored at the Core; y from a ray down (or a floor's top). Refused when outside the tier's radius, within 130 of the Core (zombies on the ring at 80 must still reach it), on ground uneven by more than 14, with level geometry in the way (rays along the piece at 18 and up to 90 up), overlapping another piece, on the player or a zombie, at the tier's limit, or unaffordable. Only 90° turns, so every piece is an axis-aligned box.
+- **Free placement** (2026-12-12): hold Alt in build mode to place off the grid (the header shows OFF THE GRID; `build.loose`). `looseAt` keeps the aimed spot but, within 10 units of a piece, butts the new piece onto one of its sides and lines it up with that piece's edge or centre; with no side in reach it still lines up with a nearby piece's edge or centre on each axis. Rotation stays in 90° steps. Co-op needs nothing new: a guest's `add`/`mv` ops carry the exact x, z. Test: `scratch/shelter/loose.js` (solo) and `coop-loose.js` (a scratch server on 5199, `scratch/shelter/map-test-coop.mjs` = map-test pointed at it and clicking the lobby's START, and a second socket in the page joining the room as a guest): the guest's free wall, half wall and a move landed on the host to the decimal and came back in the snapshots, every op acked (renderer peak 1.13 GB).
 - **Tiers** (`TIERS`): the build radius and piece limit come from the Core's tier (step 5).
 - **Stacking walls** (2026-12-12): a wall or half wall can stand on top of walls: aim at the top of one (the top 40 units of its face count, since the top itself can't be seen from the ground). Stronghold allows two high, Fortress three (`STACK_LV`; `p.lv` is the level). The upper piece follows the turn of the wall under it and needs a wall under both its ends (a long wall can bridge two half walls). A stacked wall can't be recycled while something stands on it; when a wall breaks, what stood on it falls unless both its ends still rest on a wall ("A stacked wall came down with it"). A Climber can't get over a wall with another on top (`specials.js` `over`). Test: `scratch/shelter/stack.js`.
 - **Colliders**: each piece is one box in `world.dynamic` with `window:true` (the square's navmesh polygons are huge, cutting them would close the whole square) and `shoot:true` (bullets and zombie swipes stop on it).
@@ -270,11 +271,11 @@ The look (2026-12-12): a sky dome with clouds, a sun that crosses the sky over e
 - `scratch/shelter/play3.js` checks gathering (melee and use, full pack, delivery, a forced day-kill drop, the dawn refill); `look2.js` grabs a frame of each pile kind. Renderer peak about 1.1 GB.
 - Frame grabs at night came out black from a rAF grab: grab in a `queueMicrotask` from a `kino.mods.on('update')` handler.
 
-## Known gaps (step 1)
+## Known gaps (2026-12-12)
 
-- Co-op: the Core's HP and the day clock are not synced between players yet (step 7).
-- The dawn heal and Max Ammo are placeholders.
-- The map's box, Pack-a-Punch and wall buys stay off; guns come from the fixtures (step 5). The mounts sell from the players' Shelter kits.
-- Materials, piles and dropped packs are per player until co-op sync (step 7); a teammate can't pick up your dropped pack.
-- Day walkers don't guard the big piles yet.
-- Pieces are per player until co-op sync (step 7). No doors or stairs yet; floors only matter on uneven ground.
+- Dropped packs and day-kill drops are per player: a teammate can't pick up your dropped pack (co-op syncs the piles, not the pickups).
+- Day walkers roam and chase; they don't guard the big piles.
+- No stairs or ramps, so a stacked wall can't be climbed; floors only matter on uneven ground.
+- No controller binding for build mode (B, the Alt free placement and the build keys are keyboard and mouse only).
+- The host takes a guest's piece as sent (`add`/`mv` ops are not re-checked there): fine among friends, not proof against a modified client.
+- Step 9 ("Your map": Shelter on the player's own map) is not started.

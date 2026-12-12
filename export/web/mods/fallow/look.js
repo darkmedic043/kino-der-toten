@@ -44,7 +44,7 @@ const LAMP_RGB = 0xffc27a, POOL = 4;
 
 export function setupFallowLook(api) {
   const { scene, world, session, host, camera, renderer } = api, K = window.kino ??= {};
-  const report = {}, out = { report, force: null, sun: null, baked: null, owns: true, glow: .04 };   // glow: the shelter Core's green light (shelter.js), set by the darkness each frame
+  const report = {}, out = { report, force: null, sun: null, baked: null, owns: true, glow: .04, inDay: .2 };   // inDay: the rooms' extra bounce light by day (on top of skyFloor .72)   // glow: the shelter Core's green light (shelter.js), set by the darkness each frame
   K.fallowLook = out; K.mapLook = out;   // (shelter.js leaves the scene lights, sky and fog to a map look that owns them)
   const kids = scene.children;
   const ambient = kids.find(o => o.isAmbientLight), hemi = kids.find(o => o.isHemisphereLight);
@@ -163,6 +163,7 @@ void main(){
     const nightK = smooth((d - .5) / .35), moonK = smooth((d - .75) / .25), w = warm * (1 - nightK);
     out.glow = .04 + .38 * nightK;   // the Core's light floods the square green by day: keep it a night glow
     lampOn = smooth((d - .25) / .4);
+    if (out.baked) out.baked.uniforms.mvIndoor.value.set(1, .95, .88).multiplyScalar(.72 + out.inDay * (1 - nightK));   // daylight through the windows: the rooms (no lamps by day) were darker at noon than at night
     // the lights
     if (key) { if (onMoon) { key.color.copy(MOON); key.intensity = MOON_I * moonK; } else { key.color.copy(SUN_HI).lerp(SUN_LOW, warm); key.intensity = KEY_I * dayI * (1 - nightK); }
       if (!out.sun) key.position.copy(dir); }
