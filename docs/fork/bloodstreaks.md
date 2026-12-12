@@ -20,9 +20,10 @@ its stations hand out the shared rake).
   toward its cost (`--f` + `clip-path`, no blur), a badge when one is banked, and `x / 60 BLOOD` under it. Painted at load
   in `warmHud`. Hidden with nothing equipped and no rakes in hand.
 - **BO7 layout** (2026-11-26, user: "itd be cool for the blood streaks to appear above the gun here, right next to where
-  the gobblegums would show"): hud-bo7 adopts `#bloodstreaks` into `.streaks`, a row (cheapest left) fixed at right 215,
-  bottom 330: above the gun dial, left of the gum stack and its name/keys labels (at right 84 they overlapped). The
-  classic (touch) layout keeps the right-hand column.
+  the gobblegums would show"): hud-bo7 adopts `#bloodstreaks` into `.streaks`, a row (cheapest left). Since 2026-12-12
+  (user: "move this to be above the gobblegums") `.streaks` is the first child of the `.gums` box (fixed at right 30,
+  bottom 330, a right-aligned column, gap 12), so the row sits on top of the gum stack and rises with it; until then it
+  was fixed at right 215, left of the gums. The classic (touch) layout keeps the right-hand column.
 - **Rakes in hand** are a chip under the meter (`.hand`: rake icon, `RAKE ×n`, the claymore key), also with no streak
   equipped (Nuketown's stations). It replaced the centre-screen "Rake · press 4 to place it at your feet" line
   (`#rake-carry`, removed 2026-11-26 at the user's request); `rake.js` calls `R.onHand()` on every change. The 4 s toast
