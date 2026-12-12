@@ -9,7 +9,7 @@ import { applyGlow, tickGlow } from './mods/bo3-weapons/glow.js';
 import { poseIdle } from './mods/bo3-weapons/pose.js';
 import { renderSettings } from './settings.js';
 import { startSocial, onSocial, request, accept, decline, cancel, remove, statusText, setPartyMe, partyInvite, partyJoin, partyLeave, partyKick, partyMap, partyOpts, partyStart, partyCancel } from './social.js';
-import { OPTIONS, MUTATORS, EXCLUSIVE, POWERUPS, STD_DROPS, GOOD_DROPS, powerupIcon, defaults, encodeOpts, decodeOpts, describe, rewards, shown, MODES, GG_PACKS, GG_CUSTOM, GG_KEY, ladderOf } from './game-options.js';   // the Play screen's GAME OPTIONS (menu revamp phase 3)
+import { OPTIONS, MUTATORS, EXCLUSIVE, POWERUPS, STD_DROPS, GOOD_DROPS, powerupIcon, defaults, encodeOpts, decodeOpts, describe, rewards, shown, MODES, GG_PACKS, GG_CUSTOM, GG_KEY, ladderOf, SH_KIT_MAX, readKit, saveKit } from './game-options.js';   // the Play screen's GAME OPTIONS (menu revamp phase 3)
 import { mergePatch, resolveWeapons, withCore, isCoreMod } from './mod-loader.js';
 import { loadProfile, saveProfile, loadProgression, soonLocked, packLocked, passLocked, ownsItem, xpToNext, levelNeed, unlocks, validLoadout, cloudReady, unlockLevel, unlockLvl, gunsmithLevel, rarityOf, isPistol, isRelic, relicLocked, noBox, boxItems, setBoxItem, boxMin } from './profile.js';
 import { loadCatalog as loadGunsmith, renderGunsmith, GUNSMITH_CSS } from './mods/weapon-levels/gunsmith.js';
@@ -541,11 +541,54 @@ function openPackEditor(i){
   $('gg-name').oninput=e=>{pack.name=e.target.value.slice(0,20);save();};
   list();grid();wrap.querySelector('button')?.focus();
 }
+// ---- Shelter kit (2026-12-12): up to 6 of your guns the shelter's Weapon Mounts can sell; yours alone, so a party
+// guest edits it too (game-options.js readKit, mods/shelter/fixtures.js). Never wonder weapons; the first pistol is the start gun.
+const kitUsable=w=>ggUsable(w)&&rarityOf(config,w.id)!=='wonder'&&unlocks(config,unlockLvl(profile),weapons).weapons.includes(w.id);   // owned: level, packs and the Pass count here (Gun Game ignores levels)
+const kitNow=()=>readKit().filter(id=>weapons[id]&&kitUsable(cfgW(id)));
+function kitRow(){
+  const k=kitNow(),start=k.find(id=>weaponClass(weapons[id])==='Pistol');
+  return `<div class="opt-row gg-row kit-row"><span class="opt-name">Your kit <small>${k.length} / ${SH_KIT_MAX}</small></span><div class="gg-strip">`
+    +(k.length?k.map((id,i)=>`<span class="gg-step${id===start?' packed':''}" title="${esc(weapons[id].name)}"><i class="gg-thumb" data-gt="${esc(id)}"></i><b>${i+1}</b>${id===start?'<em>START</em>':''}<small>${esc(weapons[id].name)}</small></span>`).join('')
+      :`<p class="gg-empty">No kit yet: your Weapon Mounts sell guns from your Mystery Box list</p>`)
+    +`</div><div class="opt-chips"><button type="button" class="opt-preset" data-kit>EDIT KIT</button></div></div>`;
+}
+function openKitEditor(){
+  let list=kitNow(),filter='all';
+  const wrap=document.createElement('div');wrap.className='gg-edit';wrap.id='gg-edit';
+  wrap.innerHTML=`<header class="tab-head"><button type="button" class="mp-back" data-x="back">&larr; DONE</button><span class="eyebrow">SHELTER KIT</span><span class="kit-note">The guns your Weapon Mounts can sell · your first pistol is the gun you start with</span></header>
+    <div class="gg-cols"><section class="gg-lad"><h4>KIT <b id="gg-n"></b></h4><div class="gg-tools"><button type="button" data-x="loadout">FROM LOADOUT</button><button type="button" data-x="clear">CLEAR</button></div><ol id="gg-list"></ol></section>
+    <section class="gg-cat"><div class="chips" id="gg-filter">${[['all','ALL'],...GG_PACKS.filter(p=>p[0]!=='mix').map(([k,l])=>[k,l.toUpperCase()])].map(([k,l])=>`<button type="button" data-f="${k}" class="${k==='all'?'active':''}">${esc(l)}</button>`).join('')}</div><div id="gg-grid"></div></section></div>`;
+  $('tab-play').append(wrap);ggEdit=wrap;
+  const save=()=>{saveKit(list);list=kitNow();};
+  function draw(){
+    const start=list.find(id=>weaponClass(weapons[id])==='Pistol');
+    $('gg-n').textContent=`${list.length} / ${SH_KIT_MAX}`;
+    $('gg-list').innerHTML=list.map((id,k)=>`<li class="${id===start?'packed':''}"><b>${k+1}</b><i class="gg-thumb" data-gt="${esc(id)}"></i><span>${esc(weapons[id].name)}<small>${esc(weaponClass(weapons[id]))}${id===start?' · START':''} · ${esc(rarityOf(config,id))}</small></span>`
+      +`<button type="button" data-k="${k}" data-a="up" title="Move up"${k?'':' disabled'}>&uarr;</button><button type="button" data-k="${k}" data-a="dn" title="Move down"${k<list.length-1?'':' disabled'}>&darr;</button><button type="button" data-k="${k}" data-a="rm" title="Remove">&times;</button></li>`).join('')
+      ||'<p class="gg-empty">Pick up to 6 guns on the right</p>';
+    ggThumbs($('gg-list'));
+    for(const b of $('gg-list').querySelectorAll('[data-a]'))b.onclick=()=>{const k=+b.dataset.k;
+      if(b.dataset.a==='rm')list.splice(k,1);else{const j=b.dataset.a==='up'?k-1:k+1;[list[k],list[j]]=[list[j],list[k]];}
+      save();draw();};
+    const all=ggSort(weaponList().filter(w=>!weapons[w.id].meleeSlot&&rarityOf(config,w.id)!=='wonder'&&weaponClass(weapons[w.id])!=='Death Machine'&&(filter==='all'||gameOf(w.id)?.id===filter)).map(w=>w.id));
+    $('gg-grid').innerHTML=all.map(id=>{const w=cfgW(id),ok=kitUsable(w),inn=list.includes(id);
+      return `<button type="button" class="gg-gun${inn?' in':''}" data-add="${esc(id)}"${ok?'':` disabled title="${esc(lockHint(w))}"`}><i class="gg-thumb" data-gt="${esc(id)}"></i><span>${esc(weapons[id].name)}</span>${ok?inn?'<em>&check;</em>':'':`<em class="lk">${esc(lockLabel(w))}</em>`}</button>`;}).join('');
+    ggThumbs($('gg-grid'));
+    for(const b of $('gg-grid').querySelectorAll('[data-add]'))b.onclick=()=>{const id=b.dataset.add;
+      if(list.includes(id))list=list.filter(x=>x!==id);else if(list.length>=SH_KIT_MAX){toast(`A kit holds up to ${SH_KIT_MAX} guns`);return;}else list.push(id);
+      save();draw();$('gg-grid').querySelector(`[data-add="${id}"]`)?.focus();};
+  }
+  for(const b of wrap.querySelectorAll('#gg-filter [data-f]'))b.onclick=()=>{filter=b.dataset.f;for(const x of wrap.querySelectorAll('#gg-filter button'))x.classList.toggle('active',x===b);draw();};
+  wrap.querySelector('[data-x="back"]').onclick=closePackEditor;
+  wrap.querySelector('[data-x="loadout"]').onclick=()=>{const l=profile.loadout??{};for(const id of [l.primary,l.secondary])if(id&&weapons[id]&&kitUsable(cfgW(id))&&!list.includes(id)&&list.length<SH_KIT_MAX)list.push(id);save();draw();};
+  wrap.querySelector('[data-x="clear"]').onclick=()=>{list=[];save();draw();};
+  draw();wrap.querySelector('button')?.focus();
+}
 function closePackEditor(){if(!ggEdit)return false;ggEdit.remove();ggEdit=null;renderOpts();return true;}
 function renderOpts(){
   const el=$('opts-body');if(!el)return;const o=curOpts(),lock=optsLocked(),r=rewards(o);
   const rows=OPTIONS.filter(x=>shown(x,o)&&!(x.id==='ggLen'&&GG_CUSTOM.includes(o.pack))).sort((a,b)=>(b.only?1:0)-(a.only?1:0));   // Gun Game's rows first, its pack and ladder above them
-  el.innerHTML=rows.map((x,i)=>`${x.group!==rows[i-1]?.group?`<h4 class="opt-group">${esc(x.group)}</h4>${x.group==='Power-ups'?dropsRow(o,lock):x.group==='Gun Game'?ggRows(o,lock):''}`:''}<div class="opt-row"><span class="opt-name">${esc(x.name)}</span><div class="opt-chips">${x.choices.map(([v,label,tip])=>`<button type="button" class="${o[x.id]===v?'on':''}" data-o="${x.id}" data-v="${esc(String(v))}" title="${esc(tip)}"${lock?' disabled':''}>${esc(label)}</button>`).join('')}</div></div>`).join('')
+  el.innerHTML=rows.map((x,i)=>`${x.group!==rows[i-1]?.group?`<h4 class="opt-group">${esc(x.group)}</h4>${x.group==='Power-ups'?dropsRow(o,lock):x.group==='Gun Game'?ggRows(o,lock):x.group==='Shelter'?kitRow():''}`:''}<div class="opt-row"><span class="opt-name">${esc(x.name)}</span><div class="opt-chips">${x.choices.map(([v,label,tip])=>`<button type="button" class="${o[x.id]===v?'on':''}" data-o="${x.id}" data-v="${esc(String(v))}" title="${esc(tip)}"${lock?' disabled':''}>${esc(label)}</button>`).join('')}</div></div>`).join('')
     +`<h4 class="opt-group">Mutators</h4><div class="opt-row"><span class="opt-name">Any number</span><div class="opt-chips">${MUTATORS.map(([id,label,tip])=>`<button type="button" class="${o.mut.includes(id)?'on':''}" data-m="${id}" title="${esc(tip)}"${lock?' disabled':''}>${esc(label)}</button>`).join('')}</div></div>`;
   const tip=OPTIONS.map(x=>shown(x,o)&&o[x.id]!==x.def&&x.choices.find(([v])=>v===o[x.id])?.[2]).filter(Boolean).concat(o.drops.length?o.drops.filter(id=>!STD_DROPS.includes(id)).map(id=>POWERUPS.find(p=>p[0]===id)[2]):['Zombies drop no power-ups'],o.mut.map(id=>MUTATORS.find(m=>m[0]===id)[2]));
   $('opts-foot').innerHTML=`${lock?'<b>Set by the party leader.</b> ':''}${r.custom?'<span class="opt-custom">CUSTOM GAME</span> ':''}${esc(r.notes.join(' · ')||'Standard rewards')}${tip.length?`<small>${esc(tip.join(' · '))}</small>`:''}`;
@@ -554,6 +597,7 @@ function renderOpts(){
   for(const b of el.querySelectorAll('[data-pp]'))b.onclick=()=>setOpts({...curOpts(),drops:b.dataset.pp==='off'?[]:b.dataset.pp==='all'?GOOD_DROPS.slice():STD_DROPS.slice()});
   for(const b of el.querySelectorAll('[data-ggp]'))b.onclick=()=>{const k=b.dataset.ggp,c=GG_CUSTOM.indexOf(k);setOpts({...curOpts(),pack:k});if(c>=0&&!ggPacks()[c].list.length)openPackEditor(c);};
   for(const b of el.querySelectorAll('[data-gge]'))b.onclick=()=>openPackEditor(+b.dataset.gge);
+  for(const b of el.querySelectorAll('[data-kit]'))b.onclick=openKitEditor;
   ggThumbs(el);
   for(const b of el.querySelectorAll('[data-m]'))b.onclick=()=>{const o=curOpts(),id=b.dataset.m;const off=EXCLUSIVE.flatMap(p=>p.includes(id)?p.filter(x=>x!==id):[]);setOpts({...o,mut:o.mut.includes(id)?o.mut.filter(x=>x!==id):[...o.mut.filter(x=>!off.includes(x)),id]});};
 }

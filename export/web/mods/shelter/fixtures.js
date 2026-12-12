@@ -6,10 +6,15 @@
 //   Pack-a-Punch  30 Parts an upgrade, through the engine's own pack (shop.usePack)
 // A fixture never breaks: at 0 HP it goes offline until repaired (build.js). S.fx is the interface build.js and the
 // SHELTER app read: choice/next/choiceLabel/none while placing, placed/removed, prompt/use near a placed one.
-// The kit (the guns mounts can sell) is the player's Mystery Box list for now; the kit picker comes later (shelter.md).
+// The kit (the guns mounts can sell): each player's Shelter kit, up to 6 own guns picked in the menu (game-options.js readKit,
+// home.js openKitEditor), or their Mystery Box list while it is empty; in co-op the host merges everyone's (S.teamKit, coop.js).
+// The kit's first pistol replaces the loadout's starting gun.
 import * as THREE from 'three';
-import { rarityOf } from '../../profile.js';
+import { rarityOf, unlocks, unlockLvl, loadProfile, noBox } from '../../profile.js';
 import { fmtMats } from './gather.js';
+import { readKit } from '../../game-options.js';
+import { weaponClass } from '../weapon-levels/camo.js';
+import { makeWeapon } from '../../rules.js';
 
 const RARS=['common','uncommon','rare','epic','legendary'],MOUNT_PARTS={common:3,uncommon:5,rare:8,epic:12,legendary:18};
 const AMMO_SCRAP=3,PERK_BASE=6,PERK_STEP=3,RETUNE={parts:5},RETUNE_S=10,BOX={parts:6},BOX_SPIN=3,BOX_OFFER=10,PAP={parts:30};
@@ -18,7 +23,7 @@ export function installFixtures(api,S,ctx){
   const {host,session,data,shop,toast,audio,equipView}=api,K=window.kino;
   const perkInfo=api.perkInfo??{};
   let config={weapons:[],rarities:[]};
-  fetch('/mods/progression/progression.json').then(r=>r.json()).then(c=>{config=c;}).catch(()=>{});
+  const cfgReady=fetch('/mods/progression/progression.json').then(r=>r.json()).then(c=>{config=c;}).catch(()=>{});
   const rarity=id=>rarityOf(config,id),rarCol=id=>config.rarities?.find(r=>r.id===rarity(id))?.color??'#c8c8c8';
   const missing=c=>{const out={};for(const [k,n] of Object.entries(c))if((S.mats[k]|0)<n)out[k]=n-(S.mats[k]|0);return out;};
   const afford=c=>!Object.keys(missing(c)).length;
@@ -31,7 +36,21 @@ export function installFixtures(api,S,ctx){
   const free=fn=>{const pts=session.points,pow=session.power;session.points=1e9;session.power=true;try{return fn();}finally{session.points=pts;session.power=pow;}};
 
   // ---- choices while placing ----
-  const kit=()=>{const L=K.boxList;return (L?.extra??[]).filter(id=>data.weapons[id]&&L.allowed?.(id)!==false&&RARS.includes(rarity(id)));};   // never wonder weapons
+  const gunOk=id=>!!data.weapons[id]&&!data.weapons[id].meleeSlot&&RARS.includes(rarity(id));   // never wonder weapons
+  let mine=null;const owns=id=>{mine??=new Set(config.weapons.length?unlocks(config,unlockLvl(loadProfile()),data.weapons).weapons.filter(k=>!noBox(config.weapons.find(w=>w.id===k))):[]);return mine.has(id);};   // owned guns (the menu's kit editor checks the same)
+  const ownKit=()=>{const L=K.boxList,k=readKit().filter(id=>gunOk(id)&&owns(id));return k.length?k:(L?.extra??[]).filter(id=>gunOk(id)&&L.allowed?.(id)!==false);};
+  S.ownKit=ownKit;   // coop.js sends it in the hello
+  S.kits??=new Map();   // host: each guest's kit
+  const kit=()=>{if(S.client&&S.teamKit)return S.teamKit.filter(gunOk);const all=new Set(ownKit());for(const l of S.kits.values())for(const id of l)if(gunOk(id))all.add(id);return [...all];};
+  S.teamKitNow=kit;
+  // the starting gun: the kit's first pistol in place of the loadout's
+  const startGun=()=>readKit().find(id=>gunOk(id)&&owns(id)&&weaponClass(data.weapons[id])==='Pistol');
+  function arm(view){
+    const id=startGun(),w0=session.inventory[0];if(!id||!w0||w0.id===id||session.inventory.length>1)return;
+    session.inventory[0]=makeWeapon(data.weapons[id],!!w0.reserve&&w0.reserve>=(data.weapons[w0.id]?.maxAmmo??1e9));session.slot=0;
+    session.cancelReload?.();if(view)api.equipView?.();
+  }
+  host.on('warmWeapons',ids=>{for(const id of readKit())if(data.weapons[id])ids.add(id);});
   const perks=()=>Object.keys(perkInfo).filter(id=>data.perkDrinks?.[id]);
   const options={
     mount:()=>{const ok=RARS.slice(0,(S.tier??1)+1),used=new Set(placedOf('mount').map(p=>p.sel));
@@ -148,6 +167,7 @@ export function installFixtures(api,S,ctx){
     }
   });
   host.on('shelterDawn',()=>{if(box.lock){box.lock=false;box.uses=0;}});
-  host.on('reset',()=>{box.roll=null;box.uses=0;box.lock=false;idx.mount=idx.perk=0;});
+  host.on('reset',()=>{box.roll=null;box.uses=0;box.lock=false;idx.mount=idx.perk=0;arm(false);});
+  cfgReady.then(()=>arm(true));   // progression (loaded first) has handed out the loadout gun by now; ownership needs the config
   return fx;
 }

@@ -36,6 +36,11 @@ export const MODES=[['survival','Survival','Survive the night, round after round
 export const GG_PACKS=[['bo1','Black Ops'],['bo7','Black Ops 7'],['aw','Advanced Warfare'],['codol','CoD Online'],['mix','Mixed']];
 export const GG_CUSTOM=['c1','c2','c3'],GG_KEY='kino.mods.gungame';
 const LADDER_ID=/^[a-z0-9_]{2,48}!?$/,LADDER_MAX=60;
+// Shelter kit (2026-12-12): up to 6 of your own guns, the ones your shelter's Weapon Mounts can sell (the team's kits
+// together in co-op); the first pistol in it is the gun you start with. Per player, not a match option (mods/shelter/fixtures.js).
+export const SH_KIT_KEY='kino.mods.shelterKit',SH_KIT_MAX=6;
+export function readKit(){try{const v=JSON.parse(localStorage.getItem(SH_KIT_KEY));return (Array.isArray(v?.list)?v.list:[]).filter(id=>typeof id==='string'&&/^[a-z0-9_]{2,48}$/.test(id)).slice(0,SH_KIT_MAX);}catch{return [];}}
+export function saveKit(list){try{localStorage.setItem(SH_KIT_KEY,JSON.stringify({list:[...new Set(list)].slice(0,SH_KIT_MAX)}));}catch{}}
 // the ladder a match plays: [{id, packed}] (Order: pair = each gun then packed, half = everything then the packed copies)
 export function ladderOf(o){
   const base=(o.ladder??[]).map(s=>({id:s.replace(/!$/,''),packed:s.endsWith('!')}));

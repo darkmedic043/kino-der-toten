@@ -57,6 +57,7 @@ export function installCoop(api,S,ctx){
     if(m.pc)pieces(m.pc,a);
     if(m.ph)piles(m.ph);
     if(m.cp&&!pending.some(o=>o.a==='place'))S.place?.sync?.(m.cp);   // place.js: where the team set the Core
+    if(Array.isArray(m.kit))S.teamKit=m.kit.filter(id=>typeof id==='string');   // fixtures.js: the team's kits together
     if(m.sp)spLast=m.sp;if(spLast.length)S.spec?.apply?.(spLast);   // every snapshot: a mirror made after the list arrived gets its look too
     stats.applied++;ctx.paint?.();
   }
@@ -89,7 +90,7 @@ export function installCoop(api,S,ctx){
   }
 
   // ---- host: the snapshot and the ops -----------------------------------------------------------------------------
-  const ack=new Map();let spLast=[],snapT=0,fullT=0,lastPc='',lastPh='',lastSp='',lastCp='';
+  const ack=new Map();let spLast=[],snapT=0,fullT=0,lastPc='',lastPh='',lastSp='',lastCp='',lastKit='';
   function snap(full){
     const pc=S.pieces.filter(p=>p.id>0).map(p=>[p.id,p.kind,p.x,p.y,p.z,p.rot,Math.round(p.hp*10)/10,p.max,p.grade|0,(p.off?1:0)|(p.open?2:0)|(p.run===false?4:0),p.sel??null,p.retune?[p.retune.to,Math.round(p.retune.t*10)/10]:0]);
     const ph=(S.piles??[]).map(s=>s.hits),pcs=JSON.stringify(pc),phs=ph.join(',');
@@ -98,6 +99,7 @@ export function installCoop(api,S,ctx){
     if(full||pcs!==lastPc){m.pc=pc;lastPc=pcs;}
     if(full||phs!==lastPh){m.ph=ph;lastPh=phs;}
     const cp=S.place?.snap?.();if(cp){const cps=cp.join(',');if(full||cps!==lastCp){m.cp=cp;lastCp=cps;}}
+    const kit=S.teamKitNow?.()??[],kits=kit.join(',');if(full||kits!==lastKit){m.kit=kit;lastKit=kits;}
     const sp=S.spec?.list?.()??[],sps=JSON.stringify(sp);if(full||sps!==lastSp){m.sp=sp;lastSp=sps;}   // specials.js: which zombies are special
     return m;
   }
@@ -133,13 +135,13 @@ export function installCoop(api,S,ctx){
       if(m.a==='radio'){if(S.client)ctx.def?.landed?.();return;}
       if(m.a==='spfx'){if(S.client)S.spec?.fx?.(m);return;}   // specials.js: acid, slams, the boss toasts   // the drop landed at the host: max ammo and the toast here too
       if(!n.isHost)return;
-      if(m.a==='hello'){send(from,snap(true));return;}
+      if(m.a==='hello'){if(Array.isArray(m.kit))S.kits?.set(from,m.kit.filter(id=>typeof id==='string').slice(0,60));send(from,snap(true));return;}
       hostOp(m,from);
     });
-    n.on('left',id=>ack.delete(id));
-    n.on('host',()=>{pending.length=0;shown=null;});   // migrated: whoever hosts now starts from what they had
+    n.on('left',id=>{ack.delete(id);S.kits?.delete(id);});
+    n.on('host',()=>{pending.length=0;shown=null;if(n.isHost&&S.teamKit){S.kits?.set('team',S.teamKit);S.teamKit=null;}});   // a new host keeps the team's kit it was sent   // migrated: whoever hosts now starts from what they had
   }
-  host.on('ready',()=>{subscribe();if(S.client)send('host',{a:'hello'});});
+  host.on('ready',()=>{subscribe();if(S.client)send('host',{a:'hello',kit:S.ownKit?.()??[]});});
   host.on('start',subscribe);
   host.on('update',dt=>{
     if(!net())return;

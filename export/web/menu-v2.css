@@ -199,3 +199,6 @@ button.pslot.open:hover,button.pslot.open:focus-visible{outline:0;color:var(--te
 .gg-gun:hover:not([disabled]),.gg-gun:focus-visible{border-color:var(--red-hi);color:#fff;outline:0}.gg-gun.in{border-color:#f3a33a66}.gg-gun[disabled]{opacity:.4;cursor:default}
 .gg-gun em{position:absolute;top:3px;right:4px;font-style:normal;font-size:9px;color:#f3a33a}.gg-gun em.lk{color:var(--dim);font-size:8px;letter-spacing:1px}
 @media (max-width:820px){.gg-cols{grid-template-columns:1fr}.gg-edit{padding:14px}}
+/* Shelter kit (2026-12-12): the options row with its EDIT KIT button and the editor's note (home.js openKitEditor) */
+.opt-row.kit-row{grid-template-columns:170px 1fr auto}.gg-edit .kit-note{font-size:11px;color:var(--dim);letter-spacing:1px}
+@media (max-width:820px){.opt-row.kit-row{grid-template-columns:1fr}}
