@@ -30,6 +30,7 @@ export function installCoop(api,S,ctx){
   let tmp=0;
   host.on('shelterBuild',({p,kind})=>{if(!S.client||!p)return;p.id=-(++tmp);const o={a:'add',kind,x:p.x,y:p.y,z:p.z,rot:p.rot,sel:p.sel??null,run:p.run!==false};op(o);p.seq=seq;});   // shown as mine until the host's copy arrives
   host.on('shelterRecycle',({p})=>{if(S.client&&p?.id>0)op({a:'rm',id:p.id});});
+  host.on('shelterMove',({p})=>{if(S.client&&p?.id>0)op({a:'mv',id:p.id,x:p.x,y:p.y,z:p.z,rot:p.rot});});   // a fixture carried by holding F
   host.on('shelterRepair',({p,kind,heal})=>{if(!S.client)return;if(kind==='core')op({a:'core',n:heal});else if(p?.id>0)op({a:'fix',id:p.id,n:heal});});
   host.on('shelterUpgrade',({p,grade})=>{if(S.client&&p?.id>0)op({a:'grade',id:p.id,g:grade});});
   host.on('shelterGate',({p,open,force})=>{if(S.client&&!force&&p?.id>0)op({a:'gate',id:p.id,open});});
@@ -71,6 +72,7 @@ export function installCoop(api,S,ctx){
       if(gone.has(id))continue;
       let p=byId(id);
       if(!p){p=B.add(kind,x,y,z,rot,sel);if(!p)continue;p.id=id;B.bump(id);}
+      else if((Math.abs(p.x-x)>.5||Math.abs(p.z-z)>.5||Math.abs(p.y-y)>.5||p.rot!==rot)&&!waiting('mv',o=>o.id===id)&&B.carry!==p)B.move(p,x,y,z,rot);   // moved by someone (hold F)
       if((p.grade|0)!==grade&&!waiting('grade',o=>o.id===id))B.regrade(p,grade);
       p.max=max;
       const open=!!(fl&2),off=!!(fl&1);
@@ -110,6 +112,7 @@ export function installCoop(api,S,ctx){
       case 'dm':for(const k of MATS)if(m.d?.[k])S.mats[k]=Math.max(0,(S.mats[k]|0)+m.d[k]);break;
       case 'add':{const q=B.add(m.kind,m.x,m.y,m.z,m.rot,m.sel);if(q&&q.kind==='gen')q.run=m.run!==false;break;}
       case 'rm':if(p)B.remove(p,'recycled');break;
+      case 'mv':if(p&&[m.x,m.y,m.z].every(Number.isFinite))B.move(p,m.x,m.y,m.z,(m.rot|0)&3);break;
       case 'fix':if(p){p.hp=Math.min(p.max,p.hp+(+m.n||0));if(p.off){p.off=false;p.dyn.enabled=!p.open;}B.shade(p);}break;
       case 'grade':if(p&&(p.grade|0)<m.g)B.regrade(p,m.g);break;
       case 'gate':if(p)B.swing(p,!!m.open,true);break;

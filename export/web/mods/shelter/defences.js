@@ -92,12 +92,18 @@ export function installDefences(api,S,ctx){
   function muzzles(k,t){return MUZZLE[k].map(([x,y,z])=>new THREE.Vector3(x,y,z).applyAxisAngle(UP,t.yaw).add(new THREE.Vector3(t.p.x,t.p.y+TURRET_Y[k],t.p.z)));}
   function hit(z,dmg){if(S.client)return;S.turretHit=true;try{enemies.hurt(z,dmg,false,false,'turret',false);}finally{S.turretHit=false;}}   // turretHit: not the player's kill (roles.js)
   const stats={shots:0,kills:0,shocks:0,spiked:0};
+  // threat (2026-12-12): lower is shot first. Bosses, then Breakers (they smash walls), Spitters (they shoot turrets), Climbers;
+  // anything at the Core or on a player counts double. Multiplies the squared distance, so a close zombie still beats a far special.
+  const THREAT={boss:.15,breaker:.3,spitter:.4,climber:.6};
+  function threat(z,feet){const c=S.dbg?.corePos,q=z.root.position;let w=THREAT[z.shSpec]??1;
+    if(c&&Math.hypot(q.x-c.x,q.z-c.z)<300)w*=.5;else if(feet&&Math.hypot(q.x-feet.x,q.z-feet.z)<160)w*=.6;return w;}
   function turretTick(k,t,dt,feet){
     const T=TURRETS[k],p=t.p;
     if(p.off||(T.power&&!powered(p))){place(k,t);return;}   // offline or unpowered: the head stays still
     const eye=new THREE.Vector3(p.x,p.y+TURRET_Y[k]+2,p.z);
-    if((t.re-=dt)<=0||(t.target&&!alive(t.target))){t.re=.2;t.target=null;let bd=T.range*T.range;const own=p.dyn.enabled;p.dyn.enabled=false;   // the sight line starts inside the turret's own collider
-      for(const z of enemies.list){if(!alive(z))continue;const d=z.root.position.distanceToSquared(eye);if(d<bd&&world.lineClear(eye,z.root.position.clone().addScaledVector(UP,35))){bd=d;t.target=z;}}
+    if((t.re-=dt)<=0||(t.target&&!alive(t.target))){t.re=.2;const was=t.target&&alive(t.target)?t.target:null;t.target=null;const R2=T.range*T.range;let bs=Infinity;const own=p.dyn.enabled;p.dyn.enabled=false;   // the sight line starts inside the turret's own collider
+      for(const z of enemies.list){if(!alive(z))continue;const d=z.root.position.distanceToSquared(eye);if(d>=R2)continue;const sc=d*threat(z,feet)*(z===was?.75:1);   // the biggest threat in range, not just the nearest; the current target is kept unless another is clearly worse
+        if(sc<bs&&world.lineClear(eye,z.root.position.clone().addScaledVector(UP,35))){bs=sc;t.target=z;}}
       p.dyn.enabled=own;}
     const z=t.target;if(!z){place(k,t);return;}
     const to=z.root.position.clone().addScaledVector(UP,35),want=Math.atan2(-(to.z-p.z),to.x-p.x);

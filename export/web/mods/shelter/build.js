@@ -19,7 +19,7 @@ export const PIECES={
   floor:{label:'Floor',w:128,h:8,d:128,cost:{scrap:5},hp:900,block:false},   // zombies walk over it
   ammo:{label:'Ammo Crate',w:48,h:36,d:32,cost:{scrap:8},hp:600,block:true,ammo:2},   // F: refill the gun in hand for 2 Scrap
   // fixtures (fixtures.js): their own limit per kind and tier (FIX_LIMIT); a wrecked one goes offline until repaired, never lost
-  mount:{label:'Weapon Mount',w:64,h:72,d:14,cost:{scrap:10},hp:900,block:true,fix:true,pick:true},   // sells a gun from the team's kit
+  mount:{label:'Weapon Mount',w:64,h:72,d:14,cost:{scrap:10},hp:900,block:true,fix:true,pick:true,hang:true},   // sells a gun from the team's kit; hang: snaps flat against a wall in reach (wallNear)
   perk:{label:'Perk Machine',w:44,h:100,d:36,cost:{parts:15,fuel:2},hp:1600,block:true,fix:true,pick:true},   // one perk, chosen when placed
   box:{label:'Mystery Box',w:76,h:40,d:36,cost:{scrap:20,parts:10},hp:1600,block:true,fix:true},
   pap:{label:'Pack-a-Punch',w:72,h:92,d:48,cost:{scrap:40,parts:30,fuel:5},hp:2500,block:true,fix:true},
@@ -171,23 +171,34 @@ export function installBuilding(api,S,ctx){
     return {piece,point,o,dir};
   }
   const structures=()=>S.pieces.reduce((n,p)=>n+!PIECES[p.kind].fix,0);S.structures=structures;   // fixtures have their own limits
-  function fixWhy(kind){   // a fixture's tier gate, limit and choice: '' when it may be placed
-    const P=PIECES[kind],lim=FIX_LIMIT[kind][Math.min(S.tier,4)]|0;
+  function fixWhy(kind,moving){   // a fixture's tier gate, limit and choice: '' when it may be placed (moving one already placed: always)
+    if(moving)return '';const P=PIECES[kind],lim=FIX_LIMIT[kind][Math.min(S.tier,4)]|0;
     if(!lim)return `Unlocks at ${TIERS[FIX_LIMIT[kind].findIndex(n=>n>0)]?.name}`;
     if(S.pieces.filter(p=>p.kind===kind).length>=lim)return `${P.label} limit reached (${lim} at ${tier().name})`;
     if(P.pick&&!S.fx?.choice(kind))return S.fx?.none?.(kind)??'Nothing to offer';
     return '';
   }
-  function check(kind,rot,point,o){   // -> {ok, why, x, y, z, box}
+  const FRONT=[[0,1],[1,0],[0,-1],[-1,0]];   // a piece's face (+z in its model) for rot 0-3
+  function wallNear(x,y,z,P){   // the nearest wall face within 48 of (x, z), the map's or one of our walls, hit at two heights: -> {rot, x, z} with the piece's back flush to it
+    let best=null;
+    for(const [dx,dz] of FRONT){const dir=new THREE.Vector3(dx,0,dz),ts=[];
+      for(const hy of [26,60]){const o=new THREE.Vector3(x,y+hy,z),ray=new THREE.Ray(o,dir);let t=levelRay(o,dir,48+P.d)?.distance??Infinity;const at=new THREE.Vector3();
+        for(const q of S.pieces)if(!PIECES[q.kind].fix&&PIECES[q.kind].h>=100&&ray.intersectBox(q.box,at))t=Math.min(t,at.distanceTo(o));ts.push(t);}
+      const t=Math.max(...ts);if(!Number.isFinite(t)||Math.abs(ts[0]-ts[1])>10||best&&t>=best.t)continue;   // both heights: a wall, not a rail or a crate
+      best={t,rot:FRONT.findIndex(f=>f[0]===-dx&&f[1]===-dz),x:x+dx*(t-P.d/2-1),z:z+dz*(t-P.d/2-1)};}
+    return best;
+  }
+  function check(kind,rot,point,o,mv){   // -> {ok, why, x, y, z, rot, box}; a hanging piece (mount) may turn to its wall; mv: the piece being moved (no cost, limit or overlap with itself)
     const P=PIECES[kind],T=tier(),out={ok:false,why:'',x:0,y:0,z:0,box:null};
     if(S.place?.carrying){out.why='Set the Core down first';return out;}
-    if(P.fix&&(out.why=fixWhy(kind)))return out;
+    if(P.fix&&(out.why=fixWhy(kind,!!mv)))return out;
     if(!P.fix&&P.tier>S.tier){out.why=`Unlocks at ${TIERS[P.tier].name}`;return out;}
     // a point on a wall face: pull it back toward the player so the piece lands in front of the wall, not inside it
     const back=point.clone().sub(o).setY(0);if(back.lengthSq()>1)point=point.clone().addScaledVector(back.normalize(),-Math.min(P.d,P.w)/2);
     out.x=corePos.x+snap(point.x-corePos.x);out.z=corePos.z+snap(point.z-corePos.z);
     const y=heightAt(out.x,out.z,point.y+70);if(y==null){out.why='No ground here';return out;}
-    out.y=y;const box=out.box=boxOf(kind,out.x,y,out.z,rot),s=size(kind,rot);
+    out.y=y;if(P.hang){const w=wallNear(out.x,y,out.z,P);if(w){rot=w.rot;out.x=w.x;out.z=w.z;out.wall=true;}}
+    out.rot=rot;const box=out.box=boxOf(kind,out.x,y,out.z,rot),s=size(kind,rot);
     if(Math.hypot(out.x-corePos.x,out.z-corePos.z)>T.radius){out.why=`Outside the build radius (${T.name})`;return out;}
     const cx=Math.max(box.min.x,Math.min(corePos.x,box.max.x)),cz=Math.max(box.min.z,Math.min(corePos.z,box.max.z));
     if(Math.hypot(cx-corePos.x,cz-corePos.z)<CLEAR){out.why='Too close to the Core';return out;}
@@ -197,12 +208,12 @@ export function installBuilding(api,S,ctx){
       const side=(ax?s.z:s.x)/2-2,start=new THREE.Vector3(out.x,y+hy,out.z).addScaledVector(dirV,-len/2);if(ax)start.z+=off*side;else start.x+=off*side;
       if(levelRay(start,dirV,len)){out.why='Something is in the way';return out;}}
     const shrunk=box.clone().expandByScalar(-1);
-    for(const p of S.pieces)if(p.box.intersectsBox(shrunk)){out.why='Overlaps another piece';return out;}
-    for(const e of world.dynamic??[])if(e.enabled!==false&&e.box&&!/^shelter (?!pile)/.test(e.name??'')&&e.box.intersectsBox(shrunk)){out.why='Something is in the way';return out;}   // piles, the terminal, doors: anything else that collides
+    for(const p of S.pieces)if(p!==mv&&p.box.intersectsBox(shrunk)){out.why='Overlaps another piece';return out;}
+    for(const e of world.dynamic??[])if(e!==mv?.dyn&&e.enabled!==false&&e.box&&!/^shelter (?!pile)/.test(e.name??'')&&e.box.intersectsBox(shrunk)){out.why='Something is in the way';return out;}   // piles, the terminal, doors: anything else that collides
     const f=feet();if(f.x>box.min.x-16&&f.x<box.max.x+16&&f.z>box.min.z-16&&f.z<box.max.z+16&&f.y<box.max.y&&f.y+70>box.min.y){out.why='You are standing there';return out;}
     for(const z of enemies.list){const p=z.root.position;if(p.x>box.min.x-ZR&&p.x<box.max.x+ZR&&p.z>box.min.z-ZR&&p.z<box.max.z+ZR&&p.y<box.max.y&&p.y+70>box.min.y){out.why='A zombie is in the way';return out;}}
     if(!P.fix&&structures()>=T.limit){out.why=`Build limit reached (${T.limit} at ${T.name})`;return out;}
-    if(!afford(costOf(kind))){out.why=`Needs ${fmtMats(costOf(kind))}`;return out;}
+    if(!mv&&!afford(costOf(kind))){out.why=`Needs ${fmtMats(costOf(kind))}`;return out;}
     out.ok=true;return out;
   }
 
@@ -227,6 +238,10 @@ export function installBuilding(api,S,ctx){
     if(P.fix){p.sel=sel??(P.pick?S.fx?.choice(kind):null)??null;S.fx?.placed?.(p);}
     setMatrix(p);shade(p);return p;
   }
+  function move(p,x,y,z,rot){   // a piece to a new spot: its box, collider and instance (fixtures: the gun on a mount, the turret head follow p)
+    Object.assign(p,{x,y,z,rot});p.box=boxOf(p.kind,x,y,z,rot);if(p.open){p.open=false;}
+    const sz=p.box.getSize(new THREE.Vector3()),g=new THREE.BoxGeometry(sz.x,sz.y,sz.z);g.translate(...p.box.getCenter(new THREE.Vector3()).toArray());
+    p.dyn.collider=new CollisionWorld(g);p.dyn.box=p.box;p.dyn.enabled=!p.off;setMatrix(p);shade(p);if(PIECES[p.kind].fix)S.fx?.moved?.(p);return p;}
   let uid=0,brokeToast=-99,boardAt=-9;
   function remove(p,why){
     const k=S.pieces.indexOf(p);if(k<0)return;S.pieces.splice(k,1);p.hp=0;
@@ -243,7 +258,8 @@ export function installBuilding(api,S,ctx){
   }
 
   // ---- build mode: input, ghost, bar --------------------------------------------------------------------------------
-  let on=false,kind='wall',rot=0,last=null,target=null,warmBar=false;
+  let on=false,kind='wall',rot=0,last=null,target=null,warmBar=false,carry=null,holdF=null;   // carry: a fixture picked up by holding F; holdF: {p, t} while F is down on one
+  const HOLD_MS=450;
   const bar=document.createElement('div');bar.id='shelter-build';bar.hidden=true;
   bar.style.cssText='position:fixed;bottom:118px;left:50%;transform:translateX(-50%);z-index:20;pointer-events:none;padding:6px 12px 7px;background:rgba(8,10,12,.66);border:1px solid rgba(124,255,74,.4);font:600 10px/1.35 inherit;letter-spacing:1px;color:#e9e4da;text-align:center;text-transform:uppercase';
   document.body.append(bar);
@@ -255,17 +271,24 @@ export function installBuilding(api,S,ctx){
     const tab=PIECES[kind].tab|0,row=tabList(tab).map(cell).join('');
     const tabs=TABS.map((t,i)=>`<span style="padding:0 6px;color:${i===tab?'#7cff4a':'#6f6a60'}">${t}</span>`).join('')+`<span style="color:#6f6a60"> · ${kname(key('swap','KeyQ'))} next tab</span>`;
     const pick=PIECES[kind].pick&&!target?`<span style="color:#d8c49a">${kname(key('grenade','KeyG'))}: ${S.fx?.choiceLabel?.(kind)??'-'} · </span>`:'';
-    const state=target?`<span style="color:#f3c03a">${pieceLabel(target)} ${Math.ceil(target.hp)}/${target.max} · ${kname(key('use','KeyF'))} recycle${session.phase==='fighting'?' (day only)':` (+${fmtMats(refund(target))||'nothing'})`}</span>`
-      :pick+(last?.ok?`<span style="color:#7cff4a">click to place · ${kname(key('reload','KeyR'))} / wheel turn</span>`:`<span style="color:#ff7a5c">${last?.why||'aim at the ground'}</span>`);
+    const state=target?`<span style="color:#f3c03a">${pieceLabel(target)} ${Math.ceil(target.hp)}/${target.max} · ${kname(key('use','KeyF'))} recycle${session.phase==='fighting'?' (day only)':` (+${fmtMats(refund(target))||'nothing'})${PIECES[target.kind].fix?` · hold ${kname(key('use','KeyF'))} move`:''}`}</span>`
+      :(carry?`<span style="color:#d8c49a">moving the ${pieceLabel(carry.p).toLowerCase()} · ${kname(key('build','KeyB'))} cancels · </span>`:pick)+(last?.ok?`<span style="color:#7cff4a">click to place · ${kname(key('reload','KeyR'))} / wheel turn</span>`:`<span style="color:#ff7a5c">${last?.why||'aim at the ground'}</span>`);
     bar.innerHTML=`<div style="color:#7cff4a;font-size:9px;letter-spacing:3px">BUILD · ${T.name.toUpperCase()} · ${structures()} / ${T.limit} · ${kname(key('build','KeyB'))} to leave</div><div style="font-size:9px;letter-spacing:2px;margin-top:2px">${tabs}</div><div style="margin:3px 0">${row}</div><div>${state}</div>`;
   }
-  let lastBar='';const paintSoon=()=>{const sig=[on,kind,rot,last?.ok,last?.why,target?.id,target&&Math.ceil(target.hp),S.pieces.length,S.mats.scrap,S.mats.parts,S.mats.fuel,S.tier,S.roles?.lv.eng,S.fx?.choiceLabel?.(kind)].join('|');if(sig!==lastBar){lastBar=sig;paintBar();}};
-  function setOn(v){on=v;ghost.visible=false;ringMesh.visible=v;if(!v&&target){shade(target);target=null;}lastBar='';paintBar();if(v)audio?.play?.('board',.3);}
+  let lastBar='';const paintSoon=()=>{const sig=[on,kind,rot,carry?.p.id,last?.ok,last?.why,target?.id,target&&Math.ceil(target.hp),S.pieces.length,S.mats.scrap,S.mats.parts,S.mats.fuel,S.tier,S.roles?.lv.eng,S.fx?.choiceLabel?.(kind)].join('|');if(sig!==lastBar){lastBar=sig;paintBar();}};
+  function setOn(v){on=v;ghost.visible=false;if(!v)drop();holdF=null;ringMesh.visible=v;if(!v&&target){shade(target);target=null;}lastBar='';paintBar();if(v)audio?.play?.('board',.3);}
   const refund=p=>{const out={};for(const [k,n] of Object.entries(PIECES[p.kind].cost))out[k]=Math.floor(n*.5*p.hp/p.max);return out;};
+  function lift(p){   // hold F on a fixture: it comes up as the ghost, its own spot left empty in the checks
+    if(session.phase==='fighting'){toast('Moving is day work',2);return false;}
+    carry={p,kind,rot};kind=p.kind;rot=p.rot;tint(p,offCol);if(target===p)target=null;audio?.play?.('board',.4);toast(`Moving the ${pieceLabel(p).toLowerCase()} · click to set it down`,2);paintBar();return true;}
+  function drop(){if(!carry)return;const c=carry;carry=null;kind=c.kind;rot=c.rot;if(S.pieces.includes(c.p))shade(c.p);lastBar='';}   // put back where it stood
   function place(){
+    if(carry){if(!last?.ok)return false;const p=carry.p,c=check(p.kind,rot,last.point,last.o,p);if(!c.ok)return false;
+      if(!S.pieces.includes(p)){drop();return false;}carry=null;move(p,c.x,c.y,c.z,c.rot??rot);kind=PIECES[kind].fix?'wall':kind;
+      const was=kind;drop();kind=was;audio?.play?.('board',.7);host.emit('shelterMove',{p});paint();return true;}
     if(!last?.ok)return false;
     const c=check(kind,rot,last.point,last.o);if(!c.ok)return false;   // re-check: the pool may have changed this frame
-    const cost=costOf(kind);pay(cost);const p=add(kind,c.x,c.y,c.z,rot);if(!p)return false;
+    const cost=costOf(kind);pay(cost);const p=add(kind,c.x,c.y,c.z,c.rot??rot);if(!p)return false;
     audio?.play?.('buy',.7);host.emit('shelterBuild',{kind,cost,p});paint();return true;
   }
   function recycle(p){
@@ -284,19 +307,25 @@ export function installBuilding(api,S,ctx){
     if(e.code===key('swap','KeyQ')){const l=tabList(((PIECES[kind].tab|0)+1)%TABS.length);kind=l.find(k=>!locked(k))??l[0];e.stopImmediatePropagation();return;}   // the next tab, on its first piece this tier allows
     if(e.code===key('reload','KeyR')){rot=(rot+1)%4;e.stopImmediatePropagation();return;}
     if(e.code===key('grenade','KeyG')&&PIECES[kind].pick){e.stopImmediatePropagation();S.fx?.next?.(kind);lastBar='';return;}   // the gun or perk this fixture will offer
-    if(e.code===key('use','KeyF')){e.stopImmediatePropagation();if(target)recycle(target);return;}
+    if(e.code===key('use','KeyF')){e.stopImmediatePropagation();if(carry){place();return;}
+      if(target&&PIECES[target.kind].fix){holdF={p:target,t:performance.now()};return;}   // a fixture: a tap recycles it (on the key's release), a hold picks it up
+      if(target)recycle(target);return;}
   },true);
+  addEventListener('keyup',e=>{if(e.code!==key('use','KeyF')||!holdF)return;const h=holdF;holdF=null;if(!on||!live())return;e.stopImmediatePropagation();
+    if(S.pieces.includes(h.p)&&!carry)recycle(h.p);},true);
   addEventListener('mousedown',e=>{if(!on||!live()||e.button!==0)return;e.stopImmediatePropagation();place();},true);
   addEventListener('wheel',e=>{if(!on||!live())return;e.stopImmediatePropagation();rot=(rot+(e.deltaY>0?1:3))%4;},{capture:true,passive:true});
   const prevHold=host.holdFire;host.holdFire=Object.assign(()=>on||!!prevHold?.(),prevHold,{shelter:true});   // no shooting while the hands are building
   function updateGhost(){
-    const a=aim();
+    if(holdF&&performance.now()-holdF.t>=HOLD_MS){const h=holdF;holdF=null;if(S.pieces.includes(h.p))lift(h.p);}
+    if(carry&&!S.pieces.includes(carry.p))drop();   // broken or recycled by a teammate meanwhile
+    const a=aim();if(carry){a.piece=null;if(target){shade(target);target=null;}tint(carry.p,offCol);}
     if(a.piece&&a.piece!==target){if(target)shade(target);target=a.piece;tint(target,hot);}
     else if(!a.piece&&target){shade(target);target=null;}
     if(target){ghost.visible=false;last=null;return;}
-    last=check(kind,rot,a.point,a.o);last.point=a.point;last.o=a.o;
+    last=check(kind,rot,a.point,a.o,carry?.p);last.point=a.point;last.o=a.o;
     if(ghost.geometry!==geos[kind])ghost.geometry=geos[kind];
-    ghost.position.set(last.x,last.y+.3,last.z);ghost.rotation.y=rot*Math.PI/2;ghost.visible=!!last.box;
+    ghost.position.set(last.x,last.y+.3,last.z);ghost.rotation.y=(last.rot??rot)*Math.PI/2;ghost.visible=!!last.box;
     ghostMat.color.setHex(last.ok?0x7cff4a:0xff4a3a);ringMesh.scale.setScalar(tier().radius);   // the ring follows the tier
   }
   ringMesh.scale.setScalar(tier().radius);
@@ -376,5 +405,5 @@ export function installBuilding(api,S,ctx){
   host.on('warmHud',on2=>{warmBar=!!on2;if(on2){last={ok:false,why:'aim at the ground'};}lastBar='';paintBar();});
   host.on('reset',()=>{for(const p of [...S.pieces])remove(p,'reset');setOn(false);S.tier=1;});
   setTimeout(()=>{if(!S.done)toast(`Press ${kname(key('build','KeyB'))} to build · walls cost Scrap from the Core`,5);},9000);
-  return {pieces:S.pieces,add,remove,damage,check,shade,fixWhy,structures,swing,mat,feet,nearPiece,place:()=>place(),setOn,regrade,bump:id=>{uid=Math.max(uid,id);},ring:()=>ringMesh.scale.setScalar(tier().radius),recenter:()=>ringMesh.position.set(corePos.x,ctx.ground+3,corePos.z),get on(){return on;},set kind(k){kind=k;},set rot(r){rot=r;},aim,recycle};
+  return {pieces:S.pieces,add,remove,move,lift,get carry(){return carry?.p??null;},damage,check,shade,fixWhy,structures,swing,mat,feet,nearPiece,place:()=>place(),setOn,regrade,bump:id=>{uid=Math.max(uid,id);},ring:()=>ringMesh.scale.setScalar(tier().radius),recenter:()=>ringMesh.position.set(corePos.x,ctx.ground+3,corePos.z),get on(){return on;},set kind(k){kind=k;},set rot(r){rot=r;},aim,recycle};
 }

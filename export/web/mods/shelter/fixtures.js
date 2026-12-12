@@ -15,12 +15,15 @@ import { fmtMats } from './gather.js';
 import { readKit } from '../../game-options.js';
 import { weaponClass } from '../weapon-levels/camo.js';
 import { makeWeapon } from '../../rules.js';
+import { loadModel } from '../../animation.js';
+import { restoreImages } from '../../texture-memory.js';
+import { skinnedBox } from '../../skinned-bounds.js';
 
 const RARS=['common','uncommon','rare','epic','legendary'],MOUNT_PARTS={common:3,uncommon:5,rare:8,epic:12,legendary:18};
 const AMMO_SCRAP=3,PERK_BASE=6,PERK_STEP=3,RETUNE={parts:5},RETUNE_S=10,BOX={parts:6},BOX_SPIN=3,BOX_OFFER=10,PAP={parts:30};
 
 export function installFixtures(api,S,ctx){
-  const {host,session,data,shop,toast,audio,equipView}=api,K=window.kino;
+  const {host,session,data,shop,toast,audio,equipView,scene}=api,K=window.kino;
   const perkInfo=api.perkInfo??{};
   let config={weapons:[],rarities:[]};
   const cfgReady=fetch('/mods/progression/progression.json').then(r=>r.json()).then(c=>{config=c;}).catch(()=>{});
@@ -51,6 +54,37 @@ export function installFixtures(api,S,ctx){
     session.cancelReload?.();if(view)api.equipView?.();
   }
   host.on('warmWeapons',ids=>{for(const id of readKit())if(data.weapons[id])ids.add(id);});
+  // ---- the gun on a mount's board: its world model, laid flat on the pegboard (the wall-buy look) -----------------
+  const shelf=new THREE.Group();shelf.name='SHELTER_mount_guns';shelf.userData.noMerge=true;shelf.userData.noVisCull=true;scene.add(shelf);
+  const BOARD_Y=46,BOARD_W=52,BOARD_Z=1.5,_b=new THREE.Box3(),_m=new THREE.Matrix4();
+  function gunBox(o){o.updateMatrixWorld(true);const inv=new THREE.Matrix4().copy(o.matrixWorld).invert(),box=new THREE.Box3();   // visible parts only, in o's parent space
+    o.traverse(c=>{if(!c.isMesh||!c.visible)return;if(c.isSkinnedMesh)skinnedBox(c,_b);else{c.geometry.boundingBox||c.geometry.computeBoundingBox();_b.copy(c.geometry.boundingBox);}
+      if(!_b.isEmpty())box.union(_b.applyMatrix4(_m.multiplyMatrices(inv,c.matrixWorld)));});
+    return box.isEmpty()?null:box.applyMatrix4(o.matrix);}
+  async function gunModel(id){   // a world model with its attachments hidden, turned and sized to lie along the board (x), thin side out (z)
+    const def=data.weapons[id];if(!def?.worldModel)return null;const o=await loadModel(def.worldModel).catch(()=>null);if(!o)return null;
+    for(const tag of def.hideTags??[]){const b=o.getObjectByName(tag);if(b)b.scale.setScalar(1e-6);}
+    o.traverse(c=>{if(!c.isSkinnedMesh||!c.skeleton||!c.geometry.attributes.skinIndex)return;const g=c.geometry,v=g.index?g.index.getX(0):0,si=g.attributes.skinIndex,sw=g.attributes.skinWeight;let best=0,bw=-1;   // a hidden attachment is still a draw
+      for(let k=0;k<4;k++){const w=sw.getComponent(v,k);if(w>bw){bw=w;best=si.getComponent(v,k);}}
+      for(let b=c.skeleton.bones[best];b;b=b.parent){if(b.scale.x<1e-4){c.visible=false;break;}if(b===o)break;}});
+    const holder=new THREE.Group();holder.add(o);o.scale.multiplyScalar(def.worldScale??(/bo3-weapons|wpn_t7|_vmgun/.test(def.worldModel)?1/2.2:1));
+    let b=gunBox(o);if(!b)return null;let sz=b.getSize(new THREE.Vector3());
+    if(sz.z>sz.x){o.rotation.y+=Math.PI/2;b=gunBox(o);sz=b.getSize(new THREE.Vector3());}   // the long side along the board
+    if(sz.y>sz.z&&sz.y>sz.x*.6){o.rotation.x+=Math.PI/2;b=gunBox(o);sz=b.getSize(new THREE.Vector3());}   // a model standing up: lay it down
+    const k=Math.min(1,BOARD_W/sz.x,34/sz.y);o.scale.multiplyScalar(k);b=gunBox(o);
+    const c=b.getCenter(new THREE.Vector3());o.position.sub(c).add(new THREE.Vector3(0,BOARD_Y,BOARD_Z+(b.max.z-b.min.z)/2+.8));
+    await restoreImages(o).catch(()=>{});return holder;}
+  const hung=new Map();   // piece -> holder
+  function unhang(p){const h=hung.get(p);if(h){shelf.remove(h);hung.delete(p);}p.gunTok=(p.gunTok|0)+1;}
+  async function hang(p){
+    unhang(p);if(p.kind!=='mount'||!p.sel)return;const tok=p.gunTok,h=await gunModel(p.sel);
+    if(!h||tok!==p.gunTok||!S.pieces.includes(p))return;
+    h.position.set(p.x,p.y,p.z);h.rotation.y=p.rot*Math.PI/2;shelf.add(h);hung.set(p,h);h.updateMatrixWorld(true);
+    h.traverse(c=>{if(!c.isMesh)return;if(c.isSkinnedMesh)c.computeBoundingSphere();else c.geometry.boundingSphere||c.geometry.computeBoundingSphere();c.frustumCulled=true;});   // rigged models load uncullable; this one never moves
+  }
+  const warmGuns=Promise.all(readKit().slice(0,6).map(id=>gunModel(id).then(h=>{if(h)host.warmObjects?.push(h);}))).catch(()=>{});   // their programs and textures at load, not at the first mount
+  (host.pending??=[]).push(warmGuns);
+  S.dbg&&(S.dbg.hung=hung);
   const perks=()=>Object.keys(perkInfo).filter(id=>data.perkDrinks?.[id]);
   const options={
     mount:()=>{const ok=RARS.slice(0,(S.tier??1)+1),used=new Set(placedOf('mount').map(p=>p.sel));
@@ -68,9 +102,10 @@ export function installFixtures(api,S,ctx){
     placed(p){
       if(p.kind==='perk'&&p.sel)p.col=new THREE.Color(perkInfo[p.sel]?.color??'#ffffff').lerp(new THREE.Color(1,1,1),.15);
       if(p.kind==='mount'&&p.sel)p.col=new THREE.Color(rarCol(p.sel)).lerp(new THREE.Color(1,1,1),.35);
-      host.emit('shelterFixture',{kind:p.kind,sel:p.sel});
+      if(p.kind==='mount')hang(p);host.emit('shelterFixture',{kind:p.kind,sel:p.sel});
     },
-    removed(p){if(p.kind==='box')box.roll=null;},
+    removed(p){if(p.kind==='box')box.roll=null;if(p.kind==='mount')unhang(p);},
+    moved(p){const h=hung.get(p);if(h){h.position.set(p.x,p.y,p.z);h.rotation.y=p.rot*Math.PI/2;h.updateMatrixWorld(true);h.traverse(c=>{if(c.isSkinnedMesh)c.computeBoundingSphere();});}if(p.kind==='box'&&box.roll)box.roll=null;host.emit('shelterFixture',{kind:p.kind,sel:p.sel,moved:true});},
     prompt,use,
     perkPrice:()=>({parts:PERK_BASE+PERK_STEP*session.perks.size}),
     status:()=>({mounts:placedOf('mount').map(p=>p.sel),perks:placedOf('perk').map(p=>p.sel),box:placedOf('box').length,pap:placedOf('pap').length,boxLock:box.lock}),

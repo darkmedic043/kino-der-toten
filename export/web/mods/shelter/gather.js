@@ -101,9 +101,15 @@ export function installGathering(api,S,ctx){
     box.expandByVector(new THREE.Vector3(500,250,500));
     const playable=p=>world.playableAt?world.playableAt(p):box.isEmpty()||box.containsPoint(p);   // Kino and Moon: inside a play zone (not the zombies' own spaces)
     const g=new THREE.Vector3(corePos.x,ctx.ground,corePos.z),reach=p=>{const pa=world.path?.(p,g);return !pa||pa.length>0&&pa.at(-1).distanceTo(g)<60;};
+    const tp=api.map?.shelter?.terminal?.position,near=(p,d)=>home.some(o=>o.distanceTo(p)<d)||far.some(o=>o.distanceTo(p)<d)||!!tp&&Math.hypot(p.x-tp[0],p.z-tp[2])<120;   // and clear of the SHELTER terminal
+    for(const [r0,gap] of [[250,160],[170,105]])for(let tries=0;tries<260&&home.length<HOME;tries++){   // first the home piles: close in and 160 apart, then tighter (170 from the Core, 105 apart), so a small first room (Moon's Receiving Bay, Kino's lobby) still gets its 10
+      const a=Math.random()*Math.PI*2,r=r0+Math.random()*(1000-r0),p=world.closest?.(new THREE.Vector3(corePos.x+Math.cos(a)*r,ctx.ground,corePos.z+Math.sin(a)*r),{x:120,y:400,z:120});
+      if(!p||Math.hypot(p.x-corePos.x,p.z-corePos.z)<r0||near(p,gap)||!playable(p)||!reach(p))continue;
+      home.push(p);
+    }
     for(let tries=0;tries<700&&home.length+far.length<ALL;tries++){
       const a=Math.random()*Math.PI*2,r=300+Math.random()*2200,p=world.closest?.(new THREE.Vector3(corePos.x+Math.cos(a)*r,ctx.ground,corePos.z+Math.sin(a)*r),{x:120,y:400,z:120});
-      if(!p||Math.hypot(p.x-corePos.x,p.z-corePos.z)<250||home.some(o=>o.distanceTo(p)<220)||far.some(o=>o.distanceTo(p)<220))continue;
+      if(!p||Math.hypot(p.x-corePos.x,p.z-corePos.z)<250||near(p,220))continue;
       if(!playable(p))continue;
       if(reach(p)){if(home.length<HOME)home.push(p);else if(far.length<ALL-HOME)far.push(p);}
       else if(far.length<ALL-Math.max(home.length,HOME)||tries>500)far.push(p);
