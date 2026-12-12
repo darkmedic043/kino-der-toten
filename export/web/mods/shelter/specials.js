@@ -73,7 +73,7 @@ export function installSpecials(api,S,ctx){
 
   // ---- Climber: over a low piece instead of tearing at it (build.js asks before a zombie starts to bash) ------------
   function over(z,p){
-    if(z.shSpec!=='climber'||!CLIMB.has(p.kind)||p.open)return false;
+    if(z.shSpec!=='climber'||!CLIMB.has(p.kind)||p.open||B?.above?.(p).length)return false;   // a wall stacked two high stops a Climber
     const c=p.box.getCenter(new THREE.Vector3()),hx=(p.box.max.x-p.box.min.x)/2,hz=(p.box.max.z-p.box.min.z)/2,h=p.box.max.y-p.box.min.y;
     const from=z.root.position.clone(),to=from.clone();
     if(hx<hz)to.x=c.x-Math.sign(from.x-c.x||1)*(hx+ZR+14);else to.z=c.z-Math.sign(from.z-c.z||1)*(hz+ZR+14);   // straight across the thin side

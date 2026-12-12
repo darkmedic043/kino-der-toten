@@ -41,8 +41,8 @@ export const FIX_LIMIT={mount:[0,2,4,6,8],perk:[0,0,2,4,6],box:[0,0,1,1,1],pap:[
 export const TIERS=[null,   // the Core's level: projects at the terminal (tiers.js) raise it
   {name:'Camp',radius:600,limit:40,core:2500,unlocks:['2 Weapon Mounts (Common, Uncommon guns)']},
   {name:'Outpost',cost:{scrap:60,parts:10},radius:900,limit:70,core:3500,unlocks:['Sheet metal: upgrade walls and barricades with Parts (1.8x health)','4 Weapon Mounts (+ Rare), 2 Perk Machines, the Mystery Box','Gates, Spike strips, 2 Light turrets','The MEDIC kit (SHELTER app)']},
-  {name:'Stronghold',cost:{scrap:120,parts:30,fuel:5},radius:1200,limit:100,core:5000,unlocks:['Ammo Crates also refill grenades','Repairs restore 40% instead of 25%','6 Weapon Mounts (+ Epic), 4 Perk Machines, the Perk Mixer','A Generator (1 Fuel a night) powering Electric fences and 2 Twin turrets','The RADIO supply drop (SHELTER app)','2 Floodlights (powered): zombies in their light take 20% more damage']},
-  {name:'Fortress',cost:{scrap:200,parts:60,fuel:15},radius:1500,limit:140,core:7000,unlocks:['Concrete: upgrade sheet metal with Scrap and Parts (3x health)','8 Weapon Mounts (+ Legendary), 6 Perk Machines, Pack-a-Punch','2 Heavy turrets, a second Generator, 4 Light and 3 Twin turrets','4 Floodlights']},
+  {name:'Stronghold',cost:{scrap:120,parts:30,fuel:5},radius:1200,limit:100,core:5000,unlocks:['Ammo Crates also refill grenades','Repairs restore 40% instead of 25%','6 Weapon Mounts (+ Epic), 4 Perk Machines, the Perk Mixer','A Generator (1 Fuel a night) powering Electric fences and 2 Twin turrets','The RADIO supply drop (SHELTER app)','2 Floodlights (powered): zombies in their light take 20% more damage','Stack walls two high (Climbers can\'t get over)']},
+  {name:'Fortress',cost:{scrap:200,parts:60,fuel:15},radius:1500,limit:140,core:7000,unlocks:['Concrete: upgrade sheet metal with Scrap and Parts (3x health)','8 Weapon Mounts (+ Legendary), 6 Perk Machines, Pack-a-Punch','2 Heavy turrets, a second Generator, 4 Light and 3 Twin turrets','4 Floodlights','Stack walls three high']},
 ];
 export const GRADES=[{name:'Wood',hp:1},{name:'Sheet metal',hp:1.8,tier:2},{name:'Concrete',hp:3,tier:4}];   // upgrade in place (the use key on a whole piece)
 const GRADED={wall:'wall',half:'half wall',barricade:'barricade'};
@@ -50,6 +50,7 @@ export const pieceLabel=p=>p.grade?`${GRADES[p.grade].name} ${GRADED[p.kind]}`:P
 export function gradeCost(p){const n=PIECES[p.kind].cost.scrap,g=(p.grade|0)+1;return g===1?{parts:Math.ceil(n/2)}:{scrap:n,parts:n};}
 const ORDER=Object.keys(PIECES),KEYS=ORDER.flatMap(k=>GRADED[k]?[k,k+1,k+2]:[k]),MAX=96,REACH=440,CLEAR=130,ZR=15,BASH=1.15,REPAIR=.25;
 const DOWN=new THREE.Vector3(0,-1,0);
+const STACK=new Set(['wall','half']),STACK_LV=[0,0,0,1,2];   // walls stack on walls: levels above the ground allowed per Core tier (Stronghold two high, Fortress three)
 
 function rng(seed){let s=seed;return()=>(s=(s*16807)%2147483647)/2147483647;}
 function model(kind,grade=0){   // original plank-and-post pieces, vertex coloured, base at y=0, length along x; grade 1 sheet metal, 2 concrete
@@ -162,10 +163,18 @@ export function installBuilding(api,S,ctx){
   const size=(kind,rot)=>{const P=PIECES[kind];return rot%2?{x:P.d,z:P.w}:{x:P.w,z:P.d};};
   const boxOf=(kind,x,y,z,rot)=>{const s=size(kind,rot);return new THREE.Box3(new THREE.Vector3(x-s.x/2,y,z-s.z/2),new THREE.Vector3(x+s.x/2,y+PIECES[kind].h,z+s.z/2));};
   const levelRay=(o,dir,far)=>world.collision?.rayIntersect(new THREE.Ray(o,dir),0,far)||null;
-  function heightAt(x,z,from){   // the map's ground or the top of one of our floors, under (x, z), from a height down
-    const h=levelRay(new THREE.Vector3(x,from,z),DOWN,from-ctx.ground+400);let y=h?h.point.y:null;
-    for(const p of S.pieces)if(p.kind==='floor'&&x>=p.box.min.x&&x<=p.box.max.x&&z>=p.box.min.z&&z<=p.box.max.z&&p.box.max.y<=from&&(y==null||p.box.max.y>y))y=p.box.max.y;
+  const inFoot=(p,x,z)=>x>=p.box.min.x&&x<=p.box.max.x&&z>=p.box.min.z&&z<=p.box.max.z;
+  function heightAt(x,z,from,kind){   // the map's ground or the top of one of our floors (or, for a wall, of a wall to stack on), under (x, z), from a height down
+    const h=levelRay(new THREE.Vector3(x,from,z),DOWN,from-ctx.ground+400);let y=h?h.point.y:null;const st=STACK.has(kind);
+    for(const p of S.pieces)if((p.kind==='floor'||st&&STACK.has(p.kind))&&x>=p.box.min.x&&x<=p.box.max.x&&z>=p.box.min.z&&z<=p.box.max.z&&p.box.max.y<=from&&(y==null||p.box.max.y>y))y=p.box.max.y;
     return y;
+  }
+  const supportOf=(kind,x,y,z)=>STACK.has(kind)?S.pieces.find(p=>STACK.has(p.kind)&&Math.abs(p.box.max.y-y)<.5&&inFoot(p,x,z))??null:null;   // the wall a stacked wall stands on
+  const restsOn=(q,p)=>Math.abs(q.box.min.y-p.box.max.y)<.5&&q.box.min.x<p.box.max.x-1&&q.box.max.x>p.box.min.x+1&&q.box.min.z<p.box.max.z-1&&q.box.max.z>p.box.min.z+1;
+  const above=p=>STACK.has(p.kind)?S.pieces.filter(q=>q!==p&&STACK.has(q.kind)&&restsOn(q,p)):[];   // what stands on a wall
+  function held(q,gone){   // both ends of a stacked wall still on a wall (gone: the piece taken away)
+    const s=size(q.kind,q.rot),ax=s.x>=s.z,e=(ax?s.x:s.z)/2-3,y=q.box.min.y;
+    return [-1,1].every(k=>{const x=q.x+(ax?k*e:0),z=q.z+(ax?0:k*e);return S.pieces.some(p=>p!==gone&&p!==q&&STACK.has(p.kind)&&Math.abs(p.box.max.y-y)<.5&&inFoot(p,x,z));});
   }
   const snap=v=>Math.round(v/GRID)*GRID;
   const feet=()=>player.getFeetPosition?.()??camera.position;
@@ -176,10 +185,10 @@ export function installBuilding(api,S,ctx){
   // ---- what the aim points at: a spot for the ghost, or one of our pieces ----------------------------------------
   function aim(){
     const o=camera.getWorldPosition(new THREE.Vector3()),dir=camera.getWorldDirection(new THREE.Vector3()),ray=new THREE.Ray(o,dir);
-    const lh=levelRay(o,dir,REACH);let best=lh?lh.distance:Infinity,piece=null;const at=new THREE.Vector3();
-    for(const p of S.pieces)if(ray.intersectBox(p.box,at)){const t=at.distanceTo(o);if(t<best&&t<REACH){best=t;piece=p;}}
+    const lh=levelRay(o,dir,REACH);let best=lh?lh.distance:Infinity,piece=null,hit=null;const at=new THREE.Vector3();
+    for(const p of S.pieces)if(ray.intersectBox(p.box,at)){const t=at.distanceTo(o);if(t<best&&t<REACH){best=t;piece=p;hit=at.clone();}}
     const point=Number.isFinite(best)?o.clone().addScaledVector(dir,best):o.clone().addScaledVector(dir.clone().setY(Math.min(dir.y,-.15)).normalize(),REACH*.6);
-    return {piece,point,o,dir};
+    return {piece,point,o,dir,top:!!(piece&&hit.y>=piece.box.max.y-40)};   // aiming at the top 40 of a wall stacks on it: from the ground its top face is out of sight
   }
   const structures=()=>S.pieces.reduce((n,p)=>n+!PIECES[p.kind].fix,0);S.structures=structures;   // fixtures have their own limits
   function fixWhy(kind,moving){   // a fixture's tier gate, limit and choice: '' when it may be placed (moving one already placed: always)
@@ -207,13 +216,16 @@ export function installBuilding(api,S,ctx){
     // a point on a wall face: pull it back toward the player so the piece lands in front of the wall, not inside it
     const back=point.clone().sub(o).setY(0);if(back.lengthSq()>1)point=point.clone().addScaledVector(back.normalize(),-Math.min(P.d,P.w)/2);
     out.x=corePos.x+snap(point.x-corePos.x);out.z=corePos.z+snap(point.z-corePos.z);
-    const y=heightAt(out.x,out.z,point.y+70);if(y==null){out.why='No ground here';return out;}
+    const y=heightAt(out.x,out.z,point.y+70,kind);if(y==null){out.why='No ground here';return out;}
+    const sup=supportOf(kind,out.x,y,out.z);out.lv=sup?(sup.lv|0)+1:0;
+    if(sup){if(rot%2!==sup.rot%2)rot=sup.rot;const n=STACK_LV[Math.min(S.tier,4)]|0;   // a stacked wall follows the wall under it
+      if(out.lv>n){out.y=y;out.rot=rot;out.box=boxOf(kind,out.x,y,out.z,rot);out.why=n?`Walls stack ${n+1} high at ${tier().name}`:'Stacking walls unlocks at Stronghold';return out;}}
     out.y=y;if(P.hang){const w=wallNear(out.x,y,out.z,P);if(w){rot=w.rot;out.x=w.x;out.z=w.z;out.wall=true;}}
     out.rot=rot;const box=out.box=boxOf(kind,out.x,y,out.z,rot),s=size(kind,rot);
     if(Math.hypot(out.x-corePos.x,out.z-corePos.z)>T.radius){out.why=`Outside the build radius (${T.name})`;return out;}
     const cx=Math.max(box.min.x,Math.min(corePos.x,box.max.x)),cz=Math.max(box.min.z,Math.min(corePos.z,box.max.z));
     if(Math.hypot(cx-corePos.x,cz-corePos.z)<CLEAR){out.why='Too close to the Core';return out;}
-    for(const [dx,dz] of [[-1,-1],[1,-1],[-1,1],[1,1]]){const hy=heightAt(out.x+dx*(s.x/2-3),out.z+dz*(s.z/2-3),y+40);if(hy==null||Math.abs(hy-y)>14){out.why='Ground too uneven';return out;}}
+    for(const [dx,dz] of [[-1,-1],[1,-1],[-1,1],[1,1]]){const hy=heightAt(out.x+dx*(s.x/2-3),out.z+dz*(s.z/2-3),y+40,kind);if(hy==null||Math.abs(hy-y)>(sup?.5:14)){out.why=sup?'Needs a wall under both ends':'Ground too uneven';return out;}}
     const ax=s.x>=s.z,len=(ax?s.x:s.z)-4,dirV=ax?new THREE.Vector3(1,0,0):new THREE.Vector3(0,0,1);
     for(const hy of P.h>40?[18,Math.min(P.h-8,90)]:[Math.max(3,P.h-3)])for(const off of [-1,0,1]){
       const side=(ax?s.z:s.x)/2-2,start=new THREE.Vector3(out.x,y+hy,out.z).addScaledVector(dirV,-len/2);if(ax)start.z+=off*side;else start.x+=off*side;
@@ -245,7 +257,7 @@ export function installBuilding(api,S,ctx){
     const box=boxOf(kind,x,y,z,rot),sz=box.getSize(new THREE.Vector3()),g=new THREE.BoxGeometry(sz.x,sz.y,sz.z);g.translate(...box.getCenter(new THREE.Vector3()).toArray());
     const dyn={name:'shelter '+kind,collider:new CollisionWorld(g),box,enabled:true,window:true,shoot:true};   // window: the navmesh stays whole (zombies tear at it instead); shoot: bullets stop on it
     world.dynamic.push(dyn);
-    const p={kind,x,y,z,rot,i,grade:0,hp:P.hp,max:P.hp,box,dyn,id:++uid};S.pieces.push(p);
+    const p={kind,x,y,z,rot,i,grade:0,hp:P.hp,max:P.hp,box,dyn,id:++uid};p.lv=((supportOf(kind,x,y,z)?.lv)??-1)+1;S.pieces.push(p);
     if(P.fix){p.sel=sel??(P.pick?S.fx?.choice(kind):null)??null;S.fx?.placed?.(p);}
     setMatrix(p);shade(p);return p;
   }
@@ -259,6 +271,7 @@ export function installBuilding(api,S,ctx){
     const j=world.dynamic.indexOf(p.dyn);if(j>=0)world.dynamic.splice(j,1);
     unslot(p);if(PIECES[p.kind].fix)S.fx?.removed?.(p);
     if(why==='broken'){audio?.play?.('board',.9);if(session.time-brokeToast>4){brokeToast=session.time;toast(`A ${pieceLabel(p).toLowerCase()} went down`,2);}host.emit('shelterBreak',{kind:p.kind});}
+    if(why==='broken'&&!S.client){const fall=above(p).filter(q=>!held(q,p));if(fall.length){for(const q of fall)remove(q,'broken');toast('A stacked wall came down with it',2);}}   // co-op guests see it in the host's snapshot
     if(target===p)target=null;paintBar();
   }
   function damage(p,n){if(p.hp<=0||S.client)return;   // co-op: the host's copy takes the damage; a guest sees it in the snapshot (coop.js)
@@ -304,6 +317,7 @@ export function installBuilding(api,S,ctx){
   }
   function recycle(p){
     if(session.phase==='fighting'){toast('Recycling is day work',2);return false;}
+    if(above(p).some(q=>!held(q,p))){toast('Take down the wall on top first',2);return false;}
     const back=refund(p);for(const [k,n] of Object.entries(back))S.mats[k]+=n;remove(p,'recycled');host.emit('shelterRecycle',{p});audio?.play?.('board',.6);
     toast(`Recycled · +${fmtMats(back)||'nothing'}`,1.6);paint();return true;
   }
@@ -331,6 +345,7 @@ export function installBuilding(api,S,ctx){
     if(holdF&&performance.now()-holdF.t>=HOLD_MS){const h=holdF;holdF=null;if(S.pieces.includes(h.p))lift(h.p);}
     if(carry&&!S.pieces.includes(carry.p))drop();   // broken or recycled by a teammate meanwhile
     const a=aim();if(carry){a.piece=null;if(target){shade(target);target=null;}tint(carry.p,offCol);}
+    if(a.piece&&a.top&&STACK.has(kind)&&STACK.has(a.piece.kind)){a.point=new THREE.Vector3(a.point.x,a.piece.box.max.y+.1,a.point.z);a.piece=null;}   // the top of a wall: stack on it
     if(a.piece&&a.piece!==target){if(target)shade(target);target=a.piece;tint(target,hot);}
     else if(!a.piece&&target){shade(target);target=null;}
     if(target){ghost.visible=false;last=null;return;}
@@ -416,5 +431,5 @@ export function installBuilding(api,S,ctx){
   host.on('warmHud',on2=>{warmBar=!!on2;if(on2){last={ok:false,why:'aim at the ground'};}lastBar='';paintBar();});
   host.on('reset',()=>{for(const p of [...S.pieces])remove(p,'reset');setOn(false);S.tier=1;});
   setTimeout(()=>{if(!S.done)toast(`Press ${kname(key('build','KeyB'))} to build · walls cost Scrap from the Core`,5);},9000);
-  return {pieces:S.pieces,add,remove,move,lift,get carry(){return carry?.p??null;},damage,check,shade,fixWhy,structures,swing,mat,feet,nearPiece,place:()=>place(),setOn,regrade,bump:id=>{uid=Math.max(uid,id);},ring:()=>ringMesh.scale.setScalar(tier().radius),recenter:()=>ringMesh.position.set(corePos.x,ctx.ground+3,corePos.z),get on(){return on;},set kind(k){kind=k;},set rot(r){rot=r;},aim,recycle};
+  return {pieces:S.pieces,add,remove,move,lift,get carry(){return carry?.p??null;},damage,check,shade,fixWhy,structures,swing,mat,feet,nearPiece,place:()=>place(),setOn,regrade,bump:id=>{uid=Math.max(uid,id);},above,ring:()=>ringMesh.scale.setScalar(tier().radius),recenter:()=>ringMesh.position.set(corePos.x,ctx.ground+3,corePos.z),get on(){return on;},set kind(k){kind=k;},set rot(r){rot=r;},aim,recycle};
 }
