@@ -1,8 +1,11 @@
-// Fallow Crossing (Shelter's own map, .tools/build_fallow_map.py): its look (look.js). Only on that map.
 import { setupFallowLook } from './look.js';
-
+import { setupFallowAtmo } from './atmo.js';
+import { setupFallowAmbience } from './ambience.js';
 export default async function setup(api) {
   if (api.map?.id !== 'fallow') return;
   const look = setupFallowLook(api);
-  await look.ready;   // the bake's patch and the sun's shadow tags go on before the engine batches the map and compiles
+  await look.ready;
+  const atmo = setupFallowAtmo(api, look);   // burn barrels, moths, litter
+  const amb = setupFallowAmbience(api, look, { fires: atmo.fires });   // the sound (procedural WebAudio)
+  atmo.wind = amb.wind;
 }
