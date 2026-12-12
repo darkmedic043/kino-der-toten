@@ -620,9 +620,9 @@ def car(x, z, yaw, paint, wrecked=False, col=True):
     place('carwreck' if wrecked else 'car', xf, pc)
     if col: col_box((-2.3, 0, -.92), (2.3, 1.45, .92), xf)
 
-def prop(name, x, z, yaw=0, y=0, tint_c=WHITE, s=1.0, col=None, shade=WHITE):
+def prop(name, x, z, yaw=0, y=0, tint_c=WHITE, s=1.0, col=None, shade=WHITE, pitch=0):
     """Place a kit on the ground; col = (w, h, d) of a collision box centred on it."""
-    xf = X((x, y, z), yaw); place(name, xf, tint_c, s, shade)
+    xf = X((x, y, z), yaw, pitch); place(name, xf, tint_c, s, shade)
     if col: col_box((-col[0] / 2, 0, -col[2] / 2), (col[0] / 2, col[1], col[2] / 2), xf)
     return xf
 
@@ -807,6 +807,11 @@ prop('table', -24.8, 42.6, 90, col=(1.4, .76, .85)); prop('chair', -25.55, 42.6,
 room(-59.5, 44.5, -55.5, 49.5, 2.4, {'e': [(47, 1.0, 'door', 0, 2.0, 60, C['barn'])]}, 'siding', C['barn'], innc=lin((.7, .62, .55)), t=.12)
 r_s = gable_roof(-59.5, 44.5, -55.5, 49.5, 2.4, 'z', 28, 'tin', lin((.7, .7, .7)), oh=.3)
 gable('x', 44.5, -59.5, -55.5, -1, 2.4, r_s, .12, 'siding', C['barn']); gable('x', 49.5, -59.5, -55.5, 1, 2.4, r_s, .12, 'siding', C['barn'])
+# the shed inside: a workbench under a pegboard of tools (west wall), shelving and jerrycans (north), the mower by the door, a bike and garden tools on the south wall, sacks (kit)
+prop('bench', -59.1, 47.0, 0, col=(.7, .95, 1.8)); prop('shelf', -58.85, 44.78, -90, col=(.42, 1.85, 1.02))
+prop('jerrycan', -57.95, 44.85, -80, tint_c=lin((.7, .14, .1))); prop('jerrycan', -57.55, 44.82, -96, tint_c=lin((.32, .4, .24)))
+prop('mower', -56.05, 45.05, 0, tint_c=lin((.75, .2, .12)), col=(.6, .5, .6)); prop('bike', -57.4, 48.98, 0, pitch=10, tint_c=lin((.2, .35, .6)), col=(1.8, 1.05, .35))
+prop('gardentools', -56.0, 49.44, 90); prop('sack0', -59.08, 49.1, 20); prop('sack1', -59.1, 48.55, -30); prop('sack0', -58.6, 49.15, 75)
 # picket fences (front yard with a gate gap, side yard) and a washing line
 def picket(x0, z0, x1, z1, gaps=(), color=None):
     c = color or lin((.88, .86, .8)); L = math.hypot(x1 - x0, z1 - z0); d = ((x1 - x0) / L, (z1 - z0) / L); yaw = math.degrees(math.atan2(-d[1], d[0]))
@@ -876,6 +881,11 @@ for k, u in enumerate((-1.5, 1.5)):
     if k: pallet(xf @ X((u, 1.45, 0)))
 col_box((-3.05, 0, -.6), (3.05, 2.7, .6), xf)
 barrel(48, 47); barrel(47.2, 47.6, color=C['blue'], mat='paint'); barrel(48.4, 46.4)
+# the office corner (NE, behind the two crates): a steel desk under a noticeboard, a swivel chair, filing cabinets with clipboards over them, a tea table, a camp bed (kit)
+prop('desk', 49.45, 31.7, 180, tint_c=lin((.75, .78, .7)), col=(.76, .8, 1.5)); prop('ochair', 48.75, 31.55, 20, tint_c=lin((.35, .3, .25)))
+prop('board', 49.81, 31.7, 180, y=1.15); prop('teatable', 47.6, 30.4, -90, col=(.45, .75, .6))
+prop('filing', 46.3, 30.47, -90, tint_c=lin((.7, .72, .66)), col=(.62, 1.32, .47)); prop('filing_open', 46.78, 30.47, -90, tint_c=lin((.6, .66, .6)), col=(.62, 1.32, .47))
+prop('clipboard', 46.25, 30.16, -90, y=1.45); prop('clipboard', 46.6, 30.16, -90, y=1.4); prop('cot', 49.45, 33.8, 90, tint_c=lin((.4, .42, .28)), col=(1.9, .5, .7))
 car(20, 26, 30, C['cream']); car(54, 20, 75, C['blue'], wrecked=True)
 # the water tower: splayed legs, braces, a tank with its town name, a catwalk and a ladder
 TX0, TZ0 = 54, 54

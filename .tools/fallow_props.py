@@ -544,6 +544,243 @@ def k_rack():   # a wire magazine rack
         T += bx((-.17 + k * .07, -.33, z + .02), (-.14 + k * .07, .33, z + .3), ('kit', 'poster'), front=('kit', 'poster'), color=(1, 1, 1), bevel=0)
     return T + bx((-.21, -.36, 0), (-.18, -.33, 1.3), STEEL, color=(.3, .3, .3), bevel=0) + bx((-.21, .33, 0), (-.18, .36, 1.3), STEEL, color=(.3, .3, .3), bevel=0)
 
+# ---- the shed and the depot's office (2026-12-12; front = local +x as above) ------------------------------------------
+def rodp(p0, p1, r, seg=6, rg=STEEL, color=WHITE, tinted=False, smooth=60):
+    """A round bar from p0 to p1 (any direction)."""
+    p0, p1 = Vector(p0), Vector(p1); d = p1 - p0
+    ob = lathe('rod', [(0, 0), (r, 0), (r, d.length), (0, d.length)], seg)
+    ob.matrix_world = Matrix.Translation(p0) @ Vector((0, 0, 1)).rotation_difference(d.normalized()).to_matrix().to_4x4()
+    return part(ob, uv_flat(*rg), rg[0], color=color, tinted=tinted, smooth=smooth)
+
+def ring(R, r, c, axis='y', segR=20, segr=6, rg=('kit', 'tread'), color=WHITE, tinted=False):
+    """A torus of radius R (tube r) centred on c, its axis along local `axis`."""
+    prof = [(R + r * math.cos(TAU * k / segr), r * math.sin(TAU * k / segr)) for k in range(segr + 1)]
+    ob = lathe('ring', prof, segR)
+    rot = {'y': Matrix.Rotation(math.pi / 2, 4, 'X'), 'x': Matrix.Rotation(math.pi / 2, 4, 'Y'), 'z': Matrix.Identity(4)}[axis]
+    ob.matrix_world = Matrix.Translation(c) @ rot
+    return part(ob, uv_flat(*rg), rg[0], color=color, tinted=tinted, smooth=70)
+
+def disc(rad, h, c, axis='y', seg=14, rg=STEEL, color=WHITE, tinted=False):   # a short cylinder centred on c
+    ob = lathe('disc', [(0, -h / 2), (rad, -h / 2), (rad, h / 2), (0, h / 2)], seg)
+    rot = {'y': Matrix.Rotation(math.pi / 2, 4, 'X'), 'x': Matrix.Rotation(math.pi / 2, 4, 'Y'), 'z': Matrix.Identity(4)}[axis]
+    ob.matrix_world = Matrix.Translation(c) @ rot
+    return part(ob, uv_flat(*rg), rg[0], color=color, tinted=tinted, smooth=50)
+
+def tin(loc, rad, h, rnd, seg=10):
+    """A labelled tin (a random cell of the 8x4 label grid) standing at loc."""
+    x0, y0, x1, y1 = KIT['labels']; cw = (x1 - x0) / 8; ci, cj = rnd.randrange(8), rnd.randrange(4)
+    cell = (x0 + ci * cw + 2, y0 + cj * cw + 2, x0 + (ci + 1) * cw - 2, y0 + (cj + 1) * cw - 2)
+    ob = lathe('tin', [(0, 0), (rad, 0), (rad, h), (0, h)], seg); ob.location = loc
+    def f(pts, n):
+        if abs(n.z) > .7: c = ((cell[0] + cell[2]) / 2048, (cell[1] + cell[3]) / 2048); return [c, c, c]
+        us = [(math.atan2(p.y, p.x) / TAU) % 1 for p in pts]
+        if max(us) - min(us) > .5: us = [min(u, .999) if u > .5 else 0 for u in us]
+        return [((cell[0] + u * (cell[2] - cell[0])) / 1024, (cell[1] + (1 - p.z / h) * (cell[3] - cell[1])) / 1024) for u, p in zip(us, pts)]
+    return part(ob, f, 'kit', smooth=50)
+
+def k_bench():   # a shed workbench, 1.8 along y, a pegboard of tools at the back (-x), a vice at the +y end
+    import random as _r; r = _r.Random(41)
+    T = bx((-.33, -.9, .84), (.33, .9, .9), color=(.72, .56, .38), bevel=.008)   # top
+    T += legs(-.28, .28, -.84, .84, .84, .07, (.55, .42, .3))
+    T += bx((-.3, -.86, .16), (.3, .86, .19), color=(.62, .48, .33), bevel=0)   # lower shelf
+    T += bx((-.31, -.86, .7), (-.27, .86, .78), color=(.55, .42, .3), bevel=0)   # back rail
+    T += bx((-.335, -.9, .9), (-.315, .9, 1.78), CLOTH, color=(.62, .5, .36), bevel=0)   # pegboard (hardboard)
+    for y in (-.9, .88): T += bx((-.34, y, .9), (-.31, y + .02, 1.8), color=(.5, .38, .26), bevel=0)
+    T += bx((-.34, -.9, 1.78), (-.31, .9, 1.81), color=(.5, .38, .26), bevel=0)
+    F = -.315   # tools hang on the pegboard's face
+    T += bx((F, -.72, 1.12), (F + .03, -.69, 1.42), color=(.6, .42, .26), bevel=0) + bx((F, -.76, 1.42), (F + .035, -.65, 1.46), STEEL, color=(.3, .3, .32), bevel=.005)   # hammer
+    saw = prism('saw', [(-.3, 1.05), (-.3, 1.5), (-.12, 1.5), (-.12, 1.38)], 0, .004)   # handsaw blade (x, z outline across y)
+    saw.matrix_world = Matrix.Translation((F + .01, 0, 0)) @ Matrix.Rotation(math.pi / 2, 4, 'Z')
+    T += part(saw, uv_flat('kitm', 'galv'), 'kitm', color=(.75, .75, .74), smooth=10)
+    T += bx((F, -.14, 1.42), (F + .03, -.02, 1.56), color=(.55, .25, .15), bevel=.01)   # its handle
+    for k, L in enumerate((.3, .25, .2, .16)): T += bx((F, .1 + k * .07, 1.5 - L), (F + .012, .125 + k * .07, 1.5), STEEL, color=(.62, .63, .64), bevel=0)   # spanners
+    for k in range(3):
+        y = .45 + k * .06
+        T += rodp((F + .02, y, 1.22), (F + .02, y, 1.36), .006, 4, color=(.7, .7, .7)) + rodp((F + .02, y, 1.36), (F + .02, y, 1.46), .014, 6, rg=WOOD, color=((.8, .2, .1), (.9, .7, .1), (.2, .3, .6))[k])
+    T += ring(.17, .022, (F + .04, .68, 1.38), 'x', 16, 5, ('kit', 'burlap'), color=(.3, .45, .25))   # a coil of hose
+    T += bx((.18, .55, .9), (.36, .74, 1.0), STEEL, color=(.25, .32, .45), bevel=.01) + bx((.36, .58, .92), (.4, .71, 1.0), STEEL, color=(.25, .32, .45), bevel=.005)   # vice
+    T += rodp((.4, .645, .95), (.5, .645, .95), .012, 6, color=(.6, .6, .6)) + rodp((.5, .58, .95), (.5, .71, .95), .008, 4, color=(.6, .6, .6))
+    T += bx((-.1, -.5, .9), (.15, -.47, .93), color=(.8, .65, .45), bevel=0) + bx((-.05, -.3, .9), (.22, -.25, .95), color=(.78, .62, .42), bevel=0)   # offcuts
+    T += bx((.02, .05, .9), (.05, .32, .93), color=(.6, .42, .26), bevel=0) + bx((.0, .28, .9), (.07, .36, .95), STEEL, color=(.3, .3, .32), bevel=.005)   # a hammer left out
+    T += tin((-.1, .2, .9), .06, .1, r) + tin((-.18, -.05, .9), .05, .14, r)
+    T += bx((-.15, -.7, .19), (.15, -.2, .4), STEEL, color=(.72, .16, .12), bevel=.01) + rodp((0, -.62, .43), (0, -.28, .43), .01, 5, color=(.2, .2, .2))   # toolbox
+    for y in (.1, .3, .5, .66): T += tin((r.uniform(-.1, .1), y, .19), .08, .12, r)
+    return T
+
+def k_shelf():   # steel shelving, 1.0 along y, .4 deep, 1.8 high, stocked (front +x)
+    import random as _r; r = _r.Random(57); c = (.5, .55, .5)
+    T = []
+    for x in (-.2, .17):
+        for y in (-.5, .47): T += bx((x, y, 0), (x + .03, y + .03, 1.82), STEEL, color=c, bevel=0)
+    for z in (.08, .52, .96, 1.4, 1.8): T += bx((-.2, -.5, z), (.2, .5, z + .025), STEEL, color=(.6, .62, .6), bevel=0)
+    for z in (.105, .545, .985, 1.425):
+        y = -.46
+        while y < .4:
+            k = r.random()
+            if k < .15: y += r.uniform(.08, .2); continue
+            if k < .55:   # paint tins
+                rad = r.uniform(.07, .09); T += tin((r.uniform(-.06, .04), y + rad, z), rad, r.uniform(.1, .17), r); y += 2 * rad + .02
+            elif k < .75:   # a carton
+                w = r.uniform(.18, .3); T += bx((-.17, y, z), (.15, y + w, z + r.uniform(.15, .3)), ('kit', 'cardboard'), bevel=.005); y += w + .02
+            elif k < .9 and z < .2:   # a jerrycan on the bottom shelf
+                T += jerry((0, y + .09, z), r.choice(((.7, .15, .1), (.3, .4, .22)))); y += .2
+            else:   # jars
+                for j in range(r.randrange(2, 4)):
+                    ob = lathe('jar', [(0, 0), (.035, 0), (.037, .1), (.025, .12), (.025, .135), (0, .135)], 8); ob.location = (r.uniform(-.08, .08), y + .04, z)
+                    T += part(ob, uv_flat('kitm', 'galv'), 'kitm', color=r.choice(((.55, .45, .25), (.4, .3, .2), (.7, .7, .62))), smooth=50); y += .08
+                y += .03
+    return T
+
+def jerry(o=(0, 0, 0), color=None):   # a 20 l jerrycan, .34 long (x), .17 wide, .47 high
+    o = Vector(o); tinted = color is None; color = color or WHITE
+    T = bx(o + Vector((-.17, -.085, 0)), o + Vector((.17, .085, .42)), STEEL, color=color, tinted=tinted, bevel=.02, seg=2, smooth=40)
+    for y in (-.088, .078): T += bx(o + Vector((-.13, y, .08)), o + Vector((.13, y + .01, .34)), STEEL, color=color, tinted=tinted, bevel=.008)   # pressed panels
+    T += bx(o + Vector((-.175, -.09, .2)), o + Vector((.175, .09, .212)), STEEL, color=color, tinted=tinted, bevel=0)   # weld seam
+    for x in (-.11, -.02, .07): T += bx(o + Vector((x, -.015, .42)), o + Vector((x + .025, .015, .48)), STEEL, color=color, tinted=tinted, bevel=0)
+    T += bx(o + Vector((-.12, -.012, .47)), o + Vector((.1, .012, .49)), STEEL, color=color, tinted=tinted, bevel=.004)   # handle bar
+    return T + rodp(o + Vector((.12, 0, .4)), o + Vector((.15, 0, .47)), .025, 8, color=(.2, .2, .2))   # spout
+
+def k_jerrycan(): return jerry()
+
+def k_sack(seed=0):   # a tied burlap feed sack, about .7 high
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=10, ring_count=8, radius=1)
+    ob = bpy.context.active_object; LIVE.append(ob)
+    for v in ob.data.vertices:
+        z = (v.co.z + 1) / 2; k = 1 - .55 * max(0, z - .7) / .3   # pinched towards the neck
+        v.co = Vector((v.co.x * .26 * k, v.co.y * .2 * k, max(0, z * .66 - .02)))
+    displace(ob, .04, 3.5, seed, keep_floor=True)
+    T = part(ob, uv_box({'side': ('kit', 'burlap'), 'top': ('kit', 'burlap')}, Vector((-.26, -.2, 0)), Vector((.26, .2, .66))), 'kit', color=(.92, .82, .64), smooth=70)
+    return T + part(lathe('neck', [(.07, .6), (.03, .66), (.06, .74), (0, .77)], 7), uv_flat('kit', 'burlap'), 'kit', color=(.9, .8, .6), smooth=60)
+
+def k_mower():   # a push lawnmower, deck at the origin, handle out to -x
+    T = []; ob = lathe('deck', [(0, .1), (.27, .1), (.28, .14), (.24, .2), (0, .22)], 16)
+    T += part(ob, uv_flat('kitm', 'steel'), 'kitm', tinted=True, smooth=40)
+    for x in (-.2, .2):
+        for y in (-.29, .29): T += disc(.09, .045, (x, y, .09), 'y', 12, ('kit', 'tread'), color=(.25, .25, .25)) + disc(.04, .05, (x, y, .09), 'y', 8, color=(.7, .7, .7))
+    T += bx((-.1, -.11, .2), (.12, .11, .4), STEEL, color=(.18, .18, .19), bevel=.02, seg=2) + bx((-.05, -.07, .4), (.08, .07, .46), STEEL, color=(.55, .55, .55), bevel=.02)   # engine
+    T += disc(.03, .03, (.07, -.06, .475), 'z', 8, color=(.1, .1, .1))
+    for y in (-.2, .2): T += rodp((-.22, y, .18), (-.78, y * 1.1, .95), .014, 6, color=(.2, .2, .2))
+    T += rodp((-.78, -.24, .95), (-.78, .24, .95), .018, 6, color=(.15, .15, .15))
+    T += bx((-.62, -.19, .1), (-.26, .19, .45), CLOTH, color=(.35, .4, .3), bevel=.04, seg=2, smooth=50)   # grass box
+    return T
+
+def k_bike():   # a bicycle in the x-z plane (wheels' axles along y), front at +x
+    T = []; F = (.25, .35, .55)
+    for x in (-.52, .52):
+        T += ring(.33, .022, (x, 0, .355), 'y', 22, 6, ('kit', 'tread'), color=(.3, .3, .3))
+        T += ring(.305, .008, (x, 0, .355), 'y', 22, 4, STEEL, color=(.7, .7, .7))
+        T += disc(.025, .1, (x, 0, .355), 'y', 8, color=(.6, .6, .6))
+        for k in range(8):
+            a = TAU * k / 8; T += rodp((x, (-.04 if k % 2 else .04), .355), (x + .3 * math.cos(a), 0, .355 + .3 * math.sin(a)), .003, 3, color=(.7, .7, .7))
+    BB, ST, HT, HB, RH, FH = (-.05, 0, .3), (-.22, 0, .86), (.38, 0, .88), (.44, 0, .7), (-.52, 0, .355), (.52, 0, .355)
+    for a, b in ((BB, ST), (ST, HT), (BB, HB), (HT, HB)): T += rodp(a, b, .018, 6, color=F, tinted=True)
+    for y in (-.05, .05):
+        T += rodp(BB, (RH[0], y, RH[2]), .011, 5, color=F, tinted=True) + rodp((ST[0] + .02, 0, ST[2] - .05), (RH[0], y, RH[2]), .009, 5, color=F, tinted=True)
+        T += rodp(HB, (FH[0], y, FH[2]), .012, 5, color=F, tinted=True)
+    T += rodp(HT, (.36, 0, 1.0), .012, 6, color=(.6, .6, .6)) + rodp((.36, -.27, 1.0), (.36, .27, 1.0), .012, 6, color=(.6, .6, .6))
+    for y in (-.27, .2): T += rodp((.36, y, 1.0), (.36, y + .07, 1.0), .017, 6, rg=('kit', 'tread'), color=(.15, .15, .15))   # grips
+    T += rodp(ST, (-.25, 0, .93), .012, 6, color=(.6, .6, .6)) + bx((-.36, -.07, .93), (-.12, .07, .98), CLOTH, color=(.12, .1, .09), bevel=.02, seg=2, smooth=60)   # saddle
+    T += disc(.1, .008, (BB[0], .05, BB[2]), 'y', 16, color=(.55, .55, .55))   # chainring
+    T += rodp((BB[0], .06, BB[2]), (BB[0] + .1, .07, BB[2] - .14), .01, 5, color=(.5, .5, .5)) + bx((BB[0] + .06, .07, BB[2] - .16), (BB[0] + .14, .17, BB[2] - .13), STEEL, color=(.15, .15, .15), bevel=0)
+    T += bx((-.75, -.08, .62), (-.45, .08, .64), STEEL, color=(.5, .5, .5), bevel=0)   # rack
+    return T
+
+def k_gardentools():   # a spade, a rake and a broom leaning on a wall at local x = 0 (they stand out to +x)
+    T = []
+    for y, top, bot in ((-.25, (.04, -.25, 1.35), (.34, -.2, .2)), (0, (.04, 0, 1.55), (.3, .02, .02)), (.25, (.04, .25, 1.3), (.36, .3, .12))):
+        T += rodp(bot, top, .016, 6, rg=WOOD, color=(.65, .5, .33))
+    T += bx((.29, -.32, 0), (.39, -.08, .22), STEEL, color=(.45, .45, .45), bevel=.01)   # spade blade
+    T += bx((.0, -.15, 1.55), (.06, .15, 1.6), STEEL, color=(.35, .35, .35), bevel=0)   # rake head
+    for k in range(9): T += bx((.06, -.14 + k * .035, 1.56), (.12, -.13 + k * .035, 1.58), STEEL, color=(.35, .35, .35), bevel=0)
+    T += bx((.28, .16, 0), (.42, .44, .12), ('kit', 'straw'), color=(.8, .65, .4), bevel=.01)   # broom head
+    return T
+
+def k_desk():   # a steel office desk, 1.5 along y, the drawers on the +y side; a phone, papers, a lamp, a bin
+    import random as _r; r = _r.Random(67); c = (.55, .58, .52)
+    T = bx((-.375, -.75, .72), (.375, .75, .76), STEEL, color=(.5, .44, .34), bevel=.006)   # a lino top
+    T += bx((-.37, .33, 0), (.35, .73, .72), STEEL, color=c, tinted=True, bevel=.005) + bx((-.37, -.73, 0), (.35, -.7, .72), STEEL, color=c, tinted=True, bevel=0)
+    T += bx((-.37, -.7, .3), (-.34, .33, .72), STEEL, color=c, tinted=True, bevel=0)   # modesty panel
+    for z0, z1 in ((.04, .3), (.32, .5), (.52, .7)):
+        T += bx((.35, .35, z0), (.365, .71, z1), STEEL, color=c, tinted=True, bevel=.004) + bx((.365, .48, z1 - .08), (.38, .58, z1 - .05), STEEL, color=(.7, .7, .7), bevel=0)
+    T += bx((.2, -.7, .62), (.36, .33, .72), STEEL, color=c, tinted=True, bevel=.004)   # the middle drawer
+    # on the top: a telephone, a stack of papers, a ledger, a lamp, a mug
+    T += bx((-.15, .3, .76), (.05, .52, .82), STEEL, color=(.12, .12, .12), bevel=.02, seg=2) + bx((-.11, .3, .83), (-.06, .52, .86), STEEL, color=(.12, .12, .12), bevel=.015, seg=2)
+    for k in range(6): T += bx((.0 + r.uniform(-.01, .01), -.3 + r.uniform(-.01, .01), .76 + k * .006), (.3, -.08, .762 + k * .006), CLOTH, color=(.95, .93, .87), bevel=0)
+    T += bx((-.05, -.62, .76), (.25, -.42, .8), CLOTH, color=(.2, .25, .4), bevel=.005)   # ledger
+    T += disc(.07, .02, (-.25, -.55, .77), 'z', 12, color=(.15, .2, .15)) + rodp((-.25, -.55, .78), (-.15, -.5, 1.05), .008, 5, color=(.15, .2, .15))
+    T += rodp((-.15, -.5, 1.05), (.0, -.45, .98), .008, 5, color=(.15, .2, .15))
+    sh = lathe('shade', [(0, .1), (.03, .1), (.09, 0), (.088, -.005), (.028, .09), (0, .09)], 12); sh.matrix_world = Matrix.Translation((.02, -.44, .9)) @ Matrix.Rotation(-.4, 4, 'Y')
+    T += part(sh, uv_flat('kitm', 'steel'), 'kitm', color=(.2, .3, .22), smooth=50)
+    mug = lathe('mug', [(0, 0), (.04, 0), (.042, .09), (.036, .09), (.034, .01), (0, .01)], 10); mug.location = (.2, .05, .76)
+    T += part(mug, uv_flat('kit', 'canvas'), 'kit', color=(.9, .88, .8), smooth=50)
+    bin_ = lathe('bin', [(0, 0), (.13, 0), (.15, .32), (.14, .32), (.12, .015), (0, .015)], 12); bin_.location = (.1, -.95, 0)
+    T += part(bin_, uv_flat('kitm', 'galv'), 'kitm', color=(.5, .52, .5), smooth=50)
+    for k in range(3): T += bx((.05 + k * .04, -1.0 + k * .03, .32 - k * .02), (.12 + k * .04, -.92 + k * .03, .36 - k * .02), CLOTH, color=(.92, .9, .85), bevel=.015)   # crumpled paper
+    return T
+
+def k_ochair():   # a swivel office chair (front +x)
+    T = []
+    for k in range(5):
+        a = TAU * k / 5 + .3; e = (.3 * math.cos(a), .3 * math.sin(a), .05)
+        T += rodp((0, 0, .08), e, .018, 5, color=(.15, .15, .15)) + disc(.03, .025, (e[0], e[1], .03), 'y', 8, color=(.1, .1, .1))
+    T += rodp((0, 0, .06), (0, 0, .43), .028, 8, color=(.5, .5, .5))
+    T += bx((-.22, -.23, .43), (.25, .23, .52), CLOTH, tinted=True, bevel=.035, seg=2, smooth=50)
+    T += rodp((-.12, 0, .45), (-.27, 0, .62), .02, 6, color=(.15, .15, .15))
+    T += bx((-.3, -.21, .6), (-.22, .21, 1.02), CLOTH, tinted=True, bevel=.035, seg=2, smooth=50)
+    for y in (-.25, .25): T += rodp((-.05, y * .9, .52), (-.05, y, .66), .012, 5, color=(.15, .15, .15)) + bx((-.18, y - .03, .66), (.12, y + .03, .69), STEEL, color=(.12, .12, .12), bevel=.01)
+    return T
+
+def k_filing(opened=False):   # a 4-drawer filing cabinet, .62 deep (x), .47 wide; opened: the 2nd drawer pulled out
+    c = (.62, .64, .58); T = []
+    T += bx((-.31, -.235, 0), (.29, .235, 1.32), STEEL, color=c, tinted=True, bevel=.006)
+    for k in range(4):
+        z0 = .04 + k * .32; dx = .32 if (opened and k == 2) else 0
+        T += bx((.29 + dx, -.225, z0), (.31 + dx, .225, z0 + .3), STEEL, color=c, tinted=True, bevel=.006)
+        T += bx((.31 + dx, -.06, z0 + .19), (.33 + dx, .06, z0 + .22), STEEL, color=(.75, .75, .72), bevel=0)   # handle
+        T += bx((.31 + dx, -.04, z0 + .23), (.312 + dx, .04, z0 + .27), CLOTH, color=(.95, .93, .85), bevel=0)   # label card
+        if dx:   # the open drawer's sides and the folders in it
+            for y in (-.225, .205): T += bx((-.02 + dx, y, z0 + .02), (.29 + dx, y + .02, z0 + .26), STEEL, color=c, tinted=True, bevel=0)
+            for j in range(9): T += bx((.0 + dx + j * .03, -.2, z0 + .03), (.012 + dx + j * .03, .2, z0 + .27 + .02 * (j % 3)), ('kit', 'cardboard'), color=(.95, .82, .6), bevel=0)
+    return T
+
+def k_board():   # a cork noticeboard, 1.2 x .9, back at local x = -.03, its face at 0; bottom edge at z 0
+    import random as _r; r = _r.Random(73)
+    T = bx((-.03, -.6, 0), (0, .6, .9), ('kit', 'burlap'), color=(.85, .6, .38), bevel=0)   # cork
+    for y0, y1, z0, z1 in ((-.62, .62, -.02, .02), (-.62, .62, .88, .92), (-.62, -.58, 0, .9), (.58, .62, 0, .9)): T += bx((-.03, y0, z0), (.012, y1, z1), color=(.5, .36, .24), bevel=0)
+    for y0, z0, w, h, rg, col in ((-.52, .45, .26, .36, ('kit', 'poster'), WHITE), (.05, .5, .3, .34, ('kit', 'poster2'), WHITE), (-.2, .1, .2, .28, CLOTH, (.95, .94, .88)),
+                                   (-.48, .08, .22, .3, CLOTH, (.93, .9, .7)), (.1, .08, .21, .29, CLOTH, (.95, .94, .9)), (.38, .32, .16, .22, CLOTH, (.8, .9, .75)), (.38, .06, .16, .2, CLOTH, (.95, .8, .8))):
+        T += bx((0, y0, z0), (.003, y0 + w, z0 + h), CLOTH if rg == CLOTH else rg, front=rg, color=col, bevel=0)
+        T += bx((.003, y0 + w / 2 - .008, z0 + h - .03), (.014, y0 + w / 2 + .008, z0 + h - .014), STEEL, color=r.choice(((.8, .1, .1), (.1, .3, .8), (.9, .8, .1))), bevel=0)
+    return T
+
+def k_clipboard():   # hangs on a nail: back at local x 0, face +x
+    T = bx((0, -.12, 0), (.008, .12, .33), ('kit', 'cardboard'), color=(.55, .4, .25), bevel=0)
+    T += bx((.008, -.105, .02), (.011, .105, .29), CLOTH, color=(.95, .94, .9), bevel=0) + bx((.008, -.06, .28), (.025, .06, .32), STEEL, color=(.7, .7, .7), bevel=.004)
+    return T
+
+def k_teatable():   # a small table (.45 deep, .6 wide) with a kettle, mugs, a coffee tin and a jar
+    import random as _r; r = _r.Random(79)
+    T = bx((-.225, -.3, .7), (.225, .3, .74), color=(.6, .45, .3), bevel=.006) + legs(-.19, .19, -.26, .26, .7, .04)
+    T += bx((-.2, -.27, .2), (.2, .27, .22), color=(.55, .42, .28), bevel=0)
+    k = lathe('kettle', [(0, 0), (.09, 0), (.1, .02), (.1, .14), (.07, .19), (.03, .2), (.03, .215), (0, .215)], 14); k.location = (0, -.12, .74)
+    T += part(k, uv_flat('kitm', 'steel'), 'kitm', color=(.78, .78, .76), smooth=50)
+    T += rodp((.08, -.12, .8), (.16, -.12, .9), .014, 6, color=(.78, .78, .76))   # spout
+    T += rodp((-.06, -.12, .93), (-.09, -.12, .86), .01, 5, color=(.1, .1, .1)) + rodp((-.06, -.12, .93), (.03, -.12, .955), .012, 5, color=(.1, .1, .1))
+    for y, cc in ((.08, (.9, .88, .8)), (.2, (.3, .4, .6))):
+        m = lathe('mug', [(0, 0), (.04, 0), (.042, .09), (.036, .09), (.034, .01), (0, .01)], 10); m.location = (r.uniform(-.08, .08), y, .74)
+        T += part(m, uv_flat('kit', 'canvas'), 'kit', color=cc, smooth=50)
+    T += tin((-.12, .14, .74), .055, .13, r) + tin((.12, .2, .22), .07, .1, r)
+    return T
+
+def k_cot():   # an army camp bed, 1.9 along x, .66 wide, a folded blanket at the foot (+x)
+    T = []
+    for y in (-.33, .33): T += rodp((-.95, y, .4), (.95, y, .4), .018, 6, rg=WOOD, color=(.55, .45, .3))
+    for x in (-.85, 0, .85):
+        T += rodp((x, -.33, .4), (x, .3, 0), .012, 5, color=(.35, .38, .3)) + rodp((x, .33, .4), (x, -.3, 0), .012, 5, color=(.35, .38, .3))
+    T += bx((-.95, -.33, .38), (.95, .33, .42), CLOTH, tinted=True, bevel=.01, smooth=40)
+    T += bx((.4, -.31, .42), (.88, .31, .52), CLOTH, color=(.45, .43, .4), bevel=.03, seg=2, smooth=60)   # blanket
+    return T + bx((-.92, -.24, .42), (-.62, .24, .53), CLOTH, color=(.85, .84, .78), bevel=.04, seg=2, smooth=70)   # pillow
+
 def build():
     """Every kit, keyed by name. Takes a few seconds."""
     K = {}
@@ -557,5 +794,7 @@ def build():
     for i in range(2): K['rubble%d' % i] = k_rubble(i)
     K['cans'] = k_cans()
     for n in ('table', 'chair', 'sofa', 'bed', 'counter', 'fridge', 'stove', 'bookcase', 'wardrobe', 'tv', 'rug', 'gondola', 'cooler', 'rack'): K[n] = globals()['k_' + n]()
+    for n in ('bench', 'shelf', 'jerrycan', 'mower', 'bike', 'gardentools', 'desk', 'ochair', 'board', 'clipboard', 'teatable', 'cot'): K[n] = globals()['k_' + n]()
+    K['filing'] = k_filing(); K['filing_open'] = k_filing(True); K['sack0'] = k_sack(2); K['sack1'] = k_sack(7)
     clear()
     return K

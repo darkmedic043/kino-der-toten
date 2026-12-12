@@ -85,7 +85,7 @@
       ],
       "defaultMode": "shelter",
       "dir": "mods/maps/fallow/",
-      "model": "fallow.glb?v=7",
+      "model": "fallow.glb?v=8",
       "scale": 39.37,
       "background": "#8f9ba3",
       "exposure": 0.72,
