@@ -20,6 +20,12 @@ export const SPECIALS={
 export const SPIT={range:640,near:120,every:2.6,windup:.55,fly:.75,dmg:80};
 export const SLAM={every:7,r:180,piece:260,wind:.9,player:45,pieceDmg:240};
 export const BOSS={at:18,speed:52,hp:18,hpPer:12,final:1.6,cache:{parts:25,scrap:40},flee:200};
+// a map with a boss of its own brings it on boss nights instead of the Wrecker (it hunts the team with its own AI: the
+// night's zombies keep the Core busy); kino.shelterBoss = {name, spawn(at)=>enemy, hp, perPlayer} lets any map add one
+export const MAP_BOSSES=[
+  {name:'Mangler',has:K=>K.gorod?.spawn&&K.gorodKrovi,spawn:(K,at)=>K.gorod.spawn('raz',{at,count:true}),hp:2.5,perPlayer:0},   // its own health already grows 15% a player
+  {name:'Panzersoldat',has:K=>K.castle?.panzer?.spawn,spawn:(K,at)=>K.castle.panzer.spawn(at),hp:2.5,perPlayer:.3},
+];
 const CLIMB=new Set(['wall','half','barricade','gate']),TURRETS=new Set(['turret','twin','heavy']),ZR=15;
 
 export function installSpecials(api,S,ctx){
@@ -39,7 +45,7 @@ export function installSpecials(api,S,ctx){
     if(cur){old?.stop();z.rig.current=null;z.rig.play('walk');}
   }
   function look(z,type){
-    const D=SPECIALS[type];if(!D||!z)return;z.shSpec=type;
+    const D=SPECIALS[type];if(!D||!z)return;z.shSpec=type;if(z.kind&&z.kind!=='zombie')return;   // a map's own boss keeps its size
     z.root.scale.setScalar(D.scale);const s=D.scale;z.hit={head:10*s,r:18*s,h:58*s};
     regait(z);
   }
@@ -119,13 +125,27 @@ export function installSpecials(api,S,ctx){
     let at=null;if(!ch.length)for(let i=0;i<8&&!at;i++){const a=Math.random()*Math.PI*2,r=1600;at=world.closest(core.clone().add(new THREE.Vector3(Math.cos(a)*r,0,Math.sin(a)*r)),{x:200,y:300,z:200});}   // no spawn points at all (a map without them): a navmesh point well out
     if(!ch.length&&!at)return null;
     const far=ch.map(b=>({b,d:(b.outside??b.inside??core).distanceTo(core)})).sort((a,b)=>b.d-a.d);
-    const fin=finalNight(S.night|0);session.total++;quiet=true;let z;
-    try{z=far.length?enemies.spawn(null,far[Math.floor(Math.random()*Math.min(2,far.length))].b,'zombie'):enemies.spawn(at,null,'zombie');}finally{quiet=false;}
+    const fin=finalNight(S.night|0),pick=far.length?far[Math.floor(Math.random()*Math.min(2,far.length))].b:null;
+    const mb=mapBoss();if(mb){const z=spawnMapBoss(mb,pick?(pick.outside??pick.inside):at,fin);if(z)return z;}   // falls back to the Wrecker
+    session.total++;quiet=true;let z;
+    try{z=pick?enemies.spawn(null,pick,'zombie'):enemies.spawn(at,null,'zombie');}finally{quiet=false;}
     if(!z){session.total--;return null;}
     look(z,'boss');z.shFinal=fin;z.health=Math.round(z.health*(BOSS.hp+BOSS.hpPer*players())*(fin?BOSS.final:1));z.maxHealth=z.health;
     z.speed=BOSS.speed;regait(z);z.slamT=SLAM.every*.6;z.noDeathPhysics=false;
-    S.boss=z;bossT=0;stats.bosses++;
+    S.boss=z;z.shName='Wrecker';bossT=0;stats.bosses++;
     const msg=fin?'The last night · a Wrecker is coming for the Core':'A Wrecker is coming for the Core';
+    toast(msg,5);audio?.play?.('round',.8);send('all',{a:'spfx',k:'boss',msg});
+    return z;
+  }
+  function mapBoss(){const own=K.shelterBoss;if(own?.spawn)return {hp:1,perPlayer:0,...own,spawn:(K,at)=>own.spawn(at)};return MAP_BOSSES.find(b=>{try{return b.has(K);}catch{return false;}})??null;}
+  function spawnMapBoss(mb,at,fin){
+    if(!at)return null;let z=null;try{z=mb.spawn(K,at.clone());}catch(e){console.warn('[shelter] map boss',mb.name,e);}
+    if(!z||!enemies.list.includes(z))return null;
+    const k=(mb.hp??1)*(1+(mb.perPlayer??0)*(players()-1))*(fin?BOSS.final:1);
+    for(const f of ['health','maxHealth','face','cap'])if(typeof z[f]==='number')z[f]=Math.round(z[f]*k);   // the Panzer's face plate and helmet, the Mangler's armour pools: the same share of the new health
+    if(z.pools)for(const f in z.pools)z.pools[f]*=k;
+    z.shSpec='boss';z.shMap=true;z.shName=mb.name;z.shFinal=fin;S.boss=z;bossT=0;stats.bosses++;stats.mapBoss=mb.name;
+    const msg=(fin?'The last night · ':'')+`The ${mb.name} is hunting the team`;
     toast(msg,5);audio?.play?.('round',.8);send('all',{a:'spfx',k:'boss',msg});
     return z;
   }
@@ -154,7 +174,7 @@ export function installSpecials(api,S,ctx){
     const show=warmBar||(!!z&&!S.done);bar.style.display=show?'block':'none';if(!show){lastW=-1;return;}
     const max=S.client?(guestMax||z?.maxHealth||1):(z?.maxHealth||1),w=warmBar?.6:Math.max(0,Math.min(1,(z?.health??0)/max));
     if(Math.abs(w-lastW)>.004){lastW=w;fill.style.width=(w*100).toFixed(1)+'%';}
-    const name=(z?.shFinal?'THE LAST ':'')+'WRECKER';if(label.textContent!==name)label.textContent=name;
+    const name=((z?.shFinal?'THE LAST ':'')+(z?.shName??'Wrecker')).toUpperCase();if(label.textContent!==name)label.textContent=name;
   }
   host.on('warmHud',on=>{warmBar=!!on;paintBar();});
 
@@ -166,7 +186,7 @@ export function installSpecials(api,S,ctx){
     if(z.shSpec==='boss'){
       if(S.boss===z)S.boss=null;lastBoss=z;if(z.shFled)return;
       const k=z.shFinal?2:1,got={};for(const [m,n] of Object.entries(BOSS.cache)){S.mats[m]=(S.mats[m]|0)+n*k;got[m]=n*k;}stats.cache++;
-      const msg=`The Wrecker is down · its cache at the Core: ${got.parts} Parts, ${got.scrap} Scrap`;toast(msg,5);send('all',{a:'spfx',k:'bossDown',msg});
+      const msg=`The ${z.shName??'Wrecker'} is down · its cache at the Core: ${got.parts} Parts, ${got.scrap} Scrap`;toast(msg,5);send('all',{a:'spfx',k:'bossDown',msg});
       host.emit('shelterBoss',{dead:true,final:!!z.shFinal});ctx.paint?.();return;
     }
     S.mats.parts=(S.mats.parts|0)+2;ctx.paint?.();
@@ -184,8 +204,10 @@ export function installSpecials(api,S,ctx){
     if(z){
       if(z.state==='dead'||!enemies.list.includes(z)){S.boss=null;}
       else{
-        if((bossT+=dt)>(S.nightCap?.(S.night)??240)+BOSS.flee){z.shFled=true;toast('The Wrecker fell back into the dark',4);enemies.hurt(z,z.health+1,false,false,'shelter',false);}   // never a night that cannot end
-        else if(!z.ai&&(z.state==='chase'||z.state==='attack')&&(z.slamT-=dt)<=0){   // attack too: at a wall it bashes it the whole time
+        if(z.shFled||(bossT+=dt)>(S.nightCap?.(S.night)??240)+BOSS.flee){   // never a night that cannot end
+          if(!z.shFled){z.shFled=true;toast(`The ${z.shName??'Wrecker'} fell back into the dark`,4);}
+          z.health=Math.min(z.health,1);enemies.hurt(z,1e9,false,false,'explosion',false);}   // past a map boss's armour (the Mangler's plates take 90%; the Panzer takes nothing while it flies): every frame until it is gone
+        else if(!z.shMap&&!z.ai&&(z.state==='chase'||z.state==='attack')&&(z.slamT-=dt)<=0){   // attack too: at a wall it bashes it the whole time
           const pos=z.root.position,near=nearPlayer(z,SLAM.r+30)||S.pieces.some(p=>p.box.distanceToPoint(pos)<SLAM.r*.6);
           if(near){z.slamT=SLAM.every;slam(z);}else z.slamT=.5;
         }
@@ -198,10 +220,10 @@ export function installSpecials(api,S,ctx){
   host.on('reset',()=>{plan=false;S.boss=null;globs.length=0;guestMax=0;lastW=-1;bar.style.display='none';for(const k in stats)if(typeof stats[k]==='object')stats[k]={};else stats[k]=0;});
 
   // ---- co-op: the host's list, the guest's look ---------------------------------------------------------------------------
-  const list=()=>enemies.list.filter(z=>z.shSpec&&z.state!=='dead').map(z=>z.shSpec==='boss'?[z.id,'boss',z.maxHealth|0,z.shFinal?1:0]:[z.id,z.shSpec]);
+  const list=()=>enemies.list.filter(z=>z.shSpec&&z.state!=='dead').map(z=>z.shSpec==='boss'?[z.id,'boss',z.maxHealth|0,z.shFinal?1:0,z.shName??'Wrecker']:[z.id,z.shSpec]);
   function apply(sp){
-    for(const [id,type,max,fin] of sp){const z=enemies.list.find(q=>q.id===id);if(!z)continue;
-      if(z.shSpec!==type)look(z,type);if(type==='boss'){guestMax=max||guestMax;z.shFinal=!!fin;}}
+    for(const [id,type,max,fin,name] of sp){const z=enemies.list.find(q=>q.id===id);if(!z)continue;
+      if(z.shSpec!==type)look(z,type);if(type==='boss'){guestMax=max||guestMax;z.shFinal=!!fin;if(name)z.shName=name;}}
   }
   function fx(m){
     if(m.k==='spit'){glob(new THREE.Vector3(...m.f),new THREE.Vector3(...m.to),null);return;}

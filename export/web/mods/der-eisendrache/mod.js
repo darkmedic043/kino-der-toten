@@ -97,6 +97,7 @@ export default async function setup(api) {
   await pap?.ready;   // the map's own Pack-a-Punch machine
   await powerSwitch?.ready;   // and its power switch
   await clockWall?.ready;   // and the clock tower's breakable wall
+  await panzer?.ready;   // the Panzer's warm copy (host.warmObjects)
   await bow?.ready;   // the dragon heads join the scene while the map loads (added mid-game, they whited out the frame at times)
   await look;   // the light bake and its lights: before the engine batches the map and compiles its shaders (see setupLook)
   sync.ready();   // a guest catches up on the game's events so far
@@ -1070,7 +1071,11 @@ function setupPanzer(api) {
     const [body, barrel, face, cap, index] = await Promise.all(['c_zom_mech_body', 'c_zom_mech_gun_barrel', 'c_zom_mech_faceplate', 'c_zom_mech_powersupply_cap'].map(n => loadModel(PZ_DIR + n + '.glb').catch(() => null)).concat(fetch(PZ_DIR + 'anims.json').then(r => r.json()).catch(() => null)));
     if (!body || !index) return null;
     await Promise.all(Object.keys(index).map(async k => { A[k] = await loadAnimation(PZ_DIR + 'anims/' + k + '.json').catch(() => null); }));
-    assets = { body, barrel, face, cap, index }; return assets;
+    assets = { body, barrel, face, cap, index };
+    const w = new THREE.Group(), wb = cloneSkinned(body); w.add(wb); if (barrel) attachPart(wb, cloneSkinned(barrel), 'j_elbow_le');   // drawn once while loading: its first drop-in compiled 2 programs mid-round (2026-12-12)
+    for (const m of [face, cap]) if (m) w.add(cloneSkinned(m));   // the debris launch() throws
+    w.traverse(o => { if (o.isMesh) o.frustumCulled = false; }); w.scale.setScalar(.001); host.warmObjects?.push(w);
+    return assets;
   })();
   const st = { next: 12, list: [] };
   const V = () => new THREE.Vector3();
