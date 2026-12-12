@@ -12,7 +12,7 @@ const V=(x,y,z)=>new THREE.Vector3(x,y,z);
 export function siteTools(api){   // the checks a Core spot must pass, shared by shelterSite and the team placement (place.js)
   const world=api.world;if(!world?.query||!world.closest)return null;   // Kino and Moon: the old preview at the spawn
   const sp=world.spawn?.position??V(0,0,0),start=world.closest(sp,{x:120,y:220,z:120});if(!start)return null;
-  const bars=(world.barriers??[]).flatMap(b=>[b.inside,b.outside].filter(Boolean));
+  const bars=(world.windows??world.barriers??[]).flatMap(b=>[b.inside,b.outside].filter(Boolean));
   const spots=(world.interactions??[]).filter(e=>e.kind!=='door'&&!e.shelterDoor).map(e=>e.position?.isVector3?e.position:e.position?V(...e.position):null).filter(Boolean);
   const down=V(0,-1,0),ray=new THREE.Ray();
   const hitDist=(o,d,far)=>{ray.origin.copy(o);ray.direction.copy(d);return world.raycast(ray,0,far)?.distance??Infinity;};
@@ -33,6 +33,7 @@ export function siteTools(api){   // the checks a Core spot must pass, shared by
 
 export function shelterSite(api){
   const map=api.map??{};
+  if(api.world?.stayAt&&!api.world.lockArea)api.world.stayAt(map.shelter?.home??'receiving');   // Moon: the game stays in Griffin Station (no teleporter), from Receiving Bay
   if(map.shelter?.core)return map.shelter;
   const T=siteTools(api);if(!T)return null;
   const t0=performance.now(),{world,sp,dirs,reaches}=T;
@@ -69,7 +70,7 @@ export function scrapDoors(api,S,paint){
       hidden:()=>world.isOpen(d,session),
       text:()=>'Open door · '+price(d)+' Scrap'+((S.mats?.scrap|0)<price(d)?' (have '+(S.mats?.scrap|0)+')':''),
       use:()=>{const k=price(d);if((S.mats?.scrap|0)<k){toast(`Needs ${k-(S.mats.scrap|0)} more Scrap`,2);return false;}
-        S.mats.scrap-=k;session.openDoors.add(d.name);world.setDoors(session);audio?.play?.('buy');toast(d.zone?'Door opened · '+d.zone:'Door opened',2);paint?.();return true;}});
+        S.mats.scrap-=k;session.openDoors.add(d.name);if(d.flag)session.flags?.add?.(d.flag);world.setDoors(session);audio?.play?.('buy');toast(d.zone?'Door opened · '+d.zone:'Door opened',2);paint?.();return true;}});
     Object.defineProperty(e,'position',{configurable:true,get(){   // the prompt measures to the door's box, 50 further, as doors do
       const c=cam.position;box.clampPoint(c,near);const dd=near.distanceTo(c);return dd<1e-3?near.clone().setY(near.y+50):c.clone().addScaledVector(near.sub(c).normalize(),dd+50);}});
   }

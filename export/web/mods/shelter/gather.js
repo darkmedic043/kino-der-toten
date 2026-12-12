@@ -52,7 +52,7 @@ export function installGathering(api,S,ctx){
   const root=new THREE.Group();root.name='SHELTER_piles';root.userData.noMerge=true;root.userData.noVisCull=true;scene.add(root);
   const meshes={},hidden=new THREE.Matrix4().makeScale(0,0,0),m4=new THREE.Matrix4(),q=new THREE.Quaternion(),v=new THREE.Vector3();
   const down=new THREE.Vector3(0,-1,0);
-  const floorAt=p=>{const hit=world.raycast?.(new THREE.Ray(new THREE.Vector3(p.x,ctx.ground+90,p.z),down),0,400);return hit?.position?hit.position.y:ctx.ground;};
+  const floorAt=p=>{const hit=world.raycast?.(new THREE.Ray(new THREE.Vector3(p.x,(p.y??ctx.ground)+90,p.z),down),0,400);return hit?.position?hit.position.y:(p.y??ctx.ground);};
 
   // drops (day kills) and dropped packs: a small pool of pickups made at setup
   const dropGeo=new THREE.OctahedronGeometry(6),dropMats={scrap:new THREE.MeshStandardMaterial({color:0x8a7a5a,emissive:0xb08a3a,emissiveIntensity:.9}),
@@ -94,14 +94,21 @@ export function installGathering(api,S,ctx){
   })();
   (host.pending??=[]).push(ready);
 
-  function autoSpots(){   // a map not made for Shelter: spots off the navmesh round the Core, kept apart (step 8 refines this)
-    const out=[],kinds=['scrap','scrap','scrap','crate','scrap','wreck','crate','fuel'];
-    for(let tries=0;tries<400&&out.length<28;tries++){
+  function autoSpots(){   // a map not made for Shelter: spots off the navmesh round the Core, kept apart; about 10 of them reachable with every door shut, since the doors cost Scrap and the team starts with none
+    const kinds=['scrap','scrap','scrap','crate','scrap','wreck','crate','fuel'],home=[],far=[],HOME=10,ALL=28;
+    const box=new THREE.Box3(),add=v=>{if(v&&Number.isFinite(v.x))box.expandByPoint(v);};   // custom maps: inside what the map's spawn, doors, machines and windows span, a guard against navmesh outside the play space (Cheese Cube is a tower: its floors climb to 4,700)
+    add(world.spawn?.position);for(const e of world.interactions??[])if(e.kind&&e.kind!=="custom")add(e.box?.getCenter?e.box.getCenter(new THREE.Vector3()):e.position?.isVector3?e.position:null);for(const b of world.windows??world.barriers??[])add(b.position);
+    box.expandByVector(new THREE.Vector3(500,250,500));
+    const playable=p=>world.playableAt?world.playableAt(p):box.isEmpty()||box.containsPoint(p);   // Kino and Moon: inside a play zone (not the zombies' own spaces)
+    const g=new THREE.Vector3(corePos.x,ctx.ground,corePos.z),reach=p=>{const pa=world.path?.(p,g);return !pa||pa.length>0&&pa.at(-1).distanceTo(g)<60;};
+    for(let tries=0;tries<700&&home.length+far.length<ALL;tries++){
       const a=Math.random()*Math.PI*2,r=300+Math.random()*2200,p=world.closest?.(new THREE.Vector3(corePos.x+Math.cos(a)*r,ctx.ground,corePos.z+Math.sin(a)*r),{x:120,y:400,z:120});
-      if(!p||Math.hypot(p.x-corePos.x,p.z-corePos.z)<250||out.some(o=>o.pos.distanceTo(p)<220))continue;
-      out.push({kind:kinds[out.length%kinds.length],x:p.x,z:p.z,pos:p});
+      if(!p||Math.hypot(p.x-corePos.x,p.z-corePos.z)<250||home.some(o=>o.distanceTo(p)<220)||far.some(o=>o.distanceTo(p)<220))continue;
+      if(!playable(p))continue;
+      if(reach(p)){if(home.length<HOME)home.push(p);else if(far.length<ALL-HOME)far.push(p);}
+      else if(far.length<ALL-Math.max(home.length,HOME)||tries>500)far.push(p);
     }
-    return out;
+    return [...home,...far].slice(0,ALL).map((p,i)=>({kind:kinds[i%kinds.length],x:p.x,z:p.z,pos:p}));
   }
 
   // ---- taking from a pile: a melee swing that lands near one, or the use key -----------------------------------

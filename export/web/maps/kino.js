@@ -6,6 +6,28 @@ import { groupTrip } from '../group-trip.js';
 import { World, zoneNames } from '../world.js';
 import { KinoFeatures } from '../kino-features.js';
 
+// The custom maps' world interface on Kino's BO1 world (2026-12-12), so mods written for custom maps work here too
+// (Shelter's Core site, Scrap doors and team placement): world.spawn, world.isOpen, world.playableAt,
+// world.addInteraction, and the door and perk triggers tagged kind 'door' (door, box) / 'perk' (perk). Positions stay
+// arrays as world.js made them; power, wall buys, box and Pack-a-Punch are left untagged (journal and hd-weapons read
+// those kinds as custom maps' Vector3 entries).
+function adaptWorld(world,spawn,{THREE,vector}){
+  world.spawn={position:vector(spawn.position),yaw:spawn.yaw};
+  world.isOpen=(d,s)=>s.openDoors.has(d.name)||(d.electric&&s.power);
+  world.playableAt=p=>!!world.zoneAt(p.clone().setY(p.y+40));
+  world.addInteraction=def=>{const e={kind:'custom',...def};world.interactions.push(e);return e;};
+  const raycast=world.raycast.bind(world);   // colliders marked shoot stop bullets though they are windows to the navmesh, as on custom maps (Shelter's pieces)
+  world.raycast=(ray,near=0,far=Infinity,windows=false)=>{let hit=raycast(ray,near,far,windows);if(windows)return hit;
+    for(const d of world.dynamic){if(!d.shoot||!d.enabled||!d.collider)continue;const h=d.collider.rayIntersect(ray,near,hit?Math.min(hit.distance,far):far);if(h)hit=h;}return hit;};
+  for(const e of world.interactions){
+    if(e.targetname==='zombie_door'){const d=world.doors.get(e.target);if(!d)continue;
+      let box=null;if(d.parts.length){box=new THREE.Box3();for(const p of d.parts)box.union(p.box);}   // the door itself, as custom maps' door boxes are (the triggers are thin volumes at foot height)
+      if((!box||box.isEmpty())&&e.bounds)box=new THREE.Box3(vector(e.bounds[0]),vector(e.bounds[1]));
+      if(box)Object.assign(e,{kind:'door',door:d.name,box});}
+    else if(e.targetname==='zombie_vending'&&e.script_noteworthy)Object.assign(e,{kind:'perk',perk:e.script_noteworthy});
+  }
+}
+
 export async function createMap(ctx,entry){
   const {THREE,scene,camera,renderer,audio,vector,shop}=ctx;
   // Kino's look: brighter exposure, a light fog, the camera far plane of the theater.
@@ -33,7 +55,8 @@ export async function createMap(ctx,entry){
     async loadData(){return fetch('game-data.json').then(r=>r.json());},
     async loadWorld(progress){
       const world=new World(scene,ctx.data);await world.load(progress);
-      spawn=ctx.data.entities.find(e=>e.targetname==='initial_spawn_points'&&e.script_int==='1');return world;
+      spawn=ctx.data.entities.find(e=>e.targetname==='initial_spawn_points'&&e.script_int==='1');
+      adaptWorld(world,spawn,ctx);return world;
     },
     spawn:()=>({position:vector(spawn.position),yaw:spawn.yaw}),
     createFeatures:opts=>new KinoFeatures(opts),
@@ -44,6 +67,8 @@ export async function createMap(ctx,entry){
     findPrompt(cam){
       const s=S(),world=W(),data=ctx.data,mysteryBox=ctx.mysteryBox,features=F();let best=null,distance=115;
       for(const e of world.interactions){
+        if(e.hidden?.())continue;   // a mod's hidden prompt (Shelter hides the perk machines and opened Scrap doors)
+        if(e.kind==='custom'){const dist=cam.position.distanceTo(e.position?.isVector3?e.position:vector(e.position));if(dist<distance){distance=dist;best=e;}continue;}
         if(e.targetname?.startsWith('trigger_movie_reel_')&&!features.events.available(e.id))continue;
         if(e.targetname==='meteor_egg_trigger'&&meteors.has(e.id))continue;
         if(e.targetname==='treasure_chest_use'&&!mysteryBox.available(e))continue;
@@ -66,10 +91,12 @@ export async function createMap(ctx,entry){
       if(e.targetname==='zombie_vending_upgrade')text=shop.packPrompt();
       if(e.targetname?.endsWith('_room_trap'))text=!s.power?'The power must be activated':'Activate electric trap · 1000';
       text=features.prompt(e)??text;
+      if(e.kind==='custom')text=e.text?.()??'';
       return {target:e,text,distance};
     },
     interact(e){
       const s=S(),world=W(),t=e.targetname,features=F();
+      if(e.kind==='custom')return !!e.use?.(e);   // added by a mod (world.addInteraction) or taken over (Shelter's Scrap doors)
       if(t==='claymore_purchase'||e.script_noteworthy==='auto_turret_trigger'||t?.startsWith('trigger_movie_reel_')||t==='trigger_change_projector_reels')return features.interact(e);
       if(t==='meteor_egg_trigger'){meteors.add(e.id);audio.play('buy');ctx.toast('Meteor fragment '+meteors.size+' / 3');if(meteors.size===3){audio.playMusic('115');ctx.announce('115','MUSICAL EASTER EGG');}return true;}
       if(t==='bowie_upgrade'){if(s.bowie||!shop.pay(3000))return false;s.bowie=true;ctx.toast('Bowie Knife');return true;}

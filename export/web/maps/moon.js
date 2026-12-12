@@ -30,6 +30,7 @@ const LABELS={nml_zone:'No Man’s Land',bridge_zone:'Receiving Bay',water_zone:
 
 // The engine's session interface on top of Moon's rules.
 class MoonMapSession extends MoonSession {
+  reset(){super.reset();if(this.startOnMoon)this.enterArea(true);}   // a mode that stays on the Moon (worldApi.stayAt) starts each game at round 1 there; area 'moon' before the mods' reset handlers run
   get busy(){return !['gameover','reviving'].includes(this.phase)?(!!this.drinking||this.meleeLeft>0||this.effects.death_machine>this.time):true;}
   get weaponUnavailable(){return !!this.pack;}
   leaveAttachment(){}
@@ -66,6 +67,7 @@ export async function createMap(ctx,entry){
       const local=capsule.clone();local.translate(part.delta.clone().negate());
       const contact=part.collider.capsuleIntersect(local);if(contact)return contact;
     }
+    for(const d of worldApi.dynamic)if(d.enabled!==false&&d.collider){const h=d.collider.capsuleIntersect(capsule);if(h)return h;}   // colliders mods add (Shelter's pieces and piles)
     for(const z of ctx.enemies?.list??[]){
       const p=z.root.position,feet=capsule.start.y-capsule.radius,top=capsule.end.y+capsule.radius;
       if(feet>p.y+65||top<p.y+4)continue;
@@ -82,6 +84,7 @@ export async function createMap(ctx,entry){
       const contact=part.collider.rayIntersect(local,near,hit?Math.min(hit.distance,far):far);
       if(contact){contact.position.add(part.delta);hit=contact;}
     }
+    for(const d of worldApi.dynamic){if(d.enabled===false||!d.collider||d.window&&!d.shoot)continue;const h=d.collider.rayIntersect(ray,near,hit?Math.min(hit.distance,far):far);if(h)hit=h;}
     return hit;
   }
   const lineClear=(a,b)=>{const d=b.clone().sub(a);return !rayIntersect(new THREE.Ray(a,d.clone().normalize()),1,Math.max(1,d.length()-4));};
@@ -148,12 +151,24 @@ export async function createMap(ctx,entry){
   }
 
   // ---- the "combat" MoonFeatures / MoonPresentation work through ---------------------------
+  // The custom maps' world interface (2026-12-12, for mods written for custom maps: Shelter's Core site, Scrap doors and
+  // team placement): spawn, query, doors, interactions (kind 'door' per bought door, 'perk' per machine, 'custom' ones a
+  // mod adds), isOpen, playableAt, setDoors(session), windows (MoonFeatures' barriers; `barriers` stays empty, since the
+  // engine's repair prompts and the carpenter would take them), and stayAt(dest): the game stays in one area (no
+  // teleporter) and restarts there.
+  let home=null;
+  const settle=()=>{if(home&&home!=='area51')state.power=true;};   // stayAt in Griffin Station: the station has air and gravity from the start (Moon's MPD power; the session's power flag stays off), the surface outside still needs a P.E.S.
   const worldApi={
     get physics(){return {capsuleIntersect,rayIntersect};},get navigation(){return navigation;},get collision(){return collision;},
     entities:objects,barriers:[],navDisabled:new Set(),
     path:(a,b)=>navigation.path(a,b),closest:(p,e)=>navigation.closest(p,e),raycast:rayIntersect,lineClear,
     zoneAt:p=>envAt(p).zone,lowGravity:p=>envAt(p).lowGravity,
-    setDoors(){},setBoards(){},reset(){},spawnBarriers:()=>[],
+    setDoors(session){for(const n of session?.openDoors??[])if(worldApi.doors.has(n))opened.add(n);},setBoards(){},reset(){},spawnBarriers:()=>[],
+    get spawn(){return spawnPoint;},get query(){return navigation?.query;},get windows(){return features?.barriers??[];},
+    doors:new Map(),interactions:[],dynamic:[],lockArea:false,
+    isOpen:d=>opened.has(d.name),playableAt:p=>!!envAt(p).zone,
+    addInteraction(def){const e={kind:'custom',...def};worldApi.interactions.push(e);return e;},
+    stayAt(dest){home=dest;worldApi.lockArea=true;S().startOnMoon=dest!=='area51';relocate(dest);settle();},
   };
   const combat={
     enabled:true,world:worldApi,
@@ -165,7 +180,10 @@ export async function createMap(ctx,entry){
 
   // Moon's features: the reused projectile/claymore system, plus MoonFeatures and thrown equipment.
   class MoonMapFeatures extends MapFeatures {
-    async load(){await super.load();await features.load();presentation=new MoonPresentation(scene,camera,features);await presentation.load();}
+    async load(){await super.load();await features.load();
+      const perkOf=new Map();for(const t of features.targets)if(t.kind==='perk'){const e={kind:'perk',perk:t.perk,position:V(t.e.position)};perkOf.set(t,e);worldApi.interactions.push(e);}
+      const describe=features.describe.bind(features);features.describe=t=>perkOf.get(t)?.hidden?.()?null:describe(t);   // a mod hides a machine through its interaction (Shelter)
+      presentation=new MoonPresentation(scene,camera,features);await presentation.load();}
     placeClaymore(){return false;}
     packMachine(){return features.one('zombie_vending_upgrade');}
     perkMachines(){return features.targets.filter(t=>t.kind==='perk').map(t=>({perk:t.perk,position:t.e.position}));}   // for mods (prone-points)   // the gun shown in the machine sits in Moon's machine
@@ -213,6 +231,10 @@ export async function createMap(ctx,entry){
       optimizeStaticScene(gltf.scene,{cellSize:4096});
       buildCuller([gltf.scene,...[...objects].filter(([id])=>!parts.has(id)).map(([,o])=>o)]);}
       navigation=new MoonNavigation(mapData);await navigation.load();navigation.setDoors(parts);
+      for(const d of mapData.doors){const box=new THREE.Box3();   // the bought doors in the custom maps' shape (worldApi)
+        for(const id of d.triggers){const e=mapData.entities[id];if(e?.bounds)box.union(new THREE.Box3(V(e.bounds[0]),V(e.bounds[1])));else if(e)box.expandByPoint(V(e.position));}
+        worldApi.doors.set(d.name,{name:d.name,cost:d.cost,flag:d.flag,electric:false});
+        if(!box.isEmpty())worldApi.interactions.push({kind:'door',door:d.name,position:box.getCenter(new THREE.Vector3()),box});}
       relocate('area51');
       return worldApi;
     },
@@ -263,10 +285,13 @@ export async function createMap(ctx,entry){
       return !!features.flight;
     },
     findPrompt(cam){
-      prompt=null;let distance=110;
+      prompt=null;let distance=110,custom=null;
+      for(const e of worldApi.interactions){if(e.kind!=='custom'||e.hidden?.())continue;   // added or taken over by a mod
+        const d=e.box&&!Object.getOwnPropertyDescriptor(e,'position')?.get?e.box.distanceToPoint(cam.position):cam.position.distanceTo(e.position);if(d<distance){distance=d;custom=e;}}
+      const sold=new Set(worldApi.interactions.filter(e=>e.shelterDoor||e.kind==='custom'&&e.door).map(e=>e.door));
       for(const e of mapData.entities){
         const suit=e.zombie_equipment_upgrade==='equip_gasmask_zm',power=e.targetname==='use_elec_switch';
-        const door=mapData.doors.find(d=>!opened.has(d.name)&&d.triggers.includes(e.id));
+        const door=mapData.doors.find(d=>!opened.has(d.name)&&!sold.has(d.name)&&d.triggers.includes(e.id));
         const weapon=e.targetname==='weapon_upgrade'&&ctx.data.weapons[e.zombie_weapon_upgrade];
         if((!suit||state.hasSuit)&&(!power||state.power)&&!door&&!weapon)continue;
         const d=e.bounds?new THREE.Box3(V(e.bounds[0]),V(e.bounds[1])).distanceToPoint(cam.position):cam.position.distanceTo(V(e.position));
@@ -286,6 +311,7 @@ export async function createMap(ctx,entry){
       }
       const extra=features.findTarget(distance);
       if(extra){prompt={kind:'feature',feature:extra};return {target:prompt,text:extra.label,distance:extra.distance};}
+      if(!prompt&&custom){prompt={kind:'custom',e:custom};return {target:prompt,text:custom.text?.()??'',distance};}
       if(!prompt)return null;
       if(!text)text=prompt.kind==='door'?'Open '+(prompt.entity.targetname==='zombie_airlock_buy'?'airlock':'door')+' · '+prompt.door.cost:prompt.kind==='suit'?'Equip P.E.S. life support':prompt.kind==='power'?'Restore power':'';
       return {target:prompt,text,distance};
@@ -293,6 +319,7 @@ export async function createMap(ctx,entry){
     interact(t){
       const s=S();
       if(t.kind==='feature')return features.interact(t.feature);
+      if(t.kind==='custom')return !!t.e.use?.(t.e);
       if(!s.canAct)return false;
       if(t.kind==='suit'){state.equipSuit();s.hacker=false;ctx.toast('P.E.S. equipped · P to remove or replace the helmet.');suitHands();return true;}
       if(t.kind==='power'){state.power=true;s.power=true;ctx.toast('Power restored. Pressurized rooms now have normal gravity.');return true;}
@@ -316,7 +343,7 @@ export async function createMap(ctx,entry){
       updateDoors(dt);
       const position=ctx.player.getFeetPosition().add(new THREE.Vector3(0,35,0)).toArray();
       const pad=mapData.entities.find(e=>['nml_teleporter','generator_teleporter'].includes(e.targetname)&&contains(e.bounds,position));
-      const event=state.update(dt,environment,pad?.targetname);
+      const event=state.update(dt,environment,worldApi.lockArea?null:pad?.targetname);   // stayAt: the teleporters are off
       if(event.teleport){const destination=event.teleport==='nml_teleporter'?'receiving':'area51',entity=destination==='area51'?mapData.returnSpawn??null:null;trip(destination,entity);groupTrip.start('moon:trip',{destination,entity});}
       if(event.suffocated||ctx.player.getFeetPosition().y<-2000){ctx.damage(10000);return;}
       features.update(dt,keys.has('KeyF')||keys.has('KeyE')||keys.has('KeyH'));
@@ -336,7 +363,7 @@ export async function createMap(ctx,entry){
       navigation.setDoors(parts);
     },
     reset(){
-      features.reset();presentation?.reset();audio.reset?.();relocate('area51');
+      features.reset();presentation?.reset();audio.reset?.();relocate(home??'area51');settle();
       ctx.ambient.intensity=1.1;
     },
     location:()=>LABELS[environment.zone]||(environment.zone?.startsWith('airlock')?'Airlock':onMoon?'Griffin Station':'No Man’s Land'),

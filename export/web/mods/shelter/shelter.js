@@ -37,7 +37,7 @@ export function installShelter(api,O){
   K.shelter=S;
   session.nextDogRound=Infinity;session.countdown=dayLen(1);
   if(!cfg.core)setTimeout(()=>toast('Shelter on this map is a preview: the Core stands at the start (team-placed Cores come later)',7),4000);
-  else if(cfg.auto)setTimeout(()=>toast('This map was not built for Shelter: the Core picked an open spot in the start area, and doors cost Scrap',7),4000);
+  else if(cfg.auto)setTimeout(()=>toast('This map was not built for Shelter: the Core picked an open spot in the start area, and doors cost Scrap'+(world.lockArea?'. The teleporters are off':''),7),4000);
 
   // ---- the Core: a melon-green crystal over the map's housing, one light driven by its health -------------------
   const sp=world.spawn?.position??new THREE.Vector3();
