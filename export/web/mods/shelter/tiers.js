@@ -54,7 +54,7 @@ export function installTiers(api,S,ctx){
   const app={
     status(){
       const T=TIERS[S.tier??1],N=next(),night=!day();
-      return {tier:S.tier,name:T.name,radius:T.radius,limit:T.limit,pieces:S.pieces?.length??0,core:[Math.ceil(S.coreHp),S.coreMax],
+      return {tier:S.tier,name:T.name,radius:T.radius,limit:T.limit,pieces:S.structures?.()??S.pieces?.length??0,core:[Math.ceil(S.coreHp),S.coreMax],
         mats:{scrap:S.mats?.scrap|0,parts:S.mats?.parts|0,fuel:S.mats?.fuel|0},night,day:S.day,nights:S.night,goal:S.goal|0,left:Math.ceil(session.countdown),
         project:S.project&&{name:S.project.name,left:Math.ceil(S.project.need-S.project.t),paused:S.project.paused},
         next:N&&{name:N.name,cost:N.cost,radius:N.radius,limit:N.limit,core:N.core,unlocks:N.unlocks??[]},

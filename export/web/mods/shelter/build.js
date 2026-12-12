@@ -18,12 +18,18 @@ export const PIECES={
   barricade:{label:'Barricade',w:64,h:44,d:16,cost:{scrap:4},hp:1100,block:true},   // waist high: players hop it, zombies tear through
   floor:{label:'Floor',w:128,h:8,d:128,cost:{scrap:5},hp:900,block:false},   // zombies walk over it
   ammo:{label:'Ammo Crate',w:48,h:36,d:32,cost:{scrap:8},hp:600,block:true,ammo:2},   // F: refill the gun in hand for 2 Scrap
+  // fixtures (fixtures.js): their own limit per kind and tier (FIX_LIMIT); a wrecked one goes offline until repaired, never lost
+  mount:{label:'Weapon Mount',w:64,h:72,d:14,cost:{scrap:10},hp:900,block:true,fix:true,pick:true},   // sells a gun from the team's kit
+  perk:{label:'Perk Machine',w:44,h:100,d:36,cost:{parts:15,fuel:2},hp:1600,block:true,fix:true,pick:true},   // one perk, chosen when placed
+  box:{label:'Mystery Box',w:76,h:40,d:36,cost:{scrap:20,parts:10},hp:1600,block:true,fix:true},
+  pap:{label:'Pack-a-Punch',w:72,h:92,d:48,cost:{scrap:40,parts:30,fuel:5},hp:2500,block:true,fix:true},
 };
+export const FIX_LIMIT={mount:[0,2,4,6,8],perk:[0,0,2,4,6],box:[0,0,1,1,1],pap:[0,0,0,0,1]};   // per Core tier (index = tier)
 export const TIERS=[null,   // the Core's level: projects at the terminal (tiers.js) raise it
-  {name:'Camp',radius:600,limit:40,core:2500},
-  {name:'Outpost',cost:{scrap:60,parts:10},radius:900,limit:70,core:3500,unlocks:['Sheet metal: upgrade walls and barricades with Parts (1.8x health)']},
-  {name:'Stronghold',cost:{scrap:120,parts:30,fuel:5},radius:1200,limit:100,core:5000,unlocks:['Ammo Crates also refill grenades','Repairs restore 40% instead of 25%']},
-  {name:'Fortress',cost:{scrap:200,parts:60,fuel:15},radius:1500,limit:140,core:7000,unlocks:['Concrete: upgrade sheet metal with Scrap and Parts (3x health)']},
+  {name:'Camp',radius:600,limit:40,core:2500,unlocks:['2 Weapon Mounts (Common, Uncommon guns)']},
+  {name:'Outpost',cost:{scrap:60,parts:10},radius:900,limit:70,core:3500,unlocks:['Sheet metal: upgrade walls and barricades with Parts (1.8x health)','4 Weapon Mounts (+ Rare), 2 Perk Machines, the Mystery Box']},
+  {name:'Stronghold',cost:{scrap:120,parts:30,fuel:5},radius:1200,limit:100,core:5000,unlocks:['Ammo Crates also refill grenades','Repairs restore 40% instead of 25%','6 Weapon Mounts (+ Epic), 4 Perk Machines']},
+  {name:'Fortress',cost:{scrap:200,parts:60,fuel:15},radius:1500,limit:140,core:7000,unlocks:['Concrete: upgrade sheet metal with Scrap and Parts (3x health)','8 Weapon Mounts (+ Legendary), 6 Perk Machines, Pack-a-Punch']},
 ];
 export const GRADES=[{name:'Wood',hp:1},{name:'Sheet metal',hp:1.8,tier:2},{name:'Concrete',hp:3,tier:4}];   // upgrade in place (the use key on a whole piece)
 const GRADED={wall:'wall',half:'half wall',barricade:'barricade'};
@@ -65,6 +71,23 @@ function model(kind,grade=0){   // original plank-and-post pieces, vertex colour
   }else if(kind==='floor'){
     const n=8,pd=d/n;for(let i=0;i<n;i++)parts.push(boxGeo(w-r()*3,h-1,pd-1,0,(h-1)/2,-d/2+pd*(i+.5),wood[i%5]));
     for(const s of [-1,0,1])parts.push(boxGeo(6,1.2,d-4,s*(w/2-8),h-.4,0,0x3c3a37));   // nail strips
+  }else if(kind==='mount'){   // a gun board on two legs: pegboard face, two hooks, a price plate
+    for(const sd of [-1,1])parts.push(boxGeo(6,h,8,sd*(w/2-3),h/2,0,0x34383b));
+    parts.push(boxGeo(w-10,42,3,0,h-26,0,0x5a4026),boxGeo(w-4,4,5,0,h-3,0,0x46301d),boxGeo(w-4,4,5,0,h-49,0,0x46301d));
+    for(const sd of [-1,1])parts.push(boxGeo(3,7,6,sd*16,h-28,3.5,0x2a2a2a));
+    parts.push(boxGeo(22,8,1.2,0,h-56,1.6,0xd6b23a),boxGeo(w-14,3,10,0,6,0,0x34383b));
+  }else if(kind==='perk'){   // a vending machine; light grey parts take the perk's colour from the instance tint
+    parts.push(boxGeo(w,h-6,d,0,(h-6)/2+6,0,0xd8d8d8),boxGeo(w+2,6,d+2,0,3,0,0x2a2a2a),boxGeo(w-8,40,1.5,0,h-34,d/2+.6,0xf2f2f2));
+    parts.push(boxGeo(w-12,10,1.5,0,h-66,d/2+.6,0x1c1c1c),boxGeo(16,8,3,w/2-14,30,d/2+1,0x2a2a2a),boxGeo(w+1,6,d+1,0,h-4,0,0xbdbdbd));
+    for(let i=0;i<4;i++)parts.push(boxGeo(5,9,5,-12+i*8,h-34,d/2+3,0xe0e0e0));   // bottles behind the glass
+  }else if(kind==='box'){   // a long crate with iron bands and question marks
+    parts.push(boxGeo(w,h-6,d,0,(h-6)/2,0,0x6b4a2c),boxGeo(w+2,6,d+2,0,h-3,0,0x5e4128));
+    for(const x of [-w/2+6,0,w/2-6])parts.push(boxGeo(4,h+.4,d+.6,x,h/2,0,0x2f2f2f));
+    for(const sd of [-1,1]){parts.push(boxGeo(5,14,1,sd*18,h/2+2,d/2+.4,0xe8e4d0),boxGeo(5,4,1,sd*18,h/2-10,d/2+.4,0xe8e4d0));}
+  }else if(kind==='pap'){   // a squat machine with a feed slot, rollers and a drum
+    parts.push(boxGeo(w,h*.55,d,0,h*.275,0,0x3b3550),boxGeo(w-10,h*.32,d-10,0,h*.55+h*.16,0,0x4a4366),boxGeo(w-20,8,6,0,h*.55-6,d/2+2,0x111111));
+    for(const x of [-18,0,18])parts.push(boxGeo(10,10,d-6,x,h*.87+5,0,0x6b6480));
+    parts.push(boxGeo(w+2,5,d+2,0,2.5,0,0x222222),boxGeo(w-6,4,1.2,0,h*.4,d/2+.6,0xc9a227),boxGeo(10,22,1.2,-w/2+10,h*.25,d/2+.6,0x8a2be2));
   }else{   // ammo crate: an olive box with a yellow band and two cans on the lid
     parts.push(boxGeo(44,24,28,0,12,0,0x3d4a2c),boxGeo(46,4,30,0,26,0,0x2e3822),boxGeo(10,8,28.6,0,15,0,0xd6b23a));
     parts.push(boxGeo(13,9,9,-10,32.5,0,0x4b5320),boxGeo(13,9,9,10,32.5,0,0x4b5320),boxGeo(5,2,2,-10,38,0,0x2a2a2a),boxGeo(5,2,2,10,38,0,0x2a2a2a));
@@ -81,7 +104,7 @@ export function installBuilding(api,S,ctx){
   const mat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.86,metalness:.02});
   const geos={},meshes={},free={},m4=new THREE.Matrix4(),q=new THREE.Quaternion(),one=new THREE.Vector3(1,1,1),zero=new THREE.Matrix4().makeScale(0,0,0),white=new THREE.Color(1,1,1);
   for(const k of KEYS){
-    geos[k]=model(k.replace(/\d/,''),+(k.match(/\d/)?.[0]??0));const im=new THREE.InstancedMesh(geos[k],mat,/\d/.test(k)?MAX/2:MAX);im.frustumCulled=false;im.castShadow=im.receiveShadow=true;im.userData.noMerge=true;
+    geos[k]=model(k.replace(/\d/,''),+(k.match(/\d/)?.[0]??0));const im=new THREE.InstancedMesh(geos[k],mat,/\d/.test(k)?MAX/2:PIECES[k]?.fix?8:MAX);im.frustumCulled=false;im.castShadow=im.receiveShadow=true;im.userData.noMerge=true;
     for(let i=0;i<im.count;i++){im.setMatrixAt(i,zero);im.setColorAt(i,white);}   // instanceColor exists from load: no recompile on the first damage tint
     meshes[k]=im;free[k]=[...Array(im.count).keys()].reverse();root.add(im);
   }
@@ -113,8 +136,17 @@ export function installBuilding(api,S,ctx){
     const point=Number.isFinite(best)?o.clone().addScaledVector(dir,best):o.clone().addScaledVector(dir.clone().setY(Math.min(dir.y,-.15)).normalize(),REACH*.6);
     return {piece,point,o,dir};
   }
+  const structures=()=>S.pieces.reduce((n,p)=>n+!PIECES[p.kind].fix,0);S.structures=structures;   // fixtures have their own limits
+  function fixWhy(kind){   // a fixture's tier gate, limit and choice: '' when it may be placed
+    const P=PIECES[kind],lim=FIX_LIMIT[kind][Math.min(S.tier,4)]|0;
+    if(!lim)return `Unlocks at ${TIERS[FIX_LIMIT[kind].findIndex(n=>n>0)]?.name}`;
+    if(S.pieces.filter(p=>p.kind===kind).length>=lim)return `${P.label} limit reached (${lim} at ${tier().name})`;
+    if(P.pick&&!S.fx?.choice(kind))return S.fx?.none?.(kind)??'Nothing to offer';
+    return '';
+  }
   function check(kind,rot,point,o){   // -> {ok, why, x, y, z, box}
     const P=PIECES[kind],T=tier(),out={ok:false,why:'',x:0,y:0,z:0,box:null};
+    if(P.fix&&(out.why=fixWhy(kind)))return out;
     // a point on a wall face: pull it back toward the player so the piece lands in front of the wall, not inside it
     const back=point.clone().sub(o).setY(0);if(back.lengthSq()>1)point=point.clone().addScaledVector(back.normalize(),-Math.min(P.d,P.w)/2);
     out.x=corePos.x+snap(point.x-corePos.x);out.z=corePos.z+snap(point.z-corePos.z);
@@ -133,7 +165,7 @@ export function installBuilding(api,S,ctx){
     for(const e of world.dynamic??[])if(e.enabled!==false&&e.box&&!/^shelter (?!pile)/.test(e.name??'')&&e.box.intersectsBox(shrunk)){out.why='Something is in the way';return out;}   // piles, the terminal, doors: anything else that collides
     const f=feet();if(f.x>box.min.x-16&&f.x<box.max.x+16&&f.z>box.min.z-16&&f.z<box.max.z+16&&f.y<box.max.y&&f.y+70>box.min.y){out.why='You are standing there';return out;}
     for(const z of enemies.list){const p=z.root.position;if(p.x>box.min.x-ZR&&p.x<box.max.x+ZR&&p.z>box.min.z-ZR&&p.z<box.max.z+ZR&&p.y<box.max.y&&p.y+70>box.min.y){out.why='A zombie is in the way';return out;}}
-    if(S.pieces.length>=T.limit){out.why=`Build limit reached (${T.limit} at ${T.name})`;return out;}
+    if(!P.fix&&structures()>=T.limit){out.why=`Build limit reached (${T.limit} at ${T.name})`;return out;}
     if(!afford(P.cost)){out.why=`Needs ${fmtMats(P.cost)}`;return out;}
     out.ok=true;return out;
   }
@@ -147,23 +179,29 @@ export function installBuilding(api,S,ctx){
     const i=free[p.kind+(g||'')].pop();if(i==null)return false;const k=p.hp/p.max;unslot(p);
     p.grade=g;p.i=i;p.max=Math.round(PIECES[p.kind].hp*GRADES[g].hp);p.hp=Math.max(p.hp,p.max*k);setMatrix(p);shade(p);return true;}
   const dmgCol=new THREE.Color(),hurt=new THREE.Color(.42,.3,.26),hot=new THREE.Color(1.6,.9,.5);
-  const shade=p=>{const k=p.hp/p.max;tint(p,dmgCol.copy(hurt).lerp(white,Math.min(1,.25+.75*k)));};
-  function add(kind,x,y,z,rot){
+  const offCol=new THREE.Color(.22,.22,.24),shade=p=>{if(p.off){tint(p,offCol);return;}const k=p.hp/p.max;tint(p,dmgCol.copy(hurt).lerp(p.col??white,Math.min(1,.25+.75*k)));};   // p.col: a perk machine's colour
+  function add(kind,x,y,z,rot,sel){
     const P=PIECES[kind],i=free[kind].pop();if(i==null)return null;
     const box=boxOf(kind,x,y,z,rot),sz=box.getSize(new THREE.Vector3()),g=new THREE.BoxGeometry(sz.x,sz.y,sz.z);g.translate(...box.getCenter(new THREE.Vector3()).toArray());
     const dyn={name:'shelter '+kind,collider:new CollisionWorld(g),box,enabled:true,window:true,shoot:true};   // window: the navmesh stays whole (zombies tear at it instead); shoot: bullets stop on it
     world.dynamic.push(dyn);
-    const p={kind,x,y,z,rot,i,grade:0,hp:P.hp,max:P.hp,box,dyn,id:++uid};S.pieces.push(p);setMatrix(p);shade(p);return p;
+    const p={kind,x,y,z,rot,i,grade:0,hp:P.hp,max:P.hp,box,dyn,id:++uid};S.pieces.push(p);
+    if(P.fix){p.sel=sel??(P.pick?S.fx?.choice(kind):null)??null;S.fx?.placed?.(p);}
+    setMatrix(p);shade(p);return p;
   }
   let uid=0,brokeToast=-99,boardAt=-9;
   function remove(p,why){
     const k=S.pieces.indexOf(p);if(k<0)return;S.pieces.splice(k,1);p.hp=0;
     const j=world.dynamic.indexOf(p.dyn);if(j>=0)world.dynamic.splice(j,1);
-    unslot(p);
+    unslot(p);if(PIECES[p.kind].fix)S.fx?.removed?.(p);
     if(why==='broken'){audio?.play?.('board',.9);if(session.time-brokeToast>4){brokeToast=session.time;toast(`A ${pieceLabel(p).toLowerCase()} went down`,2);}host.emit('shelterBreak',{kind:p.kind});}
     if(target===p)target=null;paintBar();
   }
-  function damage(p,n){if(p.hp<=0)return;p.hp-=n;if(p.hp<=0)remove(p,'broken');else shade(p);}
+  function damage(p,n){if(p.hp<=0)return;p.hp-=n;
+    if(p.hp>0){shade(p);return;}
+    if(!PIECES[p.kind].fix){remove(p,'broken');return;}
+    p.hp=0;p.off=true;p.dyn.enabled=false;shade(p);audio?.play?.('board',.9);toast(`The ${PIECES[p.kind].label} is offline · repair it with Scrap`,2.4);host.emit('shelterBreak',{kind:p.kind,fixture:true});paintBar();   // fixtures go offline, never lost
+  }
 
   // ---- build mode: input, ghost, bar --------------------------------------------------------------------------------
   let on=false,kind='wall',rot=0,last=null,target=null,warmBar=false;
@@ -173,12 +211,14 @@ export function installBuilding(api,S,ctx){
   const key=(a,d)=>binds()[a]??d,kname=c=>String(c).replace(/^Key|^Digit/,'');
   function paintBar(){
     if(!on&&!warmBar){bar.hidden=true;return;}bar.hidden=false;
-    const T=tier(),row=ORDER.map((k,i)=>`<span style="padding:1px 6px;${k===kind?'background:rgba(124,255,74,.25);color:#fff':'color:#a9a296'}">${i+1} ${PIECES[k].label} <span style="color:#d8c49a">${fmtMats(PIECES[k].cost)}</span></span>`).join('');
+    const T=tier(),cell=(k,i)=>`<span style="padding:1px 6px;${k===kind?'background:rgba(124,255,74,.25);color:#fff':'color:#a9a296'}">${i+1} ${PIECES[k].label} <span style="color:#d8c49a">${fmtMats(PIECES[k].cost)}</span></span>`;
+    const row=ORDER.map((k,i)=>PIECES[k].fix?'':cell(k,i)).join('')+'<br>'+ORDER.map((k,i)=>PIECES[k].fix?cell(k,i):'').join('');
+    const pick=PIECES[kind].pick&&!target?`<span style="color:#d8c49a">${kname(key('grenade','KeyG'))}: ${S.fx?.choiceLabel?.(kind)??'-'} · </span>`:'';
     const state=target?`<span style="color:#f3c03a">${pieceLabel(target)} ${Math.ceil(target.hp)}/${target.max} · ${kname(key('use','KeyF'))} recycle${session.phase==='fighting'?' (day only)':` (+${fmtMats(refund(target))||'nothing'})`}</span>`
-      :last?.ok?`<span style="color:#7cff4a">click to place · ${kname(key('reload','KeyR'))} / wheel turn</span>`:`<span style="color:#ff7a5c">${last?.why||'aim at the ground'}</span>`;
-    bar.innerHTML=`<div style="color:#7cff4a;font-size:9px;letter-spacing:3px">BUILD · ${T.name.toUpperCase()} · ${S.pieces.length} / ${T.limit} · ${kname(key('build','KeyB'))} to leave</div><div style="margin:3px 0">${row}</div><div>${state}</div>`;
+      :pick+(last?.ok?`<span style="color:#7cff4a">click to place · ${kname(key('reload','KeyR'))} / wheel turn</span>`:`<span style="color:#ff7a5c">${last?.why||'aim at the ground'}</span>`);
+    bar.innerHTML=`<div style="color:#7cff4a;font-size:9px;letter-spacing:3px">BUILD · ${T.name.toUpperCase()} · ${structures()} / ${T.limit} · ${kname(key('build','KeyB'))} to leave</div><div style="margin:3px 0">${row}</div><div>${state}</div>`;
   }
-  let lastBar='';const paintSoon=()=>{const sig=[on,kind,rot,last?.ok,last?.why,target?.id,target&&Math.ceil(target.hp),S.pieces.length,S.mats.scrap].join('|');if(sig!==lastBar){lastBar=sig;paintBar();}};
+  let lastBar='';const paintSoon=()=>{const sig=[on,kind,rot,last?.ok,last?.why,target?.id,target&&Math.ceil(target.hp),S.pieces.length,S.mats.scrap,S.mats.parts,S.mats.fuel,S.tier,S.fx?.choiceLabel?.(kind)].join('|');if(sig!==lastBar){lastBar=sig;paintBar();}};
   function setOn(v){on=v;ghost.visible=false;ringMesh.visible=v;if(!v&&target){shade(target);target=null;}lastBar='';paintBar();if(v)audio?.play?.('board',.3);}
   const refund=p=>{const out={};for(const [k,n] of Object.entries(PIECES[p.kind].cost))out[k]=Math.floor(n*.5*p.hp/p.max);return out;};
   function place(){
@@ -201,6 +241,7 @@ export function installBuilding(api,S,ctx){
     if(n&&ORDER[n-1]){kind=ORDER[n-1];e.stopImmediatePropagation();return;}
     if(e.code===key('swap','KeyQ')){kind=ORDER[(ORDER.indexOf(kind)+1)%ORDER.length];e.stopImmediatePropagation();return;}
     if(e.code===key('reload','KeyR')){rot=(rot+1)%4;e.stopImmediatePropagation();return;}
+    if(e.code===key('grenade','KeyG')&&PIECES[kind].pick){e.stopImmediatePropagation();S.fx?.next?.(kind);lastBar='';return;}   // the gun or perk this fixture will offer
     if(e.code===key('use','KeyF')){e.stopImmediatePropagation();if(target)recycle(target);return;}
   },true);
   addEventListener('mousedown',e=>{if(!on||!live()||e.button!==0)return;e.stopImmediatePropagation();place();},true);
@@ -222,16 +263,18 @@ export function installBuilding(api,S,ctx){
   const nearPiece=(maxD,pred)=>{const f=feet();let best=null,bd=maxD;for(const p of S.pieces){if(!pred(p))continue;
     const dx=Math.max(p.box.min.x-f.x,0,f.x-p.box.max.x),dz=Math.max(p.box.min.z-f.z,0,f.z-p.box.max.z),d=Math.hypot(dx,dz);if(d<bd&&f.y<p.box.max.y+40){bd=d;best=p;}}return best&&{p:best,d:bd};};
   const fix=()=>S.tier>=3?.4:REPAIR;   // Stronghold: repairs restore 40%
-  const repairCost=p=>{const c={};for(const [k,n] of Object.entries(PIECES[p.kind].cost))c[k]=Math.max(1,Math.ceil(n*REPAIR*(1+(p.grade|0)*.5)));return c;};
+  const repairCost=p=>{if(PIECES[p.kind].fix)return {scrap:Math.max(2,Math.ceil(Object.values(PIECES[p.kind].cost).reduce((a,b)=>a+b,0)*REPAIR))};const c={};for(const [k,n] of Object.entries(PIECES[p.kind].cost))c[k]=Math.max(1,Math.ceil(n*REPAIR*(1+(p.grade|0)*.5)));return c;};
   const canGrade=p=>GRADED[p.kind]&&(p.grade|0)<2&&S.tier>=GRADES[(p.grade|0)+1].tier;
   const ammoFull=()=>{const w=session.weapon,d=session.def;if(!w||!d)return true;return w.reserve>=(w.upgraded?d.upgrade?.maxAmmo??d.maxAmmo:d.maxAmmo)&&(S.tier<3||session.grenades>=4);};
   (host.prompts??=[]).push({
     find(){if(on||S.done)return null;
+      const fx=nearPiece(60,p=>PIECES[p.kind].fix&&!p.off&&p.hp>=p.max*.5);if(fx){const t=S.fx?.prompt(fx.p);if(t)return {text:t,distance:fx.d};}   // a fixture's own use first, unless it needs repair
       const a=nearPiece(60,p=>PIECES[p.kind].ammo);if(a&&!ammoFull())return {text:`Ammo Crate · refill ammo (${PIECES.ammo.ammo} Scrap)`,distance:a.d};
       const r=nearPiece(50,p=>p.hp<p.max);if(r)return {text:`Repair ${pieceLabel(r.p)} ${Math.round(100*r.p.hp/r.p.max)}% (${fmtMats(repairCost(r.p))})`,distance:r.d};
       const u=nearPiece(50,canGrade);if(u)return {text:`Upgrade ${pieceLabel(u.p)} to ${GRADES[(u.p.grade|0)+1].name.toLowerCase()} (${fmtMats(gradeCost(u.p))})`,distance:u.d};
       return null;},
     use(){
+      const fx=nearPiece(60,p=>PIECES[p.kind].fix&&!p.off&&p.hp>=p.max*.5);if(fx&&S.fx?.prompt(fx.p))return S.fx.use(fx.p);
       const a=nearPiece(60,p=>PIECES[p.kind].ammo);
       if(a&&!ammoFull()){if((S.mats.scrap|0)<PIECES.ammo.ammo){toast(`Needs ${PIECES.ammo.ammo} Scrap`,2);return false;}
         S.mats.scrap-=PIECES.ammo.ammo;const w=session.weapon,d=session.def;w.reserve=w.upgraded?d.upgrade?.maxAmmo??d.maxAmmo:d.maxAmmo;if(S.tier>=3)session.grenades=Math.max(session.grenades,4);audio?.play?.('buy',.7);toast('Ammo refilled',1.4);paint();return true;}
@@ -241,7 +284,7 @@ export function installBuilding(api,S,ctx){
         if(!regrade(u.p,(u.p.grade|0)+1))return false;pay(c);audio?.play?.('buy',.7);toast(`${pieceLabel(u.p)} · ${u.p.max} health`,1.6);host.emit('shelterUpgrade',{kind:u.p.kind,grade:u.p.grade,cost:c});paint();return true;}
       const c=repairCost(r.p);
       if(!afford(c)){toast(`Needs ${fmtMats(c)}`,2);return false;}
-      pay(c);r.p.hp=Math.min(r.p.max,r.p.hp+r.p.max*fix());shade(r.p);audio?.play?.('board',.6);host.emit('shelterRepair',{kind:r.p.kind,cost:c});paint();return true;}
+      pay(c);r.p.hp=Math.min(r.p.max,r.p.hp+r.p.max*fix());if(r.p.off){r.p.off=false;r.p.dyn.enabled=true;toast(`The ${PIECES[r.p.kind].label} is back online`,1.6);}shade(r.p);audio?.play?.('board',.6);host.emit('shelterRepair',{kind:r.p.kind,cost:c});paint();return true;}
   });
 
   // ---- zombies: one walking into a piece stops there and tears at it -----------------------------------------------
@@ -270,7 +313,7 @@ export function installBuilding(api,S,ctx){
       const pos=z.root.position;
       if(z.ai||z.state!=='chase'||z.hop){z.shPrev=null;continue;}
       for(const p of S.pieces){
-        if(!PIECES[p.kind].block||!inside(p,pos,ZR))continue;
+        if(!PIECES[p.kind].block||p.off||!inside(p,pos,ZR))continue;
         const prev=z.shPrev;
         if(prev&&!inside(p,prev,ZR))pos.copy(prev);   // walked into it this frame: back to where it was
         else{const c=p.box.getCenter(new THREE.Vector3()),e={x:(p.box.max.x-p.box.min.x)/2+ZR+1,z:(p.box.max.z-p.box.min.z)/2+ZR+1},dx=pos.x-c.x,dz=pos.z-c.z;   // already inside (placed on it, a hitch): out by the shallow side
@@ -283,5 +326,5 @@ export function installBuilding(api,S,ctx){
   host.on('warmHud',on2=>{warmBar=!!on2;if(on2){last={ok:false,why:'aim at the ground'};}lastBar='';paintBar();});
   host.on('reset',()=>{for(const p of [...S.pieces])remove(p,'reset');setOn(false);S.tier=1;});
   setTimeout(()=>{if(!S.done)toast(`Press ${kname(key('build','KeyB'))} to build · walls cost Scrap from the Core`,5);},9000);
-  return {pieces:S.pieces,add,remove,damage,check,place:()=>place(),setOn,regrade,ring:()=>ringMesh.scale.setScalar(tier().radius),get on(){return on;},set kind(k){kind=k;},set rot(r){rot=r;},aim,recycle};
+  return {pieces:S.pieces,add,remove,damage,check,shade,fixWhy,structures,place:()=>place(),setOn,regrade,ring:()=>ringMesh.scale.setScalar(tier().radius),get on(){return on;},set kind(k){kind=k;},set rot(r){rot=r;},aim,recycle};
 }

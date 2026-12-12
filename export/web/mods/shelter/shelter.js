@@ -11,6 +11,7 @@ import { roundPopulation } from '../../rules.js';
 import { installGathering } from './gather.js';
 import { installBuilding, TIERS } from './build.js';
 import { installTiers } from './tiers.js';
+import { installFixtures } from './fixtures.js';
 
 export const SHELTER_KEY='kino.mods.shelter';
 const DUSK=30,DAWN_FADE=15,CORE_MAX=2500,RING=80,PULL=260;
@@ -46,6 +47,7 @@ export function installShelter(api,O){
   S.dbg.gather=gather;
   S.dbg.build=installBuilding(api,S,{corePos,ground,paint});   // step 4: walls, barricades, floors, Ammo Crates (build.js)
   S.goal=goal;S.dbg.tiers=installTiers(api,S,{corePos,build:S.dbg.build,paint});   // step 5: tier projects, the SHELTER app (tiers.js)
+  S.dbg.fx=installFixtures(api,S,{build:S.dbg.build,paint});   // step 5: Weapon Mounts, Perk Machines, Mystery Box, Pack-a-Punch (fixtures.js)
   const GLOW=40*39.37*39.37,green=new THREE.Color(0x7cff4a),red=new THREE.Color(0xff3020);
   let flash=0;
 

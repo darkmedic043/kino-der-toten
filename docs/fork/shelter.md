@@ -2,7 +2,7 @@
 
 Shelter is the Play screen's third mode (next to Standard and Gun Game), started 2026-12-10. It is a co-op base-defence mode loosely inspired by Counter-Strike Nexon's Zombie Shelter: days to scavenge and build, nights to hold a Core against the horde. The full design (v17, every system and the build order) is in the Helm note **"Shelter mode (design draft)"** (`b9180dc182`). This file covers what is built.
 
-Build order (refining the map added as step 3 on 2026-12-11, user's request): 1 core loop (**done**), 2 gathering (**done**), 3 refine Fallow Crossing (art pass), 4 building (**done**), 5 tiers (**done**) and fixtures, 6 player tiers, 7 co-op, specials and bosses, 8 other maps, 9 the user's own map.
+Build order (refining the map added as step 3 on 2026-12-11, user's request): 1 core loop (**done**), 2 gathering (**done**), 3 refine Fallow Crossing (art pass, **done**), 4 building (**done**), 5 tiers and fixtures (**done**; still to do: the kit picker, turrets, power, MEDIC and RADIO), 6 player tiers, 7 co-op, specials and bosses, 8 other maps, 9 the user's own map.
 
 ## Files
 
@@ -11,6 +11,8 @@ Build order (refining the map added as step 3 on 2026-12-11, user's request): 1 
 | `export/web/mods/shelter/gather.js` | Step 2: piles, backpack, delivery, day-kill drops, dawn refill (`installGathering`, called from shelter.js) |
 | `export/web/mods/shelter/build.js` | Step 4: build mode, pieces, colliders, zombies bashing, repair, recycle, Ammo Crate (`installBuilding`, called from shelter.js) |
 | `export/web/mods/shelter/tiers.js` | Step 5: tier projects, Core repair, the SHELTER app's data (`installTiers`, called from shelter.js) |
+| `export/web/mods/shelter/fixtures.js` | Step 5: Weapon Mount, Perk Machine, Mystery Box and Pack-a-Punch at runtime (`installFixtures`, sets `S.fx`) |
+| `.tools/build_fallow_map.py`, `.tools/fallow_textures.py` | Step 3: Fallow Crossing's Blender build and its procedural textures |
 | `export/web/mods/shelter/shelter.js` | The mode: `installShelter(api, O)`, called from `mods/game-options/mod.js` when `O.mode==='shelter'` |
 | `export/web/game-options.js` | `MODES` entry, rows `shNights` (code `H`: 10 / 15 / 20 / Endless = 0) and `shDay` (code `S`, day length %), `M=s` |
 | `export/web/home.js` | A map card whose entry has `defaultMode` switches the mode when clicked (Fallow → Shelter) |
@@ -101,15 +103,38 @@ On a map with no `shelter.core` the Core stands at the player spawn, and a toast
 - **The Core's terminal**: on a map with a `shelter` entry, `terminal-booth` adds a compact booth signed THE CORE, 200 units in front of the Core facing it (`shelter.terminal: {position, yaw, model}` overrides). Its MelonTerm shows the **SHELTER** app (`desktop.js` `drawShelter`, hidden on other maps; its icon pulses while a project can start): tier, day/night and time to dusk, Core HP, stores, radius, pieces, nights, unlocks so far, the running project, the next tier (cost, radius, pieces, Core HP, unlocks) with START PROJECT (or the reason it can't), REPAIR CORE and CALL THE NIGHT (closes the terminal). Data: `kino.shelter.app.status()`, actions `kino.shelter.app.act('start'|'fix'|'night')` (true or a reason), passed as the desktop opts `shelter`/`shelterAct`.
 - Measured (2026-12-11, `scratch/shelter/play5.js`): Camp → Outpost → Stronghold → Fortress, the Core 2500 → 3500 → 5000 → 7000, a wall upgraded to sheet metal (1400 → 2520 HP for 3 Parts), a project pausing at night, the SHELTER app driving all three actions; 153 programs before and after.
 
+### Fixtures (step 5, 2026-12-11)
+
+The shop the team builds: four more pieces in the BUILD menu (keys 6-9, a second row of the build bar), placed like walls but with a **limit per kind and tier** (`FIX_LIMIT` in build.js) that doesn't count against the structure limit. `fixtures.js` runs them (`S.fx`).
+
+| Fixture | Size | Cost to place | HP | Camp / Outpost / Stronghold / Fortress | Use |
+|---|---|---|---|---|---|
+| Weapon Mount | 64 x 72 x 14 | 10 Scrap | 900 | 2 / 4 / 6 / 8 | buy its gun for Parts by rarity (Common 3, Uncommon 5, Rare 8, Epic 12, Legendary 18); held: ammo for 3 Scrap (6 upgraded) |
+| Perk Machine | 44 x 100 x 36 | 15 Parts, 2 Fuel | 1600 | 0 / 2 / 4 / 6 | drink its perk for 6 + 3 per perk held Parts; held: **retune** by day to the next perk without a machine (5 Parts, 10 s) |
+| Mystery Box | 76 x 40 x 36 | 20 Scrap, 10 Parts | 1600 | 0 / 1 / 1 / 1 | a roll for 6 Parts (3 s, offer 10 s) |
+| Pack-a-Punch | 72 x 92 x 48 | 40 Scrap, 30 Parts, 5 Fuel | 2500 | 0 / 0 / 0 / 1 | 30 Parts an upgrade |
+
+- **Choosing while placing**: a mount sells one gun, a machine serves one perk, picked with the grenade key (G) in build mode ("G: <choice>" on the bar). A mount's choices are the kit's guns of the rarities the tier allows (Camp: Common, Uncommon; each tier adds the next) and not on another mount; a machine's are the drinkable perks (`perkInfo` with a `perkDrinks` entry) not on another machine. A mount is tinted by its gun's rarity colour, a machine by its perk's colour. **The kit is the player's Mystery Box list** (non-wonder guns) until the kit picker is built.
+- **Buying** goes through the engine: `session.giveWeapon` + `equipView` (mounts, box), `shop.buyPerk` (the drink animation, sound, toast), `shop.usePack` (the engine's 4.35 s pack, then "Take …" for 15 s). Shelter has no points and the map's power and Pack-a-Punch are off there, so `free()` gives the session 1e9 points and power for the call and restores both, and the game-options "Pack-a-Punch is off" override on the session is lifted for that one call; the materials are charged after the engine call succeeds.
+- **The box** rolls by itself (the map's Mystery Box stays off): the pool as in `mystery-box.js start()` (the player's box list, rarity weights, nothing held), the teddy chance 0 for the first 3 rolls, then .15, then .3 from the 8th. The teddy **locks the box till dawn** (the use count resets then). Monkey Bombs come out of it too.
+- **Offline, never lost**: a fixture at 0 HP goes offline (dark, its collider off so zombies walk through, no use, `shelterBreak` with `fixture: true`) until repaired: repair costs Scrap = a quarter of its placing cost (all materials summed), and the first repair brings it back. Recycle by day works as for any piece. A retune waits while its machine is offline.
+- Events: `shelterFixture {kind, sel}` on placing, `shelterShop {kind, id}` on a sale. The SHELTER app lists the fixture limits in the unlocks (the `unlocks` of `TIERS`).
+- Not built yet (design note): mounts snapping to a wall's face and showing their gun (the wall-chalk look), the Perk Mixer, moving a fixture by holding F, the Shelter kit picker.
+- Measured (2026-12-11, `scratch/shelter/play6.js`, Fallow, phone profile): Camp refuses perk machine/box ("Unlocks at Outpost") and Pack-a-Punch ("Unlocks at Fortress") and a third mount ("Weapon Mount limit reached (2 at Camp)"); Olympia bought for 3 Parts, ammo for 3 Scrap; Quick Revive drunk for 6 Parts (+5 for the retune), retuned to Speed Cola; four box rolls (Python, CZ75, Python), the teddy on the 5th locked it; the Python Pack-a-Punched to the Cobra for 30 Parts; a wrecked Pack-a-Punch offline, back after one 19-Scrap repair at 1000/2500. Placing fixtures compiles nothing (`play6b.js`: 68 program names before and after). Renderer peak 1.08-1.25 GB.
+- **Late programs that are not Shelter's** (`play6c.js`, same with a plain `giveWeapon`): the first Olympia compiles `mtl_clan_tag` and the first Cobra the Python's `camo-pap` program (153 → 155). The engine's weapon warm-up misses both on every map; a job for the warm-up, not for the fixtures.
+
 ## Fallow Crossing (`fallow`)
 
-Original map, a box blockout from `.tools/make-shelter-map.py` (run with `python3 .tools/make-shelter-map.py`; 742 boxes, 17 markers, 11 `LAMP_` lights, about 560 KB). A crossroads hamlet: the Core housing in the middle of a paved square (concrete base, metal top at 49 units, four bollards), buildings and yards round it, open ground for building, `ZSPAWN` markers at the edges. Scale 39.37, `exposure` 0.72, fog 0.00006. After a rebuild bump `?v=` in maps.json and run `node .tools/build-gz.mjs`. It needs a real art pass (Blender models, textures) later; the layout is what step 1 needed.
+Original map. Until 2026-12-11 it was a box blockout from `.tools/make-shelter-map.py` (742 boxes, about 560 KB; the script still writes that version). A crossroads hamlet: the Core housing in the middle of a paved 40 m square (`shelter.core` at 49 units), the market hall (NE), the gas station (NW), two houses and a shed (SW), the depot and the FALLOW water tower (SE), wrecked cars, poles and a scrap barricade ring at 62 m with player-only gaps, fields and trees beyond. Scale 39.37, `exposure` 0.72, fog 0.00006.
+
+Step 3, the art pass (2026-12-11, commit `8a8ef545`): Fallow Crossing is built by `.tools/build_fallow_map.py`, a headless Blender script (`blender -b -P .tools/build_fallow_map.py`, under the 8G memory scope; about 9 s, plus about 8 s for the Cycles card; `--no-thumb`, `--thumb-only`, `--samples N`, `--cam x,y,z x,y,z`). It writes `fallow.glb` directly from its own geometry helpers, merged per material in 40 m cells so the static batches stay small (8.95 MB, 3.1 MB gzipped; 366 meshes, 136k triangles, 25 images). The textures are original procedural ones from `.tools/fallow_textures.py` (numpy, embedded, 512-1024 px); vertex colours tint them. Collision is a separate set of 375 boxes in `COL_world`: when a `COL_` mesh exists, only those boxes make collision and the navmesh. Barricade gaps are player-only `CLIP_gaps`. The script prints `CHECK piles/markers in collision`, which must say none, because `gather.js`'s `floorAt` would put a pile on a box roof. It also writes `piles.json` (30 spots; wrecks by the barricade, crates near buildings). The square (±20 m) must stay flat and free of props, since it is the build ground. After a rebuild: bump `fallow.glb?v=` in `maps.json`, then run `node .tools/map-lite.mjs fallow --force` and `node .tools/build-gz.mjs`. Known limits: the barricade is blocky up close, buildings have no interior ceilings (the market's roof underside is dark from inside), the fields are flat. warm-check after it: ready in 22.5 s, renderer 1.3 GB at ready (1.93 GB peak while loading), 153 programs.
 
 ## Testing
 
 - `MAP=fallow QS='opts=M%3Ds' ~/.local/bin/lowpri node .tools/warm-check.mjs`: ready in about 23 s, renderer about 1.3 GB, 145 programs.
 - `MAP=fallow PLAY=scratch/shelter/play.js` (or `play2.js`) with `.tools/map-test.mjs` and `QS='opts=M%3Ds'` plays a match (the phone profile: the desktop one passed the 3 GB watchdog while loading). Renderer about 1.24 GB steady, 1.9 GB peak while loading.
 - Measured (2026-12-10): night 1 = 13 zombies at speed 71-81, reaching the Core about 40 s in; an undefended Core falls about 70 s into night 1.
+- `scratch/shelter/play6.js` checks fixtures (tier limits, mount buy and ammo, perk drink and retune, box rolls and the teddy lock, Pack-a-Punch, offline and repair, the build bar); `play6b.js` lists programs added by placing and using them.
 - `scratch/shelter/play5.js` checks tiers (projects, refusals, night pause), grades, Core repair and the SHELTER app.
 - `scratch/shelter/play4.js` checks building (placing and refusals, recycle, collision, a night against a walled Core, repair, Ammo Crate).
 - `scratch/shelter/play3.js` checks gathering (melee and use, full pack, delivery, a forced day-kill drop, the dawn refill); `look2.js` grabs a frame of each pile kind. Renderer peak about 1.1 GB.
@@ -119,7 +144,7 @@ Original map, a box blockout from `.tools/make-shelter-map.py` (run with `python
 
 - Co-op: the Core's HP and the day clock are not synced between players yet (step 7).
 - The dawn heal and Max Ammo are placeholders.
-- No guns beyond the loadout yet (box, Pack-a-Punch and wall buys are off).
+- The map's box, Pack-a-Punch and wall buys stay off; guns come from the fixtures (step 5). No kit picker yet.
 - Materials, piles and dropped packs are per player until co-op sync (step 7); a teammate can't pick up your dropped pack.
 - Day walkers don't guard the big piles yet.
 - Pieces are per player until co-op sync (step 7). No doors or stairs yet; floors only matter on uneven ground.

@@ -1,0 +1,153 @@
+// Shelter mode, step 5 (fixtures): the shop the team builds. Four pieces in the BUILD menu (PIECES / FIX_LIMIT in build.js),
+// placed like walls, with their own limit per kind and tier:
+//   Weapon Mount  sells one kit gun for Parts by rarity (the tier sets the rarities), ammo for Scrap
+//   Perk Machine  one perk each (G picks it while placing, each perk once), a drink costs Parts; retune by day for 5 Parts
+//   Mystery Box   a roll for 6 Parts from the roller's own box list; the teddy bear locks it till dawn
+//   Pack-a-Punch  30 Parts an upgrade, through the engine's own pack (shop.usePack)
+// A fixture never breaks: at 0 HP it goes offline until repaired (build.js). S.fx is the interface build.js and the
+// SHELTER app read: choice/next/choiceLabel/none while placing, placed/removed, prompt/use near a placed one.
+// The kit (the guns mounts can sell) is the player's Mystery Box list for now; the kit picker comes later (shelter.md).
+import * as THREE from 'three';
+import { rarityOf } from '../../profile.js';
+import { fmtMats } from './gather.js';
+
+const RARS=['common','uncommon','rare','epic','legendary'],MOUNT_PARTS={common:3,uncommon:5,rare:8,epic:12,legendary:18};
+const AMMO_SCRAP=3,PERK_BASE=6,PERK_STEP=3,RETUNE={parts:5},RETUNE_S=10,BOX={parts:6},BOX_SPIN=3,BOX_OFFER=10,PAP={parts:30};
+
+export function installFixtures(api,S,ctx){
+  const {host,session,data,shop,toast,audio,equipView}=api,K=window.kino;
+  const perkInfo=api.perkInfo??{};
+  let config={weapons:[],rarities:[]};
+  fetch('/mods/progression/progression.json').then(r=>r.json()).then(c=>{config=c;}).catch(()=>{});
+  const rarity=id=>rarityOf(config,id),rarCol=id=>config.rarities?.find(r=>r.id===rarity(id))?.color??'#c8c8c8';
+  const missing=c=>{const out={};for(const [k,n] of Object.entries(c))if((S.mats[k]|0)<n)out[k]=n-(S.mats[k]|0);return out;};
+  const afford=c=>!Object.keys(missing(c)).length;
+  const pay=c=>{for(const [k,n] of Object.entries(c))S.mats[k]-=n;ctx.paint?.();};
+  const needs=c=>{toast(`Needs ${fmtMats(missing(c))} more`,1.6);return false;};
+  const day=()=>session.phase!=='fighting';
+  const name=id=>data.weapons[id]?.name??data.equipment?.[id]?.name??id;
+  const placedOf=kind=>S.pieces.filter(p=>p.kind===kind);
+  // runs an engine shop call that charges points and wants power: Shelter pays in materials instead
+  const free=fn=>{const pts=session.points,pow=session.power;session.points=1e9;session.power=true;try{return fn();}finally{session.points=pts;session.power=pow;}};
+
+  // ---- choices while placing ----
+  const kit=()=>{const L=K.boxList;return (L?.extra??[]).filter(id=>data.weapons[id]&&L.allowed?.(id)!==false&&RARS.includes(rarity(id)));};   // never wonder weapons
+  const perks=()=>Object.keys(perkInfo).filter(id=>data.perkDrinks?.[id]);
+  const options={
+    mount:()=>{const ok=RARS.slice(0,(S.tier??1)+1),used=new Set(placedOf('mount').map(p=>p.sel));
+      return kit().filter(id=>ok.includes(rarity(id))&&!used.has(id)).sort((a,b)=>RARS.indexOf(rarity(a))-RARS.indexOf(rarity(b)));},
+    perk:()=>{const used=new Set(placedOf('perk').flatMap(p=>[p.sel,p.retune?.to]));return perks().filter(id=>!used.has(id));},
+  };
+  const idx={mount:0,perk:0};
+  const choice=kind=>{const l=options[kind]?.()??[];return l.length?l[idx[kind]%l.length]:null;};
+  const label=(kind,id)=>!id?'-':kind==='perk'?perkInfo[id]?.name??id:`${name(id)} (${rarity(id)})`;
+  const fx=S.fx={
+    choice,
+    choiceLabel:kind=>label(kind,choice(kind)),
+    next(kind){if(!options[kind])return;idx[kind]++;const c=choice(kind);if(c)toast(`${kind==='perk'?'Perk':'Gun'}: ${label(kind,c)}`,1.2);},
+    none:kind=>kind==='perk'?'Every perk already has a machine':'No kit gun of a rarity this tier allows',
+    placed(p){
+      if(p.kind==='perk'&&p.sel)p.col=new THREE.Color(perkInfo[p.sel]?.color??'#ffffff').lerp(new THREE.Color(1,1,1),.15);
+      if(p.kind==='mount'&&p.sel)p.col=new THREE.Color(rarCol(p.sel)).lerp(new THREE.Color(1,1,1),.35);
+      host.emit('shelterFixture',{kind:p.kind,sel:p.sel});
+    },
+    removed(p){if(p.kind==='box')box.roll=null;},
+    prompt,use,
+    perkPrice:()=>({parts:PERK_BASE+PERK_STEP*session.perks.size}),
+    status:()=>({mounts:placedOf('mount').map(p=>p.sel),perks:placedOf('perk').map(p=>p.sel),box:placedOf('box').length,pap:placedOf('pap').length,boxLock:box.lock}),
+  };
+
+  // ---- the box: its own roll (the map's Mystery Box is off in Shelter) ----
+  const box={roll:null,uses:0,lock:false};
+  function boxPool(){
+    const L=K.boxList,mb=api.mysteryBox,owned=k=>session.inventory.some(w=>w.id===k&&!w.lost)||L?.owned?.(k);
+    const all=[...new Set([...(data.boxPool??Object.keys(mb?.models??{})),...(L?.extra??[])])].filter(k=>k!=='teddy'&&(data.weapons[k]||k==='zombie_cymbal_monkey'));
+    const mine=all.filter(k=>(!L||L.allowed(k))&&!owned(k));return mine.length?mine:all.filter(k=>!owned(k));
+  }
+  function spin(){
+    const pool=boxPool();if(!pool.length){toast('The box has nothing left for you',1.6);return false;}
+    box.uses++;const chance=box.uses<4?0:box.uses<8?.15:.3,teddy=session.random()<chance;
+    const w=pool.map(k=>K.boxList?.weight?.(k)??1);let r=session.random()*w.reduce((a,b)=>a+b,0),weapon=pool.at(-1);
+    for(let i=0;i<pool.length;i++){r-=w[i];if(r<0){weapon=pool[i];break;}}
+    box.roll={weapon,teddy,ready:session.time+BOX_SPIN,expires:session.time+BOX_SPIN+BOX_OFFER};
+    audio?.event?.('box/open/open_00');audio?.event?.('box/music_box/music_box_00',.7);return true;
+  }
+  const retuneTo=p=>{const used=new Set(placedOf('perk').flatMap(q=>[q.sel,q.retune?.to]));const l=perks().filter(id=>!used.has(id));return l.find(id=>!session.perks.has(id))??l[0]??null;};
+  const ammoOf=(w,id)=>{const d=data.weapons[id];return w.upgraded?d.upgrade?.maxAmmo??d.maxAmmo:d.maxAmmo;};
+
+  function prompt(p){
+    if(p.kind==='mount'){
+      if(!p.sel)return '';const w=session.inventory.find(x=>x.id===p.sel&&!x.lost);
+      if(w)return w.reserve>=ammoOf(w,p.sel)?`${name(p.sel)} · ammo full`:`Ammo · ${name(p.sel)} · ${w.upgraded?AMMO_SCRAP*2:AMMO_SCRAP} Scrap`;
+      return `${name(p.sel)} · ${MOUNT_PARTS[rarity(p.sel)]??5} Parts`;
+    }
+    if(p.kind==='perk'){
+      if(p.retune)return `Retuning to ${perkInfo[p.retune.to]?.name} · ${Math.ceil(p.retune.t)}s`;
+      if(!p.sel)return '';
+      if(session.perks.has(p.sel)){const to=retuneTo(p);return day()&&to?`Retune to ${perkInfo[to].name} · ${fmtMats(RETUNE)}`:`${perkInfo[p.sel].name} equipped`;}
+      return `${perkInfo[p.sel].name} · ${fmtMats(fx.perkPrice())}`;
+    }
+    if(p.kind==='box'){
+      if(box.lock)return 'The teddy bear locked the box till dawn';
+      const r=box.roll;if(r)return session.time<r.ready?'Choosing your weapon…':r.teddy?'':`Take ${name(r.weapon)}`;
+      return `Mystery Box · ${fmtMats(BOX)}`;
+    }
+    if(p.kind==='pap'){
+      const pk=session.pack;if(pk)return session.time<pk.readyAt?'Upgrading weapon…':`Take ${data.weapons[pk.weapon.id]?.upgrade?.name??'weapon'} · ${Math.ceil(pk.expires-session.time)}s`;
+      const d=data.weapons[session.weapon?.id];if(!d?.upgrade||session.weapon?.upgraded)return 'This weapon cannot be upgraded';
+      return `Pack-a-Punch · ${fmtMats(PAP)}`;
+    }
+    return '';
+  }
+  function use(p){
+    if(p.kind==='mount'){
+      if(!p.sel)return false;const w=session.inventory.find(x=>x.id===p.sel&&!x.lost);
+      if(w){const max=ammoOf(w,p.sel),c={scrap:w.upgraded?AMMO_SCRAP*2:AMMO_SCRAP};if(w.reserve>=max)return false;if(!afford(c))return needs(c);
+        pay(c);w.reserve=max;audio?.play?.('buy',.7);toast('Ammo refilled',1.2);return true;}
+      const c={parts:MOUNT_PARTS[rarity(p.sel)]??5};if(!afford(c))return needs(c);
+      if(!session.giveWeapon(p.sel))return false;pay(c);equipView?.();audio?.play?.('buy',.7);toast(name(p.sel),1.4);host.emit('shelterShop',{kind:'mount',id:p.sel});return true;
+    }
+    if(p.kind==='perk'){
+      if(p.retune||!p.sel)return false;
+      if(session.perks.has(p.sel)){
+        const to=retuneTo(p);if(!day()||!to)return false;if(!afford(RETUNE))return needs(RETUNE);
+        pay(RETUNE);p.retune={to,t:RETUNE_S};toast(`Retuning to ${perkInfo[to].name}…`,1.4);return true;
+      }
+      const c=fx.perkPrice();if(!afford(c))return needs(c);
+      if(!free(()=>shop.buyPerk(p.sel)))return false;pay(c);host.emit('shelterShop',{kind:'perk',id:p.sel});return true;
+    }
+    if(p.kind==='box'){
+      if(box.lock)return false;const r=box.roll;
+      if(r){if(session.time<r.ready||r.teddy)return false;if(session.pack?.weapon===session.weapon)return false;
+        box.roll=null;if(r.weapon==='zombie_cymbal_monkey'){session.giveMonkeys?.();toast('Monkey Bombs · X to throw');}
+        else{session.giveWeapon(r.weapon);equipView?.();toast(name(r.weapon),1.4);}
+        host.emit('shelterShop',{kind:'box',id:r.weapon});return true;}
+      if(!afford(BOX))return needs(BOX);if(!spin())return false;pay(BOX);return true;
+    }
+    if(p.kind==='pap'){
+      if(session.pack)return shop.usePack();
+      const d=data.weapons[session.weapon?.id];if(!d?.upgrade||session.weapon?.upgraded)return false;if(!afford(PAP))return needs(PAP);
+      const own=Object.prototype.hasOwnProperty.call(session,'beginPack')?session.beginPack:null;   // game-options switches the map's Pack-a-Punch off on the instance
+      if(own)delete session.beginPack;let ok=false;try{ok=free(()=>shop.usePack());}finally{if(own)session.beginPack=own;}
+      if(ok){pay(PAP);host.emit('shelterShop',{kind:'pap',id:session.pack?.weapon?.id});}return ok;
+    }
+    return false;
+  }
+
+  host.on('update',dt=>{
+    const r=box.roll;
+    if(r&&session.time>=r.ready){
+      if(r.teddy){box.roll=null;box.lock=true;audio?.event?.('box/whoosh/whoosh_00');toast('The teddy bear locks the Mystery Box till dawn',2.4);}
+      else if(session.time>=r.expires)box.roll=null;
+    }
+    for(const p of S.pieces){
+      if(!p.retune)continue;
+      if(p.off)continue;   // a wrecked machine waits for its repair
+      p.retune.t-=dt;if(p.retune.t>0)continue;
+      p.sel=p.retune.to;p.retune=null;fx.placed(p);ctx.build?.shade?.(p);toast(`The machine now serves ${perkInfo[p.sel]?.name}`,1.6);
+    }
+  });
+  host.on('shelterDawn',()=>{if(box.lock){box.lock=false;box.uses=0;}});
+  host.on('reset',()=>{box.roll=null;box.uses=0;box.lock=false;idx.mount=idx.perk=0;});
+  return fx;
+}
