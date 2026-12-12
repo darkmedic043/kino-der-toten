@@ -1,0 +1,5 @@
+{
+  "name": "Fallow Crossing look",
+  "description": "Fallow Crossing's sky, sun and moon, real sun shadows, the baked lamp light and a grade that follow Shelter's day and night. Only active on that map.",
+  "script": "mod.js"
+}

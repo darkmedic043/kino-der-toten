@@ -148,6 +148,7 @@ export function installShelter(api,O){
     else if(ph==='fighting'&&!S.capped&&!S.boss&&(S.nightT+=dt)>=nightCap(S.night)){S.capped=true;nightEnds();}
     // how dark it is: dusk is the day's last 30 s, the first 15 s of a day fade in from the night
     const dl=session.countdown,full=dayLen(S.day)+S.carry;
+    S.dayLeft=dl;S.dayFull=full;   // (a map's look moves its sun over the day: fallow/look.js)
     S.dark=ph==='fighting'?1:ph==='preparing'?Math.max(smooth(1-dl/DUSK),S.day>1?smooth(1-(full-dl)/DAWN_FADE):0):S.dark;
     light(dt);
     if(++tick%10===0)paint();
@@ -165,15 +166,15 @@ export function installShelter(api,O){
     lamps=[];scene.traverse(o=>{if(o.isLight&&o!==glow&&/LAMP/i.test(o.name+'|'+(o.parent?.name??'')))lamps.push({l:o,base:o.intensity});});
   }
   function light(dt){
-    const d=S.dark;
-    for(const g of globals){if(g.l.intensity!==g.set)g.base=g.l.intensity;g.set=g.l.intensity=g.base*(1-d*(1-g.k));}   // someone else changed it (power, reset): that's the new base
-    const lampOn=smooth((d-.25)/.4);for(const m of lamps)m.l.intensity=m.base*lampOn;
-    if(d<.5)tmp.copy(sky0).lerp(DUSK_SKY,d/.5*.4);else tmp.copy(sky0).lerp(DUSK_SKY,.4).lerp(NIGHT_SKY,(d-.5)/.5);
-    if(scene.background?.isColor)scene.background.copy(tmp);
-    if(fog0&&scene.fog){scene.fog.color.copy(tmp);if('density' in scene.fog)scene.fog.density=fog0.density*(1+d*2);}
+    const d=S.dark,own=K.mapLook?.owns;   // a map look that owns the scene lights, sky and fog (fallow/look.js) drives them itself
+    if(!own)for(const g of globals){if(g.l.intensity!==g.set)g.base=g.l.intensity;g.set=g.l.intensity=g.base*(1-d*(1-g.k));}   // someone else changed it (power, reset): that's the new base
+    const lampOn=smooth((d-.25)/.4);if(!own)for(const m of lamps)m.l.intensity=m.base*lampOn;
+    if(own);else if(d<.5)tmp.copy(sky0).lerp(DUSK_SKY,d/.5*.4);else tmp.copy(sky0).lerp(DUSK_SKY,.4).lerp(NIGHT_SKY,(d-.5)/.5);
+    if(!own&&scene.background?.isColor)scene.background.copy(tmp);
+    if(!own&&fog0&&scene.fog){scene.fog.color.copy(tmp);if('density' in scene.fog)scene.fog.density=fog0.density*(1+d*2);}
     flash=Math.max(0,flash-dt*3);const hp=S.coreHp/S.coreMax;
     gemMat.emissive.copy(green).lerp(red,Math.max(flash,(1-hp)*.6));ringMat.emissive.copy(gemMat.emissive);
-    gemMat.emissiveIntensity=1.2+.8*hp+flash;glow.color.copy(gemMat.emissive);glow.intensity=GLOW*(.35+.65*hp)*(.5+.5*d)*(1+flash);
+    gemMat.emissiveIntensity=1.2+.8*hp+flash;glow.color.copy(gemMat.emissive);glow.intensity=GLOW*(.35+.65*hp)*(.5+.5*d)*(1+flash)*(K.mapLook?.glow??1);
     const t=session.time;gem.rotation.y=t*.6;gem.position.y=30+Math.sin(t*1.3)*3;ring.rotation.z=-t*.3;
     gem.updateMatrix();ring.updateMatrix();core.updateMatrixWorld(true);
   }

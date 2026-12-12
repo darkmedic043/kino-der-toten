@@ -18,7 +18,7 @@ const forced = typeof location === 'object' ? /[?&]sunQ=(\d)/.exec(location.sear
 export const sunQuality = () => forced != null ? Math.min(3, +forced) : Math.min(coarse ? 1 : 3, THREE.MathUtils.clamp(Math.round(settings.graphics ?? 2), 0, 3));   // (the lighting mod's own rule)
 const STATIC = [0, 2048, 4096, 4096], DYN = [0, 0, 1024, 2048], DYN_R = [0, 0, 800, 1100];
 const q = s => new RegExp(`[?&]${s}`).test(location.search);
-const V = new THREE.Vector3(), V2 = new THREE.Vector3(), M = new THREE.Matrix4();
+const V = new THREE.Vector3(), V2 = new THREE.Vector3();
 
 // casts a shadow: opaque, depth-writing, lit; no cut-outs (the batched texture-array materials' cut-outs aren't in the
 // depth pass: a grate would cast a solid block), decals or effects
@@ -26,7 +26,7 @@ const solid = m => !!m && !m.transparent && !(m.alphaTest > 0) && !(m.blending >
   && !m.isShaderMaterial && !m.isMeshBasicMaterial && !m.isSpriteMaterial && !m.isPointsMaterial && !m.isLineBasicMaterial;
 
 const SHAFTS = { strength: .012, density: .0015, g: .3, far: 2600, dust: .4, lift: 5, sky: .3, indoor: 2.5, white: .5 };
-export function setupSun(api, { key, dir, regions = [], sky = null }) {
+export function setupSun(api, { key, dir, regions = [], sky = null, name = 'gkSun', actors = true }) {   // (Fallow Crossing too, 2026-12-12: setDir moves the sun, actors:false without the bake's shader)
   const { scene, renderer, camera, host, world, session } = api;
   if (!renderer || !key || q('noSun')) return null;
   const report = {};
@@ -64,7 +64,7 @@ export function setupSun(api, { key, dir, regions = [], sky = null }) {
   dyn.shadow.intensity = .9; dyn.shadow.radius = 1.5;
   scene.add(dyn, dyn.target);
   const dcam = dyn.shadow.camera, DEPTH = 6000;
-  M.lookAt(dir, new THREE.Vector3(), dcam.up); const INV = M.clone().invert();
+  const M = new THREE.Matrix4(), INV = new THREE.Matrix4(); const frame = () => { M.lookAt(dir, new THREE.Vector3(), dcam.up); INV.copy(M).invert(); }; frame();   // the light's frame (setDir redoes it)
   function placeDyn() {
     const R = DYN_R[sunQuality()] || 800, s = DYN[sunQuality()] || 1024;
     if (dyn.shadow.mapSize.x !== s) { dyn.shadow.mapSize.set(s, s); dyn.shadow.map?.dispose(); dyn.shadow.map = null; }
@@ -158,7 +158,7 @@ export function setupSun(api, { key, dir, regions = [], sky = null }) {
   let lastQ = -1;
   function apply() {
     const qq = sunQuality(); if (qq === lastQ) return; lastQ = qq;
-    key.castShadow = qq >= 1; dyn.castShadow = qq >= 2;   // (a change recompiles the lit shaders: settings only)
+    key.castShadow = qq >= 1; dyn.castShadow = actors && qq >= 2;   // (a change recompiles the lit shaders: settings only)
     globalThis.kino?.shafts?.add(key, SHAFTS);   // real light shafts through the smoke (lighting/shafts.js)
     if (area >= 0) { size(); redraw(); }
     report.quality = qq;
@@ -212,7 +212,9 @@ export function setupSun(api, { key, dir, regions = [], sky = null }) {
       if (again > 0 && --again === 0) redraw(); }
   });
   placeDyn(); refresh();
-  const out = { key, dyn, report, stats, redraw, fit, baked, get bake() { return bakeOn; }, set bake(v) { bakeOn = !!v; redraw(); }, get area() { return area; }, get texel() { return texel; } };
-  if (window.kino) window.kino.gkSun = out;
+  // a sun that moves (Fallow's day): a new direction refits the static map and redraws it; the caller keeps the steps coarse
+  const setDir = v => { dir.copy(v).normalize(); frame(); if (area >= 0) fit(area); };
+  const out = { key, dyn, report, stats, redraw, fit, setDir, baked, get bake() { return bakeOn; }, set bake(v) { bakeOn = !!v; redraw(); }, get area() { return area; }, get texel() { return texel; } };
+  if (window.kino) window.kino[name] = out;
   return out;
 }

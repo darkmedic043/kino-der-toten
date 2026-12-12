@@ -43,6 +43,12 @@ const MAPS = {
     // (flat beige, no shade; frame brightness 85 vs the video's median 54): fill 2.6 -> 1.4, adapt .45 -> .6, so lamps and fires
     // make pools again and unlit corners fall off, without the 11-15 blackness
     real: { file: 'export_game/bo3/maps/zm_stalingrad/zm_stalingrad.lights.json', gain: 1400, minRadius: 30, albedo: .5, bounces: 3, adapt: [6, .6], fill: [1.4, .93, .86, .8], outdoor: 1.4 } },
+  // Fallow Crossing (2026-12-12, user: "visuals in general are a bit weak in the map, add some proper lighting"): built in
+  // metres (Blender, .tools/build_fallow_map.py; the map entry's scale 39.37), so positions are scaled to game units here.
+  // The street lamps are the powered set: fallow/look.js drives mvPower from the night (off by day, on from dusk); the
+  // sun mask only matters outside the look's sun shadow map (the whole town is inside it)
+  fallow: { lamps: /^LAMP_/, cell: 64, range: 900, decay: 1.4, off: 1, on: 2400, scale: 39.37,
+    color: n => /market|station/.test(n.name) ? 0xdce8ff : 0xffc27a, sun: [.45, 1, .3], extra: [] },
 };
 const id = process.argv[2], cfg = MAPS[id];
 if (!cfg) { console.error('usage: bake-map-light.mjs <' + Object.keys(MAPS).join('|') + '> [--cell N]'); process.exit(1); }
@@ -76,7 +82,7 @@ const parts = []; let nv = 0, nt = 0, dropped = 0;
 for (const name of ['COL_world', ...cfg.extra]) {
   const n = gltf.nodes.find(x => x.name === name); if (!n) { log('no', name); continue; }
   if (!plain(n)) throw new Error(name + ' has a transform');
-  const p = gltf.meshes[n.mesh].primitives[0], P = accessor(p.attributes.POSITION); let I = accessor(p.indices);
+  const p = gltf.meshes[n.mesh].primitives[0]; let P = accessor(p.attributes.POSITION), I = accessor(p.indices);
   if (name === 'COL_world' && glass.size) {
     const keep = new Uint32Array(I.length); let k = 0;
     for (let i = 0; i < I.length; i += 3) { const a = I[i] * 3, b = I[i + 1] * 3, c = I[i + 2] * 3;
@@ -84,6 +90,7 @@ for (const name of ['COL_world', ...cfg.extra]) {
       keep[k++] = I[i]; keep[k++] = I[i + 1]; keep[k++] = I[i + 2]; }
     I = keep.subarray(0, k);
   }
+  if (cfg.scale) { const Q = new Float32Array(P.length); for (let i = 0; i < P.length; i++) Q[i] = P[i] * cfg.scale; P = Q; }   // (a map built in metres)
   parts.push({ P, I }); nv += P.length / 3; nt += I.length / 3;
 }
 const pos = new Float32Array(nv * 3), idx = new Uint32Array(nt * 3);
@@ -93,7 +100,7 @@ const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.B
 const bvh = new MeshBVH(geo, { targetLeafSize: 6 }); log('bvh built');
 
 // ---- the grid: around the gameplay markers and the lamps near them (the map's vista and far set dressing stay as they are)
-const at = n => new THREE.Vector3(...n.translation);
+const at = n => new THREE.Vector3(...n.translation).multiplyScalar(cfg.scale ?? 1);
 const marks = gltf.nodes.filter(n => n.translation && MARK.test(n.name ?? '')).map(at);
 const lamps = gltf.nodes.filter(n => n.translation && cfg.lamps.test(n.name ?? '')).map(n => ({ p: at(n), c: new THREE.Color(cfg.color(n)) }))
   .filter(l => marks.some(m => m.distanceTo(l.p) < 1500));
