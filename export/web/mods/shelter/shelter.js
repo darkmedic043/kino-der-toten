@@ -80,9 +80,9 @@ export function installShelter(api,O){
     const base=innerTarget?innerTarget.call(enemies,z,p):null;
     if(S.done||z.tempo||session.phase!=='fighting')return base;
     const v=base??{position:p};
-    return v.position&&v.position.distanceTo(z.root.position)<PULL&&!(v.id?v.down:session.phase==='reviving')?base:ringPoint(z);
+    return v.position&&v.position.distanceTo(z.root.position)<PULL&&!(v.id?v.down:session.phase==='reviving')?base:(S.dbg.build?.barrierFor?.(z)??ringPoint(z));   // a closed barricade first (build.js), then the Core
   };
-  const myDamage=(amount,z,victim)=>victim?.core?hurtCore(amount*.5*(S.spec?.core?.(z)??1),z):innerDamage?.call(enemies,amount,z,victim);
+  const myDamage=(amount,z,victim)=>victim?.barrier?undefined:victim?.core?hurtCore(amount*.5*(S.spec?.core?.(z)??1),z):innerDamage?.call(enemies,amount,z,victim);
   function ensureWraps(){   // the co-op mod sets its own at becomeHost, which can come later (host migration)
     if(enemies.targetFor!==myTarget){innerTarget=enemies.targetFor??null;enemies.targetFor=myTarget;}
     if(enemies.onDamage!==myDamage){innerDamage=enemies.onDamage;enemies.onDamage=myDamage;}

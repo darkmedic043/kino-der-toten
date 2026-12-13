@@ -456,7 +456,7 @@ export function installBuilding(api,S,ctx){
   // ---- zombies: one walking into a piece stops there and tears at it -----------------------------------------------
   const inside=(p,v,pad)=>v.x>p.box.min.x-pad&&v.x<p.box.max.x+pad&&v.z>p.box.min.z-pad&&v.z<p.box.max.z+pad&&v.y<p.box.max.y-6&&v.y+60>p.box.min.y;
   const nearOn=(p,v)=>new THREE.Vector3(Math.max(p.box.min.x,Math.min(v.x,p.box.max.x)),v.y,Math.max(p.box.min.z,Math.min(v.z,p.box.max.z)));
-  function stopBash(z){z.ai=null;z.shBash=null;z.state='chase';z.repath=0;z.path=[];z.rig.play('walk');}
+  function stopBash(z){z.ai=null;z.shBash=null;z.shSlide=0;z.state='chase';z.repath=0;z.path=[];z.rig.play('walk');}
   function bash(z,p){
     z.shBash=p;z.shT=.2;z.shHit=false;z.state='chase';z.vel=0;
     z.ai=dt=>{
@@ -470,6 +470,30 @@ export function installBuilding(api,S,ctx){
         else damage(b,(z.tempo?.5:1)*(18+3*Math.max(0,S.night-1))*(z.kind==='dog'?.6:1)*(S.def?.bashHit?.(z,b)??1)*(S.spec?.bash?.(z)??1));const d=b.box.getCenter(new THREE.Vector3()).distanceTo(feet());if(d<900&&session.time-boardAt>.3&&(boardAt=session.time))audio?.play?.('board',Math.max(.15,.7-d/1400));}
       if(z.shT<=0){z.shT=BASH;z.shHit=false;z.rig.play('attack',false);}
     };
+  }
+  // ---- at night zombies make for the barricades first, as for the windows in regular zombies (shelter.js asks in place of the Core ring) ----
+  const isB=p=>p.kind==='barricade'&&!p.off&&S.pieces.includes(p),BC=new THREE.Vector3(),cd=p=>{const c=p.box.getCenter(BC);return Math.hypot(c.x-corePos.x,c.z-corePos.z);};
+  function barrierFor(z){
+    let p=z.shBarr;
+    if(z.shInside)return null;   // came in through one: the Core
+    if(p&&z.shBarrIn&&sideOf(p,z.root.position)===sideOf(p,corePos)){z.shInside=true;z.shBarr=null;return null;}   // through it
+    if(p&&!isB(p))z.shBarr=p=null;   // recycled or destroyed: pick again
+    if(!p){
+      if(session.time<(z.shBarrAt??-1))return null;z.shBarrAt=session.time+1.5;   // looked for one lately
+      const zp=z.root.position,dc=Math.hypot(zp.x-corePos.x,zp.z-corePos.z);let best=Infinity;
+      for(const q of S.pieces){
+        if(!isB(q)||(cd(q)-30>dc&&sideOf(q,zp)===sideOf(q,corePos)))continue;const c=q.box.getCenter(BC);   // not one it is clearly inside of
+        let n=0;for(const o of enemies.list)if(o.shBarr===q&&o.state!=='dead')n++;
+        const sc=Math.hypot(c.x-zp.x,c.z-zp.z)*(1+.35*n)*(q.hp>0?1:1.25);if(sc<best){best=sc;p=q;}   // the nearest, spread out a little by how many already go there; a torn-open one is a way in too (as a broken window), boarded ones a little first
+      }
+      if(!p)return null;
+      const a=p.rot*Math.PI/2,nx=Math.sin(a),nz=Math.cos(a),out=-sideOf(p,corePos),c=p.box.getCenter(new THREE.Vector3()),l=(Math.random()-.5)*36;   // out: the face away from the Core; l: a spot along it
+      z.shBarr=p;z.shBarrIn=false;
+      z.shBarrOut={barrier:true,position:new THREE.Vector3(c.x+nx*out*70+nz*l,p.box.min.y,c.z+nz*out*70-nx*l)};   // first in front of it
+      z.shBarrGo={barrier:true,position:new THREE.Vector3(c.x-nx*out*90+nz*l,p.box.min.y,c.z-nz*out*90-nx*l)};   // then straight through: the bump starts the tearing
+    }
+    if(!z.shBarrIn&&z.root.position.distanceTo(z.shBarrOut.position)<100)z.shBarrIn=true;
+    return z.shBarrIn?z.shBarrGo:z.shBarrOut;
   }
   host.on('update',(dt=1/60)=>{
     if(!api.getState?.().started)return;
@@ -485,6 +509,15 @@ export function installBuilding(api,S,ctx){
         if(!PIECES[p.kind].block||p.off||p.open||p.hp<=0||!inside(p,pos,ZR))continue;   // an open barricade (no boards): walk through
         if(S.spec?.over?.(z,p))break;   // specials.js: a Climber goes over instead
         const prev=z.shPrev;
+        if(z.shBarr&&p!==z.shBarr&&p.kind!=='barricade'&&prev&&!inside(p,prev,ZR)&&(z.shSlide??0)<4){   // on its way to a barricade: round the wall, not through it
+          const lx=p.box.max.x-p.box.min.x>p.box.max.z-p.box.min.z,t=z.shBarrOut.position,step=Math.hypot(pos.x-prev.x,pos.z-prev.z);
+          if(z.shSlideAx!==lx||session.time-(z.shSlideT??-9)>1){const al=lx?t.x-prev.x:t.z-prev.z;z.shSlideAx=lx;z.shSlideDir=Math.abs(al)>40?Math.sign(al):(Math.random()<.5?-1:1);}   // which way along it: toward the barricade, kept while sliding (no dithering when it is straight behind)
+          z.shSlideT=session.time;pos.copy(prev);if(lx)pos.x+=z.shSlideDir*step;else pos.z+=z.shSlideDir*step;
+          if(inside(p,pos,ZR)){if(lx)pos.z=prev.z<(p.box.min.z+p.box.max.z)/2?p.box.min.z-ZR-1:p.box.max.z+ZR+1;else pos.x=prev.x<(p.box.min.x+p.box.max.x)/2?p.box.min.x-ZR-1:p.box.max.x+ZR+1;}   // round a corner: out to the face it is on
+          if(S.pieces.some(q=>q!==z.shBarr&&PIECES[q.kind].block&&!q.off&&!q.open&&q.hp>0&&inside(q,pos,ZR))){pos.copy(prev);z.shSlide=(z.shSlide??0)+dt;}   // boxed in (a dead end): after 4 s it bashes after all
+          else z.shSlide=Math.max(0,(z.shSlide??0)-dt*.5);
+          break;
+        }
         if(prev&&!inside(p,prev,ZR))pos.copy(prev);   // walked into it this frame: back to where it was
         else{const c=p.box.getCenter(new THREE.Vector3()),e={x:(p.box.max.x-p.box.min.x)/2+ZR+1,z:(p.box.max.z-p.box.min.z)/2+ZR+1},dx=pos.x-c.x,dz=pos.z-c.z;   // already inside (placed on it, a hitch): out by the shallow side
           if(e.x-Math.abs(dx)<e.z-Math.abs(dz))pos.x=c.x+Math.sign(dx||1)*e.x;else pos.z=c.z+Math.sign(dz||1)*e.z;}
@@ -496,5 +529,5 @@ export function installBuilding(api,S,ctx){
   host.on('warmHud',on2=>{warmBar=!!on2;if(on2){last={ok:false,why:'aim at the ground'};}lastBar='';paintBar();});
   host.on('reset',()=>{for(const p of [...S.pieces])remove(p,'reset');setOn(false);S.tier=1;});
   setTimeout(()=>{if(!S.done)toast(`Press ${kname(key('build','KeyB'))} to build · walls cost Scrap from the Core`,5);},9000);
-  return {get on(){return on;},pieces:S.pieces,add,remove,move,lift,get carry(){return carry?.p??null;},damage,check,shade,fixWhy,structures,swing,mat,feet,nearPiece,place:()=>place(),setOn,regrade,bump:id=>{uid=Math.max(uid,id);},above,ring:()=>ringMesh.scale.setScalar(tier().radius),recenter:()=>ringMesh.position.set(corePos.x,ctx.ground+3,corePos.z),get loose(){return loose;},set loose(v){loose=!!v;},set kind(k){kind=k;},set rot(r){rot=r;},aim,recycle};
+  return {get on(){return on;},pieces:S.pieces,add,remove,move,lift,get carry(){return carry?.p??null;},damage,check,shade,fixWhy,structures,swing,mat,feet,nearPiece,place:()=>place(),setOn,regrade,bump:id=>{uid=Math.max(uid,id);},above,ring:()=>ringMesh.scale.setScalar(tier().radius),recenter:()=>ringMesh.position.set(corePos.x,ctx.ground+3,corePos.z),get loose(){return loose;},set loose(v){loose=!!v;},set kind(k){kind=k;},set rot(r){rot=r;},aim,recycle,barrierFor};
 }
