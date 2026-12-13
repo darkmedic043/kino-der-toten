@@ -17,6 +17,7 @@ import { installCoop } from './coop.js';
 import { installDefences } from './defences.js';
 import { installExtras } from './extras.js';
 import { installEvents } from './events.js';
+import { installVantage } from './vantage.js';
 import { installSpecials } from './specials.js';
 import { installNight } from './night.js';
 import { binds } from '../../settings.js';
@@ -64,6 +65,7 @@ export function installShelter(api,O){
   S.dbg.def=installDefences(api,S,{build:S.dbg.build,paint});   // step 5: gates, spikes, fences, turrets, generators, MEDIC, RADIO (defences.js)
   S.dbg.ext=installExtras(api,S,{build:S.dbg.build,paint});   // watchtowers, fire barrels, the alarm bell, the scrap press and fuel still (extras.js)
   S.events=installEvents(api,S,{build:S.dbg.build,paint,dusk:DUSK});   // supply drops, a fuel truck, a house fire, a survivor, a horde crossing by day (events.js)
+  S.vantage=installVantage(api,S,{build:S.dbg.build,paint,entry});   // lookouts whose ladders can be repaired (vantage.js)
   S.dbg.roles=installRoles(api,S,{corePos,paint,pack:S.packMax});   // step 6: Scavenger, Engineer, Guard (roles.js)
   S.nightCap=nightCap;S.dbg.spec=installSpecials(api,S,{build:S.dbg.build,corePos,paint});   // step 7: Breakers, Climbers, Spitters, the Wrecker (specials.js)
   if(cfg.auto)S.dbg.doors=scrapDoors(api,S,paint);   // step 8: the map's doors cost Scrap (site.js)

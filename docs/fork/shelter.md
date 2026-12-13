@@ -20,6 +20,7 @@ Build order (refining the map added as step 3 on 2026-12-11, user's request): 1 
 | `export/web/mods/shelter/site.js` | Step 8: Shelter on custom maps not built for it: an automatic Core and terminal spot (`shelterSite`, its checks in `siteTools`) and doors that cost Scrap (`scrapDoors`) |
 | `export/web/mods/shelter/extras.js` | More to build (2026-12-13): Watchtower ladders and high ground, Fire barrels, the Alarm bell, the Scrap press and Fuel still (`installExtras`, `S.ext`, `S.high`) |
 | `export/web/mods/shelter/events.js` | Events out in the open by day (2026-12-13): supply drop, stalled fuel truck, house fire, survivor's radio, horde crossing (`installEvents`, `S.events`, `S.evTarget`, `S.survivors`) |
+| `export/web/mods/shelter/vantage.js` | Vantage points (2026-12-13): repair a lookout's broken ladder for high ground (`installVantage`, `S.vantage`) |
 | `export/web/mods/shelter/terminal.js` | SHELTER OS, the Core's terminal page with seven apps (`installShelterTerminal`, `kino.shelter.page`) |
 | `export/web/mods/shelter/place.js` | Step 8: the team moves the Core in the first minute of day 1 on those maps (`installPlacement`, `K.shelter.place`) |
 | `.tools/build_fallow_map.py`, `.tools/fallow_textures.py` | Step 3: Fallow Crossing's Blender build and its procedural textures |
@@ -264,6 +265,15 @@ Events live 110 s unless used up. Horde walkers (`z.shWalk`) go for their goal t
 - **Looks**: crate, canopy, flare, tanker and radio are meshes built at load and warmed (`host.warmObjects`), shown by adding them to the scene. The fire and the flare's flame are the fx mod's `createFlames` (`shelter_event_fire`): a big fire plus five smaller round the spot, a torch on the flare. One fire sits at y -9000 through the warm-up so its programs compile at load; it is cleared at the first frame of play. No lights.
 - **Co-op**: the snapshot carries `ev` = `[id,type,x,y,z,yaw,stage,uses,t,life]` (sent on change); a guest finishing a use sends op `ev` {id}; the materials go through the usual deltas.
 - **Test**: `scratch/events/play.js` (starts each type with `S.events.start`, uses it through the prompt, then the horde: walk, kill, bonus).
+
+## Vantage points (2026-12-13)
+
+`vantage.js`. A map's lookouts have lost the bottom of their ladders (Fallow Crossing, from the map fork: the firehouse's hose tower, the radio mast, the silo, the water tower's catwalk, the church belfry). At the foot, "Repair the <name> ladder · 30 Scrap, 6 Parts" puts up a scrap ladder (pipe rails, rebar rungs, wire ties) from the ground to the map's old upper ladder, with a player-controller ladder volume from the ground to the deck. It stays for the match (cleared on `reset`). A repaired deck is high ground through extras.js `S.high` (your hits +25%; first time up: a toast).
+
+- **Markers**: `VANTAGE_<id>` on the deck floor and `VANTAGE_<id>_FOOT` on the ground facing the ladder, as nodes (GLB extras on FOOT: `gapTop` m (default 2.7), `ladder` [x,z] m; on VANTAGE: `deck` [minX,minZ,maxX,maxZ] m, else ±2.6 m round the node), or as `markers` [[name,x,y,z,yawDeg]] in the map's piles.json (metres x its `scale`). Without `ladder` the ladder stands 0.9 m from FOOT toward the deck. Names in `NAMES` (`firehouse` → hose tower...).
+- The ladder models are built at load (`host.warmObjects`, `noMerge`) and added to the scene on repair; the volume is put back each frame if the map's `setLadders` replaced the list.
+- **Co-op**: snapshot `va` = repaired ids (or 0); a guest's repair is op `vant` {id}, its spend goes through the deltas.
+- **Test**: `scratch/vantage/play.js` (a Watchtower piece as the deck, `S.vantage.add(markers)`: prompt, spend, climb to 157, high ground on).
 
 ## Step 8: other maps (2026-12-11, first part)
 
