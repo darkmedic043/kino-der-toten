@@ -950,8 +950,8 @@ function pollFences(){if(!fences.length)return;const gl=renderer.getContext();tr
 // sight. On Rind (its runtime watches the console: rind src/trace.js) the engine asks for a Chromium trace once per
 // TRACE_V from Ready through 60 s of play (or ?trace[=seconds] any time); it is uploaded to /api/trace and read with
 // .tools/trace-report.mjs. Hitches and play start are user-timing marks, so they show on the trace's timeline.
-function traceStart(){try{const TRACE_V='2',q=new URLSearchParams(location.search);if(!/Rind\//.test(navigator.userAgent))return;
-  const want=q.has('trace'),due=/Direct3D11/.test(diagGpu||'')&&localStorage.getItem('kinoTraceV')!==TRACE_V;if(!want&&!due)return;
+function traceStart(){try{const TRACE_V='3',q=new URLSearchParams(location.search);if(!/Rind\//.test(navigator.userAgent))return;
+  const want=q.has('trace'),due=/Direct3D11/.test(diagGpu||'')&&q.get('map')==='fallow'&&localStorage.getItem('kinoTraceV')!==TRACE_V;if(!want&&!due)return;   // v3 (2026-12-13): the next Fallow load, for its slow first seconds
   localStorage.setItem('kinoTraceV',TRACE_V);const s=Math.min(300,+q.get('trace')||240);console.log(`[rind-trace] start ${s}`);perf.event?.('trace');performance.mark('kino-ready');
   window.kinoTracing={from:performance.now(),stop(){console.log('[rind-trace] stop');window.kinoTracing=null;}};
   addEventListener('pagehide',()=>window.kinoTracing?.stop(),{once:true});}catch{}}
