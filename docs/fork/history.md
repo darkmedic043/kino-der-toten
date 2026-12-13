@@ -717,3 +717,4 @@
 - 2026-12-13: Shelter zombies go for the barricades first at night, then in through them (`build.js` `barrierFor`, wall slide; shelter.js target); measured: 0 wall hits while boards stood (shelter.md Building).
 - 2026-12-13: Shelter's base build grade is scrap instead of wood (`build.js` `scrapWall`: corrugated tin, painted sheets, car doors, signs, pallets on pipe frames; scrap floors, gate, barricade boards).
 - 2026-12-13: Shelter has more to build (`extras.js`, build.js): Sandbags, Scrap stairs, roofs (a Floor on wall tops), Watchtowers with ladders and a high-ground damage bonus, Fire barrels, the Alarm bell, a Workshop tab with the Scrap press and Fuel still (shelter.md More to build).
+- 2026-12-13: Shelter events out in the open by day (`events.js`): supply drop, stalled fuel truck, house fire (fx flames), survivor's radio, horde crossing; waypoint, co-op sync (shelter.md Events).

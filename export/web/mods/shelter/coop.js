@@ -59,6 +59,7 @@ export function installCoop(api,S,ctx){
     if(m.pc)pieces(m.pc,a);
     if(m.ph)piles(m.ph);
     if(m.cp&&!pending.some(o=>o.a==='place'))S.place?.sync?.(m.cp);   // place.js: where the team set the Core
+    if(m.ev!==undefined)S.events?.sync?.(m.ev);   // events.js
     if(Array.isArray(m.kit))S.teamKit=m.kit.filter(id=>typeof id==='string');   // fixtures.js: the team's kits together
     if(m.sp)spLast=m.sp;if(spLast.length)S.spec?.apply?.(spLast);   // every snapshot: a mirror made after the list arrived gets its look too
     stats.applied++;ctx.paint?.();
@@ -93,7 +94,7 @@ export function installCoop(api,S,ctx){
   }
 
   // ---- host: the snapshot and the ops -----------------------------------------------------------------------------
-  const ack=new Map();let spLast=[],snapT=0,fullT=0,lastPc='',lastPh='',lastSp='',lastCp='',lastKit='';
+  const ack=new Map();let spLast=[],snapT=0,fullT=0,lastEv='',lastPc='',lastPh='',lastSp='',lastCp='',lastKit='';
   function snap(full){
     const pc=S.pieces.filter(p=>p.id>0).map(p=>[p.id,p.kind,p.x,p.y,p.z,p.rot,Math.round(p.hp*10)/10,p.max,p.grade|0,(p.off?1:0)|(p.open?2:0)|(p.run===false?4:0),p.sel??null,p.retune?[p.retune.to,Math.round(p.retune.t*10)/10]:0]);
     const ph=(S.piles??[]).map(s=>s.hits),pcs=JSON.stringify(pc),phs=ph.join(',');
@@ -103,6 +104,7 @@ export function installCoop(api,S,ctx){
     if(full||phs!==lastPh){m.ph=ph;lastPh=phs;}
     const cp=S.place?.snap?.();if(cp){const cps=cp.join(',');if(full||cps!==lastCp){m.cp=cp;lastCp=cps;}}
     const kit=S.teamKitNow?.()??[],kits=kit.join(',');if(full||kits!==lastKit){m.kit=kit;lastKit=kits;}
+    {const ev=S.events?.snap?.()??0,evs=JSON.stringify(ev);if(full||evs!==lastEv){m.ev=ev;lastEv=evs;}}   // events.js: the day's event
     const sp=S.spec?.list?.()??[],sps=JSON.stringify(sp);if(full||sps!==lastSp){m.sp=sp;lastSp=sps;}   // specials.js: which zombies are special
     return m;
   }
@@ -123,6 +125,7 @@ export function installCoop(api,S,ctx){
       case 'proj':{const T=TIERS[(S.tier|0)+1];if(!S.project&&T)S.project={tier:S.tier+1,name:T.name,t:0,need:m.need||60,paused:false};break;}
       case 'night':S.callNight?.();break;
       case 'bell':if(p)S.ext?.ring?.(p);break;
+      case 'ev':S.events?.op?.(m);break;
       case 'call':if(!S.radio){S.radio=true;S.radioDay=S.day;}break;
       case 'wave':ctx.roles?.wave?.(true);break;
       case 'place':if([m.x,m.y,m.z].every(Number.isFinite))S.place?.place?.(m.x,m.y,m.z);break;

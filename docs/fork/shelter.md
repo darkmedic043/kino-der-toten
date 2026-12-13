@@ -19,6 +19,7 @@ Build order (refining the map added as step 3 on 2026-12-11, user's request): 1 
 | `export/web/mods/shelter/night.js` | Heavy nights: the night's horde size, spawn pace, alive cap, runners, surges, dusk siren (`installNight`, `S.horde`) |
 | `export/web/mods/shelter/site.js` | Step 8: Shelter on custom maps not built for it: an automatic Core and terminal spot (`shelterSite`, its checks in `siteTools`) and doors that cost Scrap (`scrapDoors`) |
 | `export/web/mods/shelter/extras.js` | More to build (2026-12-13): Watchtower ladders and high ground, Fire barrels, the Alarm bell, the Scrap press and Fuel still (`installExtras`, `S.ext`, `S.high`) |
+| `export/web/mods/shelter/events.js` | Events out in the open by day (2026-12-13): supply drop, stalled fuel truck, house fire, survivor's radio, horde crossing (`installEvents`, `S.events`, `S.evTarget`, `S.survivors`) |
 | `export/web/mods/shelter/terminal.js` | SHELTER OS, the Core's terminal page with seven apps (`installShelterTerminal`, `kino.shelter.page`) |
 | `export/web/mods/shelter/place.js` | Step 8: the team moves the Core in the first minute of day 1 on those maps (`installPlacement`, `K.shelter.place`) |
 | `.tools/build_fallow_map.py`, `.tools/fallow_textures.py` | Step 3: Fallow Crossing's Blender build and its procedural textures |
@@ -244,6 +245,25 @@ New pieces in `build.js` `PIECES` (models in `model()`, collision shapes in `SHA
 - **High ground** (`S.high`): a Watchtower deck (and the vantage points to come) is a Box3; a player standing on one does 25% more damage (`beforeEnemyDamage`; turrets, remote damage and the Shelter's own causes are left out). A toast says so, once per 20 s.
 - These are fixtures (`fix:true`, `FIX_LIMIT` per tier): `fixtures.js` hands `placed/removed/moved/prompt/use` for these kinds to `S.ext`.
 - Measured (2026-12-13, `scratch/extras/play.js`, Fallow light copy, renderer peak 1.88 GB): the tower climb reached the deck (feet 154, high ground on), the stairs reached the roof (136), roof check ok on a 4-wall room, crank -5/+2, dawn +4 Parts +2 Fuel, a zombie at the barrel 422 → 379 hp in 1 s, the bell drew 5 zombies from 328 to 112 mean distance in 5 s.
+
+## Events (2026-12-13)
+
+`events.js`. By day the host starts one event at a time somewhere out in town: the first 45 s into the day, then 45-75 s after the last one ends. None start in the last 100 s before dusk, and dusk ends a running one ("the ... is lost"). A waypoint (`#shelter-event`: name, distance in m, uses left, an edge arrow when off screen) points at it. Using one is a channel (the prompt shows the countdown; stay within 130, a down cancels it); the event prompt outranks anything else within its 110 reach (`distance:1`).
+
+| Event | Use | Reward per use | Noise (walkers from 420-620 away) |
+|---|---|---|---|
+| Supply drop | crate falls 1100 under a canopy in 8 s, red flare beside it; open 3 s, once | 20 Scrap, 8 Parts, 3 Fuel | 4 per use, +2 when it lands |
+| Stalled fuel truck | siphon 5 s, twice | 5 Fuel | 3 |
+| House fire | salvage 4 s, three times; dies down after 60% of its life | 12 Scrap, 4 Parts | 0 |
+| Survivor's radio | answer 5 s, once | a survivor: +3 Scrap at every dawn after (`S.survivors`) | 3 |
+| Horde crossing | 8 walkers walk road spot to road spot (under 3500 apart) | break it (6 down): 6 Parts, 10 Scrap | - |
+
+Events live 110 s unless used up. Horde walkers (`z.shWalk`) go for their goal through `S.evTarget` (called first in shelter.js `myTarget`) until a player comes within 520, they reach it, or night falls; then they are ordinary walkers.
+
+- **Spots**: nodes `EVENT_DROP_n`, `EVENT_ROAD_n`, `EVENT_FIRE_n` under the map or scene (yaw on the node; the map fork adds them to fallow.glb). Without them: gathering piles over 520 from the Core, moved 160 toward the Core and kept 130 clear of every pile so the pile prompt doesn't compete.
+- **Looks**: crate, canopy, flare, tanker and radio are meshes built at load and warmed (`host.warmObjects`), shown by adding them to the scene. The fire and the flare's flame are the fx mod's `createFlames` (`shelter_event_fire`): a big fire plus five smaller round the spot, a torch on the flare. One fire sits at y -9000 through the warm-up so its programs compile at load; it is cleared at the first frame of play. No lights.
+- **Co-op**: the snapshot carries `ev` = `[id,type,x,y,z,yaw,stage,uses,t,life]` (sent on change); a guest finishing a use sends op `ev` {id}; the materials go through the usual deltas.
+- **Test**: `scratch/events/play.js` (starts each type with `S.events.start`, uses it through the prompt, then the horde: walk, kill, bonus).
 
 ## Step 8: other maps (2026-12-11, first part)
 

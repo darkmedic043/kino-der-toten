@@ -16,6 +16,7 @@ import { installRoles } from './roles.js';
 import { installCoop } from './coop.js';
 import { installDefences } from './defences.js';
 import { installExtras } from './extras.js';
+import { installEvents } from './events.js';
 import { installSpecials } from './specials.js';
 import { installNight } from './night.js';
 import { binds } from '../../settings.js';
@@ -62,6 +63,7 @@ export function installShelter(api,O){
   S.dbg.fx=installFixtures(api,S,{build:S.dbg.build,paint});   // step 5: Weapon Mounts, Perk Machines, Mystery Box, Pack-a-Punch (fixtures.js)
   S.dbg.def=installDefences(api,S,{build:S.dbg.build,paint});   // step 5: gates, spikes, fences, turrets, generators, MEDIC, RADIO (defences.js)
   S.dbg.ext=installExtras(api,S,{build:S.dbg.build,paint});   // watchtowers, fire barrels, the alarm bell, the scrap press and fuel still (extras.js)
+  S.events=installEvents(api,S,{build:S.dbg.build,paint,dusk:DUSK});   // supply drops, a fuel truck, a house fire, a survivor, a horde crossing by day (events.js)
   S.dbg.roles=installRoles(api,S,{corePos,paint,pack:S.packMax});   // step 6: Scavenger, Engineer, Guard (roles.js)
   S.nightCap=nightCap;S.dbg.spec=installSpecials(api,S,{build:S.dbg.build,corePos,paint});   // step 7: Breakers, Climbers, Spitters, the Wrecker (specials.js)
   if(cfg.auto)S.dbg.doors=scrapDoors(api,S,paint);   // step 8: the map's doors cost Scrap (site.js)
@@ -80,6 +82,7 @@ export function installShelter(api,O){
   }
   const myTarget=(z,p)=>{
     const base=innerTarget?innerTarget.call(enemies,z,p):null;
+    if(z.shWalk){const w=S.evTarget?.(z);if(w)return w;}   // events.js: a horde crossing walks its road
     if(S.done||z.tempo||session.phase!=='fighting')return base;
     const v=base??{position:p};
     return v.position&&v.position.distanceTo(z.root.position)<PULL&&!(v.id?v.down:session.phase==='reviving')?base:(S.decoy?.(z)??S.dbg.build?.barrierFor?.(z)??ringPoint(z));   // a rung alarm bell (extras.js), else a closed barricade first (build.js), then the Core
