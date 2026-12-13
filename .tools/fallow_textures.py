@@ -247,3 +247,163 @@ def save(arr, path, png=False):
     return path
 
 from fallow_kit_tex import kit, kitm, dirt, gravel, tiles, KIT, KITM   # the prop atlases and richer ground (needs the helpers above)
+
+# ---- generated textures (2026-12-12): gpt-image-2 images in .tools/fallow_gen/<name>.jpg replace the procedural colour map ----
+# The procedural version still runs: the image is matched to its mean colour (so the build's vertex tints keep their look),
+# seams are checked and blended if visible, and the normal map comes from the image's own detail (luminance high-pass).
+GENDIR = pathlib.Path(__file__).resolve().parent / 'fallow_gen'
+GEN_NS = {'brick': 3.2, 'plaster': 1.4, 'siding': 3.0, 'wood': 2.6, 'tin': 3.0, 'rust': 1.8, 'shingle': 2.6, 'concrete': 1.4, 'paving': 2.4,
+          'asphalt': 1.8, 'grass': 1.6, 'dirt': 1.6, 'gravel': 2.6, 'tiles': 1.6, 'paint': 0}
+GEN_TILE = {'brick': 1.6, 'siding': 1.9, 'wood': 1.2, 'tin': 1.1, 'shingle': 1.4, 'tiles': 1.8}   # metres per tile for the generated images (their bricks, boards and shingles are drawn at a set count per tile)
+def load_image(p, n, m=None):   # n wide, m (default n) high
+    m = m or n
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(p), '-vf', f'scale={n}:{m}:flags=lanczos', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], check=True, capture_output=True).stdout
+    return np.frombuffer(raw, np.uint8).reshape(m, n, 3).astype(float) / 255
+GEN_GAIN = {'asphalt': 1.9, 'dirt': 1.1}   # brighter than the procedural texture's mean (the generated asphalt came out at x.28: near black)
+SEAM_FIX = {'tin'}   # checked by eye (2x2 tiling): only tin has a real seam; the measure misfires on grids (tiles, paving, boards)
+ATLAS = {'winat': (1024, 768), 'doorat': (1024, 384)}   # picture sheets (prep.sh): used as they are, no colour match, seams or normal map
+def winat(): a = np.empty((768, 1024, 3)); a[:] = (.12, .14, .16); return a   # procedural stand-ins (--proc-tex, or no images)
+def doorat(): a = np.empty((384, 1024, 3)); a[:] = (.8, .8, .78); return a
+def seam_fix(a):
+    """Blend the wrap seams if the image doesn't tile: a half-rolled copy fills a band at each edge."""
+    n = a.shape[0]
+    def err(x): inner = np.abs(np.diff(x, axis=0)).mean(); return np.abs(x[0] - x[-1]).mean() / (inner + 1e-6)
+    ev, eh = err(a), err(a.transpose(1, 0, 2))
+    if max(ev, eh) < 1.6: return a, (ev, eh)
+    band = n // 8; t = np.ones(n)
+    r = np.arange(band); t[:band] = r / band; t[-band:] = r[::-1] / band; t = t * t * (3 - 2 * t)
+    w = (t[:, None] if ev >= 1.6 else np.ones((n, 1))) * (t[None, :] if eh >= 1.6 else np.ones((1, n)))
+    rolled = np.roll(np.roll(a, n // 2, 0), n // 2, 1)
+    return a * w[..., None] + rolled * (1 - w[..., None]), (ev, eh)
+def generated(name, n=1024):
+    p = GENDIR / (name + '.jpg')
+    if not p.exists(): return None
+    if name in ATLAS: print(f'  generated {name}: atlas'); return load_image(p, *ATLAS[name])
+    proc = globals()[name](); ref = proc[0] if isinstance(proc, tuple) else proc
+    img = load_image(p, n); seams = (0, 0)
+    if name in SEAM_FIX: img, seams = seam_fix(img)
+    lin_i, lin_r = img ** 2.2, np.clip(ref, 0, 1) ** 2.2
+    k = lin_r.reshape(-1, 3).mean(0) / (lin_i.reshape(-1, 3).mean(0) + 1e-6) * GEN_GAIN.get(name, 1)
+    rgb = np.clip(lin_i * k[None, None, :], 0, 1) ** (1 / 2.2)
+    lum = img @ np.array([.3, .59, .11]); hp = lum - blur(blur(lum, n // 48), n // 48)
+    h = hp / (hp.std() + 1e-6) * .06
+    print(f'  generated {name}: seams {seams[0]:.2f}/{seams[1]:.2f}, colour x{k.round(2).tolist()}')
+    return (rgb, normal_map(h, GEN_NS.get(name, 2) * n / 512)) if isinstance(proc, tuple) else rgb
+
+# ---- road decals (RGBA sheet, 4 x 4 cells of 256 px, drawn alpha-masked on the asphalt) ------------------------------
+ROADFX = ['snake0', 'snake1', 'snakenet0', 'snakenet1', 'crack0', 'crack1', 'gator', 'pothole',
+          'oil0', 'oil1', 'manhole', 'grate', 'paint', 'leaves', 'grit', 'stain']   # cell order (row by row from the top)
+def _stamp(m, x, y, r, v=1.0):   # a disc of radius r px at (x, y), max-blended
+    n = m.shape[0]; x0, x1, y0, y1 = max(0, int(x - r - 1)), min(n, int(x + r + 2)), max(0, int(y - r - 1)), min(n, int(y + r + 2))
+    if x0 >= x1 or y0 >= y1: return
+    yy, xx = np.mgrid[y0:y1, x0:x1]; d = np.sqrt((xx - x) ** 2 + (yy - y) ** 2)
+    m[y0:y1, x0:x1] = np.maximum(m[y0:y1, x0:x1], v * np.clip(r + .5 - d, 0, 1))
+def _walk(m, r, x, y, a, steps, w, turn=.18, branch=0, drift=0.0, keep=(8, 248)):
+    for i in range(steps):
+        a += r.normal(0, turn) + drift * np.sin(a); x += np.cos(a) * 1.5; y += np.sin(a) * 1.5
+        if not (keep[0] < x < keep[1] and keep[0] < y < keep[1]): return
+        _stamp(m, x, y, w * (.8 + .4 * r.random()))
+        if branch and r.random() < branch: _walk(m, r, x, y, a + r.choice([-1, 1]) * r.uniform(.6, 1.3), int(r.integers(20, 70)), w * .75, turn, 0, 0, keep)
+def roadfx(n=1024):
+    C = 256; img = np.zeros((n, n, 4)); r = R(301)
+    def cell(i, rgb, a):
+        y0, x0 = (i // 4) * C, (i % 4) * C; img[y0:y0 + C, x0:x0 + C, :3] = rgb; img[y0:y0 + C, x0:x0 + C, 3] = np.clip(a, 0, 1)
+    tex = lambda s, base=4: fbm(C, base, 4, s)
+    tar = lambda s: mix(col((.035, .033, .032)), col((.09, .085, .08)), tex(s, 8)) * np.ones((C, C, 1))
+    for i in (0, 1):   # tar snakes: sealed cracks, a wandering line from one side of the cell to the other (laid end to end along a road)
+        m = np.zeros((C, C)); _walk(m, r, 4, C / 2 + r.uniform(-30, 30), 0, 400, 3.6, .2, .006, -.45, keep=(-4, 260)); cell(i, tar(310 + i), m)
+    for i in (2, 3):   # tar snake networks: a crossing crack with branches
+        m = np.zeros((C, C)); _walk(m, r, 4, r.uniform(60, 200), r.uniform(-.4, .4), 400, 3.2, .16, .03, keep=(-4, 260))
+        _walk(m, r, r.uniform(80, 180), 4, 1.57 + r.uniform(-.3, .3), 300, 3.0, .18, .02, keep=(-4, 260)); cell(i, tar(320 + i), m)
+    for i in (4, 5):   # open cracks: thin, dark, with a pale chipped edge
+        m = np.zeros((C, C)); e = np.zeros((C, C))
+        for _ in range(4): _walk(m, r, r.uniform(90, 166), r.uniform(90, 166), r.uniform(0, 6.28), 200, 1.3, .22, .05)
+        e = np.clip(blur(m, 2) * 3, 0, 1)
+        rgb = mix(col((.32, .31, .3)) * np.ones((C, C, 1)), col((.05, .05, .05)), m); cell(i, rgb, np.maximum(m, e * (tex(330 + i, 16) > .5)))
+    # alligator cracking: polygon cells (nearest-seed borders) inside a ragged blob
+    yy, xx = np.mgrid[0:C, 0:C].astype(float); seeds = r.random((40, 2)) * C
+    d = np.sort(np.stack([np.hypot(xx - sx, yy - sy) for sx, sy in seeds]), 0); edge = (d[1] - d[0]) < 2.2
+    blob = np.hypot(xx - C / 2, yy - C / 2) / (C * .45) + (tex(340, 3) - .5) * .7 < 1
+    cell(6, mix(col((.3, .29, .28)) * np.ones((C, C, 1)), col((.04, .04, .04)), edge.astype(float)), (edge & blob).astype(float))
+    # a pothole: a dark hollow with loose gravel and a pale broken rim
+    rad = np.hypot(xx - C / 2, (yy - C / 2) * 1.3) / (C * .4) + (tex(350, 4) - .5) * .5
+    g = speck(C, .08, 351); rgb = mix(col((.07, .065, .06)) * np.ones((C, C, 1)), col((.35, .33, .3)), g * .8)
+    rgb = mix(rgb, col((.42, .4, .38)), ss(.82, .95, rad) * (tex(352, 12) > .45)); cell(7, rgb, (rad < 1).astype(float))
+    for i in (8, 9):   # oil stains: a dark smear with darker drips
+        rad = np.hypot(xx - C / 2, (yy - C / 2) * r.uniform(1.1, 1.8)) / (C * .42) + (tex(360 + i, 3) - .5) * .9
+        rgb = mix(col((.12, .1, .08)), col((.03, .028, .025)), tex(362 + i, 8) * 1.4 - .2) * np.ones((C, C, 1))
+        drops = np.zeros((C, C))
+        for _ in range(14): _stamp(drops, r.uniform(40, 216), r.uniform(40, 216), r.uniform(3, 10))
+        cell(i, rgb, np.maximum((rad < 1) * (tex(364 + i, 24) > .3), drops))
+    # a manhole cover: cast iron disc, a rim, a raised square-and-ring pattern, rust at the edge
+    dd = np.hypot(xx - C / 2 + .5, yy - C / 2 + .5) / (C / 2 - 4)
+    pat = (((xx // 14 + yy // 14) % 2) == 0) & (dd < .72); ring = ((dd > .74) & (dd < .8)) | (dd > .92)
+    rgb = mix(col((.16, .155, .15)), col((.3, .29, .27)), pat | ring) * (.85 + .3 * tex(370, 16))[..., None]
+    rgb = mix(rgb, col((.36, .2, .1)), ss(.6, .95, tex(371, 8)) * .7); cell(10, rgb, (dd < 1).astype(float))
+    # a storm drain grate: iron bars in a frame, black slots between
+    slot = ((xx % 22) > 7) & (yy > 20) & (yy < C - 20) & (xx > 18) & (xx < C - 18)
+    rgb = mix(col((.22, .21, .2)), col((.02, .02, .02)), slot.astype(float)) * (.85 + .3 * tex(380, 16))[..., None]
+    cell(11, mix(rgb, col((.34, .2, .1)), ss(.55, .9, tex(381, 8)) * .6 * (1 - slot)), np.ones((C, C)))
+    # worn road paint (white; tinted yellow by the vertex colour): fills the cell, worn through in patches
+    wear = tex(390, 6) * .7 + tex(391, 32) * .3; cell(12, col((.86, .85, .8)) * (.9 + .1 * tex(392, 16))[..., None], (wear > .36).astype(float))
+    # dead leaves and litter
+    m = np.zeros((C, C)); lc = np.zeros((C, C, 3))
+    for _ in range(90):
+        x, y, s = r.uniform(10, 246), r.uniform(10, 246), r.uniform(3, 7); a = r.uniform(0, 6.28); c = np.array(r.choice([(.4, .25, .1), (.55, .38, .15), (.3, .2, .1), (.6, .5, .25)]))
+        for k in range(-3, 4): _stamp(m, x + np.cos(a) * k * s * .3, y + np.sin(a) * k * s * .3, s * (1 - abs(k) / 4.5))
+        lc[(np.hypot(xx - x, yy - y) < s * 1.1)] = c * r.uniform(.8, 1.1)
+    cell(13, lc, m * (m > .5))
+    # grit: sand and dust drifted against a kerb (dense at the bottom edge of the cell, thinning upwards)
+    grad = 1 - yy / C; dens = tex(400, 6) * .6 + speck(C, .3, 401) * .4 - grad * .9
+    cell(14, mix(col((.55, .48, .38)), col((.4, .34, .27)), tex(402, 24)) * np.ones((C, C, 1)), (dens > .05).astype(float))
+    # a damp stain: darker asphalt with a ragged edge
+    rad = np.hypot(xx - C / 2, (yy - C / 2) * 1.4) / (C * .44) + (tex(410, 4) - .5) * .8
+    cell(15, mix(col((.1, .1, .1)), col((.16, .16, .15)), tex(411, 8)) * np.ones((C, C, 1)), (rad < 1).astype(float))
+    return img
+
+# ---- painted wall signs and posters (fallow_gen sign_*.jpg, post_sheet.jpg: drawn on magenta, keyed out here) --------
+SIGNS = ['sign_feed', 'sign_cola', 'sign_hotel', 'sign_tires']   # 768 x 384 cells, two per row (a 1536 x 1152 sheet)
+POSTERS = 6   # post_sheet: a 3 x 2 grid of posters -> 192 x 288 cells in a row under the signs
+_SIGN = {}
+def _key(img):   # alpha from the distance to magenta; magenta spill pulled out of the edges
+    d = np.sqrt((img[..., 0] - 1) ** 2 + img[..., 1] ** 2 + (img[..., 2] - 1) ** 2) / 1.73
+    a = ss(.22, .4, d); m = np.minimum(img[..., 0], img[..., 2]); sp = np.clip(m - img[..., 1], 0, 1) * (d < .75)
+    out = img.copy(); out[..., 0] -= sp * .8; out[..., 2] -= sp * .8
+    return np.clip(out, 0, 1), a
+def _segs(p, thr, minlen):   # runs where a profile is over thr
+    on = p > thr; out = []; i = 0
+    while i < len(on):
+        if on[i]:
+            j = i
+            while j < len(on) and on[j]: j += 1
+            if j - i >= minlen: out.append((i, j))
+            i = j
+        else: i += 1
+    return out
+def sign_layout():
+    """{name: (u0, v0, u1, v1, aspect)} for the signs and posters (v from the top); {} when the images are missing."""
+    if _SIGN: return _SIGN['lay']
+    lay, cells = {}, []
+    if not all((GENDIR / (n + '.jpg')).exists() for n in SIGNS + ['post_sheet']): _SIGN['lay'] = {}; return {}
+    W, H = 1536, 1152
+    for i, n in enumerate(SIGNS):
+        rgb, a = _key(load_image(GENDIR / (n + '.jpg'), 1536, 1024))
+        ys, xs = np.nonzero(a > .5); y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+        cells.append((rgb[y0:y1, x0:x1], a[y0:y1, x0:x1], (i % 2) * 768, (i // 2) * 384, 768, 384)); lay[n] = (x1 - x0) / (y1 - y0)
+    rgb, a = _key(load_image(GENDIR / 'post_sheet.jpg', 1536, 1024))
+    cols = _segs((a > .5).mean(0), .05, 60); rows = _segs((a > .5).mean(1), .05, 60)
+    k = 0
+    for r0, r1 in rows[:2]:
+        for c0, c1 in cols[:3]:
+            sub = a[r0:r1, c0:c1] > .5; ys, xs = np.nonzero(sub); y0, y1, x0, x1 = r0 + ys.min(), r0 + ys.max() + 1, c0 + xs.min(), c0 + xs.max() + 1
+            cells.append((rgb[y0:y1, x0:x1], a[y0:y1, x0:x1], k * 192, 768, 192, 288)); lay['post%d' % k] = (x1 - x0) / (y1 - y0); k += 1
+    img = np.zeros((H, W, 4))
+    for (c, al, x, y, w, h), name in zip(cells, SIGNS + ['post%d' % i for i in range(k)]):
+        ys = (np.arange(h) * c.shape[0] / h).astype(int); xs = (np.arange(w) * c.shape[1] / w).astype(int)   # nearest resample (the crops are already large)
+        img[y:y + h, x:x + w, :3] = c[ys][:, xs] * (al[ys][:, xs, None] > .02); img[y:y + h, x:x + w, 3] = al[ys][:, xs]   # black under clear pixels (smaller PNG)
+        lay[name] = (x / W, y / H, (x + w) / W, (y + h) / H, lay[name])
+    _SIGN['lay'] = lay; _SIGN['img'] = img
+    print(f'  signs: {len(SIGNS)} wall signs, {k} posters')
+    return lay
+def signat():
+    sign_layout(); return _SIGN.get('img', np.zeros((8, 8, 4)))

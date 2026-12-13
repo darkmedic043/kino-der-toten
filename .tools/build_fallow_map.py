@@ -77,9 +77,12 @@ MATS = {
     'shingle': ('shingle', 'shingle_n', 2.6, .9, 0), 'hazard': ('hazard', None, .9, .7, 0),
     'foliage': ('foliage', None, 2, .9, 0), 'tuft': ('tuft', None, 1, .9, 0),
     'rubber': (None, None, 1, .85, 0), 'glass': (None, None, 1, .12, .3), 'flat': (None, None, 1, .7, 0),
+    'winat': ('winat', None, 1, .18, .15), 'doorat': ('doorat', None, 1, .6, .02),   # picture sheets of window interiors and doors (fallow_gen/prep.sh; explicit uvs)
+    'roadfx': ('roadfx', None, 1, .85, 0), 'signat': ('signat', None, 1, .8, 0),   # road decals: tar snakes, cracks, stains, manholes, grates, worn paint (alpha-masked sheet, fallow_textures.roadfx); signat: painted wall ads and posters (keyed fallow_gen images)
     'lampbulb': (None, None, 1, .4, 0), 'chain': ('chain', None, 1.2, .6, .6),   # lampbulb: every lamp's glowing part (the lighting switches it on at night); chain: see-through chain-link
 }
 TILE = {k: v[2] for k, v in MATS.items()}
+if '--proc-tex' not in ARGS: TILE.update({k: v for k, v in TX.GEN_TILE.items() if (TX.GENDIR / (k + '.jpg')).exists()})
 
 # ---- geometry buckets: (material, chunk) -> vertex lists. Chunks are 40 m cells, so the engine can cull them -------
 B = {}
@@ -341,6 +344,20 @@ def patch(mat, x0, z0, x1, z1, y, step=4, jit=.9, seed=1, color=WHITE):
         for c in range(nz):
             poly(mat, [V[a, c], V[a + 1, c], V[a + 1, c + 1], V[a, c + 1]], color, hint=(0, 1, 0))
 
+ROADFX = TX.ROADFX
+def fx_uv(cell, u0=0, u1=1, v0=0, v1=1):   # uvs of part of a road decal cell (BL, BR, TR, TL; fractions of the cell, v from the top)
+    i = ROADFX.index(cell); c, r = i % 4, i // 4; p = .006
+    U = lambda f: (c + p + (1 - 2 * p) * f) / 4; V = lambda f: (r + p + (1 - 2 * p) * f) / 4
+    return [(U(u0), V(v1)), (U(u1), V(v1)), (U(u1), V(v0)), (U(u0), V(v0))]
+def dash_uv(k):   # a centre dash: a thin strip of the worn paint cell, a different strip per dash
+    f = (k * .618) % .9; return fx_uv('paint', 0, 1, f, f + .08)
+def decal(cell, cx, cz, ux, uz, hu, hv, y=.01, color=WHITE, uvs=None):
+    """A flat road decal centred on (cx, cz): image right along (ux, uz), image up to its left, hu/hv = half width/height (m)."""
+    vx, vz = -uz, ux
+    q = [(cx - ux * hu - vx * hv, y, cz - uz * hu - vz * hv), (cx + ux * hu - vx * hv, y, cz + uz * hu - vz * hv),
+         (cx + ux * hu + vx * hv, y, cz + uz * hu + vz * hv), (cx - ux * hu + vx * hv, y, cz - uz * hu + vz * hv)]
+    poly('roadfx', q, color, hint=(0, 1, 0), uvs=uvs or fx_uv(cell))
+
 for x0, z0, x1, z1 in [(-62, -62, -6.5, -6.5), (6.5, -62, 62, -6.5), (-62, 6.5, -6.5, 62), (6.5, 6.5, 62, 62)]:   # dirt yards inside the wall
     patch('dirt', x0, z0, x1, z1, -.04, seed=int(x0 * 7 + z0))
 
@@ -353,8 +370,8 @@ for a in range(-GROUND, GROUND, 10):
 for k in range(-116, 117, 4):
     if abs(k) > 21 and abs(abs(k) - 66) > 4:
         fade = lin((.75, .68, .45))
-        poly('flat', [(-.08, .006, k - 1), (.08, .006, k - 1), (.08, .006, k + 1), (-.08, .006, k + 1)], fade, hint=(0, 1, 0))
-        poly('flat', [(k - 1, .006, -.08), (k + 1, .006, -.08), (k + 1, .006, .08), (k - 1, .006, .08)], fade, hint=(0, 1, 0))
+        poly('roadfx', [(-.08, .006, k - 1), (-.08, .006, k + 1), (.08, .006, k + 1), (.08, .006, k - 1)], fade, hint=(0, 1, 0), uvs=dash_uv(k))
+        poly('roadfx', [(k - 1, .006, -.08), (k + 1, .006, -.08), (k + 1, .006, .08), (k - 1, .006, .08)], fade, hint=(0, 1, 0), uvs=dash_uv(k + 1))
 for x, z, w, d in [(-3, -44, 2.2, 1.6), (2.5, 51, 1.8, 2.4), (44, 2, 2.6, 1.4), (-47, -1.5, 1.6, 2), (-1, 70, 3, 2), (74, -2, 2, 3)]:   # asphalt patches
     poly('asphalt', [(x - w / 2, .004, z - d / 2), (x + w / 2, .004, z - d / 2), (x + w / 2, .004, z + d / 2), (x - w / 2, .004, z + d / 2)], lin((.7, .7, .72)), hint=(0, 1, 0))
 for s in (-1, 1):   # kerbs along the roads, from the square to the wall
@@ -739,17 +756,39 @@ for x in (-44, -32):
 for x in (-42, -38, -34):   # downlights under the canopy
     for z in (-31, -25):
         box('lampbulb', (x - .5, 4.58, z - .25), (x + .5, 4.6, z + .25), C['lampglass'])
-for z in (-30, -26):   # pump islands
+for z in (-30, -26):   # pump islands: two 1970s pumps each, bollards at the ends, a bin and a squeegee bucket between
     GRIME[0] = True; cbox('concrete', -38, z, 8, .2, 1.4, col=True); GRIME[0] = False
+    box('paint', (-42, .2, z - .72), (-34, .23, z - .68), C['yellow']); box('paint', (-42, .2, z + .68), (-34, .23, z + .72), C['yellow'])   # painted island edge
+    for x in (-41.75, -34.25):
+        cyl('paint', .085, .085, 1.0, 12, C['yellow'], X((x, .2, z)), caps=(False, True)); col_cbox(x, z, .2, 1.2, .2)
+        for y in (.55, .8): cyl('paint', .088, .088, .1, 12, C['black'], X((x, .2 + y, z)), caps=(False, False))
+    cyl('tin', .24, .22, .78, 12, lin((.35, .45, .38)), X((-38, .2, z - .25)), caps=(False, False)); cyl('flat', .2, .2, .02, 12, C['black'], X((-38, .9, z - .25)))
+    cyl('rust', .17, .15, .3, 10, lin((.3, .38, .6)), X((-38, .2, z + .3)), caps=(False, False)); tube('rubber', [(-38.05, .45, z + .3), (-37.9, 1.05, z + .38)], .015, 4, C['dark'])
     for k, x in enumerate((-41, -35)):
-        xf = X((x, .2, z)); pc = (C['red'], C['cream'])[k]
-        box('paint', (-.4, 0, -.3), (.4, 1.6, .3), pc, xf)
-        box('paint', (-.42, 1.6, -.32), (.42, 1.85, .32), C['cream'] if k == 0 else C['red'], xf)
+        xf = X((x, .2, z)); pc, ac = (C['red'], C['cream']) if k == 0 else (C['cream'], C['red'])
+        GRIME[0] = True
+        box('paint', (-.46, 0, -.28), (.46, .12, .28), C['dark'], xf)   # plinth
+        box('paint', (-.42, .12, -.25), (.42, 1.05, .25), pc, xf)   # cabinet
+        box('paint', (-.45, 1.05, -.27), (.45, 1.62, .27), ac, xf)   # register head
+        box('paint', (-.47, 1.62, -.29), (.47, 1.7, .29), pc, xf)   # crown
+        box('paint', (-.4, 1.7, -.07), (.4, 2.02, .07), ac, xf); cyl('paint', .4, .4, .14, 16, ac, xf @ X((0, 2.02, -.07), pitch=90), caps=(True, True), arc=(0, math.pi))
+        GRIME[0] = False
         for f in (-1, 1):
-            box('glass', (-.25, 1.0, f * .3 - .01), (.25, 1.35, f * .3 + .01), C['glass'], xf)
-            box('flat', (-.18, 1.12, f * .31 - .005), (.18, 1.22, f * .31 + .005), lin((.55, .8, .45)), xf)
-            tube('rubber', [xf.p((.4, 1.2, f * .18)), xf.p((.55, .9, f * .2)), xf.p((.6, .4, f * .22)), xf.p((.48, .2, f * .2)), xf.p((.42, .75, f * .22))], .025, 5, C['black'])
-        col_box((-.42, 0, -.32), (.42, 1.85, .32), xf)
+            fx = xf @ X((0, 0, f * .25), 0 if f > 0 else 180)
+            for a, b, c, d in ((-.36, .2, .36, .24), (-.36, .93, .36, .97), (-.36, .2, -.32, .97), (.32, .2, .36, .97)): box('paint', (a, b, 0), (c, d, .012), C['dark'], fx)   # door frame
+            box('flat', (-.06, .5, 0), (.06, .58, .02), C['steel'], fx)   # lock
+            hx = fx @ X((0, 0, .02))
+            box('flat', (-.34, 1.14, 0), (.34, 1.54, .01), C['black'], hx); box('glass', (-.35, 1.13, .01), (.35, 1.55, .03), C['glass'], hx)   # the window over the dials
+            for yy, s_ in ((1.42, '18.34'), (1.25, '14.60')): text(s_, .085, hx @ X((.06, yy, .012)), lin((.95, .82, .4)), .01)
+            for yy, s_ in ((1.42, 'GAL'), (1.25, '$')): text(s_, .045, hx @ X((-.23, yy, .012)), C['cream'], .01)
+            box('paint', (-.3, .66, 0), (.3, .86, .01), C['cream'], hx); text('PRICE 1.21' if k else 'PRICE 1.09', .05, hx @ X((0, .76, .011)), C['dark'], .01)   # price card
+            box('paint', (-.4, 1.8, .07), (.4, 1.9, .08), pc, xf @ X((0, 0, 0), 0 if f > 0 else 180))
+            text('REGULAR' if k else 'SUPER', .07, xf @ X((0, 1.93, .075), 0 if f > 0 else 180), pc, .01)
+            # the nozzle in its holster and the hose looping down to the ground and back
+            box('paint', (.26, .9, 0), (.4, 1.0, .1), C['dark'], hx); box('rubber', (.29, .7, .07), (.37, 1.02, .16), C['black'], hx)
+            cyl('flat', .016, .014, .2, 6, C['steel'], hx @ X((.33, .74, .12), pitch=-150), caps=(False, False))
+            tube('rubber', [hx.p((.42, 1.0, .02)), hx.p((.5, .6, .1)), hx.p((.48, .25, .14)), hx.p((.4, .02, .16)), hx.p((.2, .02, .2)), hx.p((.25, .3, .14)), hx.p((.33, .7, .12))], .022, 6, C['black'])
+        col_box((-.47, 0, -.3), (.47, 2.1, .3), xf)
 # the shop
 room(-56, -56, -42, -44, 3.4, {'s': [(-49, 1.2, 'door', 0, 2.2, 95), (-53, 2.6, 'shop'), (-45.2, 2.6, 'shop')], 'e': [(-50, 1.8, 'window')], 'n': [(-52, 1.4, 'boarded')]},
      'plaster', lin((.95, .93, .86)), innc=lin((.9, .9, .86)), trim=C['red'], floor_mat='tiles', floor_col=lin((.86, .9, .88)))
@@ -1027,19 +1066,41 @@ AWNC = [lin((.7, .2, .16)), lin((.2, .4, .3)), lin((.24, .3, .5)), lin((.82, .62
 DOORC = [lin((.45, .16, .12)), lin((.2, .28, .4)), lin((.22, .34, .25)), lin((.5, .42, .32)), lin((.3, .3, .3)), lin((.85, .82, .72))]
 GLASS_DK = lin((.34, .4, .44))
 
-def win(xf, u, y, w, h, kind, trim):
-    q = [(u - w / 2, y, .02), (u + w / 2, y, .02), (u + w / 2, y + h, .02), (u - w / 2, y + h, .02)]
+WIN_CELLS = ['curtain', 'blind', 'dark', 'venetian', 'net', 'shop', 'cracked', 'paper']   # winat.jpg, 4 x 2 (fallow_gen/prep.sh)
+DOOR_CELLS = ['panel', 'glass', 'plank', 'metal']   # doorat.jpg, 4 x 1
+def cell_uv(i, cols, rows, pad=.012):   # a sheet cell's uvs for a quad listed bottom-left, bottom-right, top-right, top-left
+    c, r = i % cols, i // cols; u0, u1 = (c + pad) / cols, (c + 1 - pad) / cols; v0, v1 = (r + pad) / rows, (r + 1 - pad) / rows
+    return [(u0, v1), (u1, v1), (u1, v0), (u0, v0)]
+def pane(xf, a, b, y0, y1, cell, z=.03, color=WHITE):
+    poly('winat', [(a, y0, z), (b, y0, z), (b, y1, z), (a, y1, z)], color, xf, hint=(0, 0, 1), uvs=cell_uv(WIN_CELLS.index(cell), 4, 2))
+def spot_rng(xf, u, y): p = xf.p((u, y, 0)); return random.Random(int(p[0] * 7.3) * 92821 + int(p[1] * 3.1) * 613 + int(p[2] * 5.7))
+def win(xf, u, y, w, h, kind, trim, stone=None):
+    """A sash window standing proud of the wall: casing, a picture of a room behind the glass, the meeting rail and bars,
+    a sill and a head (stone ones on brick: `stone` = their colour)."""
+    r = spot_rng(xf, u, y); a, b = u - w / 2, u + w / 2
+    cell = r.choice(('cracked', 'paper', 'dark')) if kind == 'broken' else 'dark' if kind == 'boarded' else r.choice(('curtain', 'blind', 'dark', 'venetian', 'net', 'curtain', 'blind'))
+    pane(xf, a, b, y, y + h, cell, color=tuple(r.uniform(.8, 1) for _ in range(3)) if kind != 'boarded' else (.5, .5, .5))
+    c = .09   # casing width
+    for lo, hi in (((a - c, y, 0), (a, y + h, .09)), ((b, y, 0), (b + c, y + h, .09)), ((a - c, y + h, 0), (b + c, y + h + c, .09))): box('paint', lo, hi, trim, xf)
+    if kind != 'boarded':   # the sashes: a meeting rail, a sash frame, one glazing bar per sash
+        m = y + h * .52
+        box('paint', (a, m - .035, .03), (b, m + .035, .075), trim, xf)
+        for lo, hi in (((a, y, .03), (a + .045, y + h, .06)), ((b - .045, y, .03), (b, y + h, .06)), ((a, y, .03), (b, y + .06, .06)), ((a, y + h - .045, .03), (b, y + h, .06))): box('paint', lo, hi, trim, xf)
+        if w > .9: box('paint', (u - .02, y, .03), (u + .02, y + h, .05), trim, xf)
+    if stone: box('concrete', (a - .16, y - .14, 0), (b + .16, y, .16), stone, xf); box('concrete', (a - .18, y + h + c, 0), (b + .18, y + h + c + .2, .08), stone, xf)
+    else: box('paint', (a - .14, y - .1, 0), (b + .14, y, .14), trim, xf); box('paint', (a - .14, y + h + c, 0), (b + .14, y + h + c + .07, .13), trim, xf)
     if kind == 'boarded':
-        poly('flat', q, C['black'], xf, hint=(0, 0, 1))
-        for k in range(2): box('wood', (u - w / 2 - .08, y + h * (.25 + .4 * k), .02), (u + w / 2 + .08, y + h * (.25 + .4 * k) + .2, .06), lin((.85, .74, .58)), xf)
-    else: poly('glass' if kind == 'glass' else 'flat', q, GLASS_DK if kind == 'glass' else lin((.05, .05, .06)), xf, hint=(0, 0, 1))
-    box('paint', (u - w / 2 - .1, y - .12, 0), (u + w / 2 + .1, y, .1), trim, xf)   # sill
-    box('paint', (u - w / 2 - .06, y + h, 0), (u + w / 2 + .06, y + h + .12, .05), trim, xf)   # lintel
-def door(xf, u, w, c, trim, step=True):
+        for k in range(3):
+            yy = y + h * (.15 + .3 * k) + r.uniform(-.06, .06); tilt = r.uniform(-.12, .12)
+            box('wood', (a - .12, yy, .1), (b + .12, yy + .2, .14), lin(tuple(v * r.uniform(.8, 1.05) for v in (.85, .74, .58))), xf @ X((u, yy, 0), roll=math.degrees(tilt)) @ X((-u, -yy, 0)))
+def door(xf, u, w, c, trim, step=True, cell=None):
     DOORS.append((xf.p((u, 0, 0)), xf.n((0, 0, 1)), w, 'outer'))
-    poly('paint', [(u - w / 2, 0, .025), (u + w / 2, 0, .025), (u + w / 2, 2.2, .025), (u - w / 2, 2.2, .025)], c, xf, hint=(0, 0, 1))
-    box('paint', (u - w / 2 - .1, 2.2, 0), (u + w / 2 + .1, 2.34, .1), trim, xf)
-    if step: box('concrete', (u - w / 2 - .15, 0, 0), (u + w / 2 + .15, .14, .35), lin((.7, .68, .64)), xf)
+    r = spot_rng(xf, u, 0); cell = cell or r.choice(('panel', 'panel', 'plank', 'metal', 'glass'))
+    poly('doorat', [(u - w / 2, 0, .03), (u + w / 2, 0, .03), (u + w / 2, 2.2, .03), (u - w / 2, 2.2, .03)], tuple(.35 + .65 * v ** .6 for v in c), xf, hint=(0, 0, 1), uvs=cell_uv(DOOR_CELLS.index(cell), 4, 1))
+    for lo, hi in (((u - w / 2 - .1, 0, 0), (u - w / 2, 2.2, .1)), ((u + w / 2, 0, 0), (u + w / 2 + .1, 2.2, .1))): box('paint', lo, hi, trim, xf)
+    box('paint', (u - w / 2 - .14, 2.2, 0), (u + w / 2 + .14, 2.36, .12), trim, xf)
+    box('paint', (u - w / 2 - .2, 2.36, 0), (u + w / 2 + .2, 2.42, .16), trim, xf)
+    if step: box('concrete', (u - w / 2 - .2, 0, 0), (u + w / 2 + .2, .15, .4), lin((.7, .68, .64)), xf); box('concrete', (u - w / 2 - .3, 0, 0), (u + w / 2 + .3, .07, .62), lin((.64, .62, .58)), xf)
 def wall_lamp(xf, u, y, kind='porch'):
     box('paint', (u - .04, y - .04, 0), (u + .04, y + .04, .3), C['dark'], xf)
     cyl('paint', .19, .06, .15, 8, C['dark'], xf @ X((u, y - .12, .32)), caps=(False, True))
@@ -1084,11 +1145,12 @@ def qroof(Q, x0, z0, x1, z1, h, along, pitch, mat, color, ends=(WHITE, 'brick'),
         GRIME[0] = False
     return rise
 
+SIDES = []   # every shell, for dress_sides() once the whole town stands
 def shell(Q, x0, z0, x1, z1, f, h, st, kind, rs, roof='flat', name=None):
     """A closed building: one box (collision too) with a dressed street face: plinth, door, shop window or windows,
     a storey band and upper windows, a parapet or a pitched roof."""
-    mat, wc, tc = st
-    ROOMS.append(qrect(Q, x0 - .3, z0 - .3, x1 + .3, z1 + .3))
+    mat, wc, tc = st; stone = lin((.8, .77, .72)) if mat == 'brick' else None   # brick fronts get stone sills and heads
+    ROOMS.append(qrect(Q, x0 - .3, z0 - .3, x1 + .3, z1 + .3)); SIDES.append((Q, x0, z0, x1, z1, f, h, st, roof, len(SIDES)))
     GRIME[0] = True; box(mat, (x0, 0, z0), (x1, h, z1), wc, Q, bottom=False, top=(roof == 'flat')); GRIME[0] = False
     col_box((x0, 0, z0), (x1, h, z1), Q)
     fx, W = face_xf(x0, z0, x1, z1, f); xf = Q @ fx
@@ -1099,17 +1161,25 @@ def shell(Q, x0, z0, x1, z1, f, h, st, kind, rs, roof='flat', name=None):
     def wk(): r = rs.random(); return 'boarded' if r < bad * .45 else 'broken' if r < bad * .7 else 'glass'
     if kind == 'shop':
         ds = rs.choice((-1, 1)); du = ds * (W / 2 - .95)
-        door(xf, du, 1.3, rs.choice(DOORC), tc)
+        door(xf, du, 1.3, rs.choice(DOORC), tc, cell='glass')
         g0, g1 = (-W / 2 + .45, du - .8) if ds > 0 else (du + .8, W / 2 - .45)
         if g1 - g0 > .8:
             k = wk() if bad > .5 else 'glass'
-            q = [(g0, .55, .02), (g1, .55, .02), (g1, 2.3, .02), (g0, 2.3, .02)]
             if k == 'boarded':
+                q = [(g0, .55, .02), (g1, .55, .02), (g1, 2.3, .02), (g0, 2.3, .02)]
                 poly('wood', q, lin((.86, .76, .6)), xf, hint=(0, 0, 1))
                 if rs.random() < .5: text(rs.choice(('CLOSED', 'KEEP OUT', 'NO FOOD', 'HELP', 'LOOTERS SHOT')), .26, xf @ X(((g0 + g1) / 2, 1.5, .035)), lin((.55, .1, .08)), .01)
-            else: poly('glass' if k == 'glass' else 'flat', q, GLASS_DK if k == 'glass' else lin((.05, .05, .06)), xf, hint=(0, 0, 1))
-            box('paint', (g0 - .05, .42, 0), (g1 + .05, .55, .12), tc, xf); box('paint', (g0 - .05, 2.3, 0), (g1 + .05, 2.42, .08), tc, xf)
-            if g1 - g0 > 2.6: box('paint', ((g0 + g1) / 2 - .04, .55, 0), ((g0 + g1) / 2 + .04, 2.3, .06), tc, xf)
+            else:   # panes of a shop front, a transom strip above, mullions between
+                n_p = max(1, round((g1 - g0) / 1.4)); pw = (g1 - g0) / n_p
+                for i in range(n_p):
+                    a = g0 + i * pw; cell = 'shop' if k == 'glass' or rs.random() < .4 else rs.choice(('cracked', 'paper', 'dark'))
+                    pane(xf, a, a + pw, .55, 1.95, cell, color=tuple(rs.uniform(.85, 1) for _ in range(3)))
+                    pane(xf, a, a + pw, 2.0, 2.3, 'dark', color=(.6, .6, .6))
+                    if i: box('paint', (a - .045, .55, 0), (a + .045, 2.3, .1), tc, xf)
+                box('paint', (g0, 1.95, 0), (g1, 2.0, .1), tc, xf)
+            box('paint', (g0 - .1, 0, 0), (g1 + .1, .42, .1), tc, xf)   # stall riser
+            box('paint', (g0 - .1, .42, 0), (g1 + .1, .55, .16), tc, xf); box('paint', (g0 - .1, 2.3, 0), (g1 + .1, 2.42, .12), tc, xf)
+            for e in (g0 - .1, g1): box('paint', (e, .55, 0), (e + .1, 2.3, .1), tc, xf)
         shop_sign(xf, W, name or next_shop(), rs)
         if rs.random() < .55: awning(xf, W, rs)
     elif kind == 'garage':
@@ -1119,11 +1189,11 @@ def shell(Q, x0, z0, x1, z1, f, h, st, kind, rs, roof='flat', name=None):
         di = -1 if kind == 'hall' else rs.randrange(n) if n > 1 else 0
         for i, u in enumerate(slots):
             if i == di: door(xf, u if n > 1 else -W / 2 + 1.0, 1.1, rs.choice(DOORC), tc)
-            if i != di or (n == 1 and kind != 'hall'): win(xf, u if n > 1 else W / 2 - 1.2, 1.0, 1.2, 1.4, wk(), tc)
+            if i != di or (n == 1 and kind != 'hall'): win(xf, u if n > 1 else W / 2 - 1.2, 1.0, 1.2, 1.4, wk(), tc, stone)
         if di >= 0 and rs.random() < .3: wall_lamp(xf, (slots[di] if n > 1 else -W / 2 + 1.0) + .95, 2.45, 'porch')
     for s in range(up):
         y = 3.6 + s * 3.0 + .75
-        for u in slots: win(xf, u, y, min(1.25, W / n - .9), 1.45, wk(), tc)
+        for u in slots: win(xf, u, y, min(1.25, W / n - .9), 1.45, wk(), tc, stone)
     if up: box('paint', (-W / 2 - .02, 3.42, 0), (W / 2 + .02, 3.56, .1), tc, xf)
     if roof == 'flat':
         box('paint', (-W / 2 - .05, h - .22, 0), (W / 2 + .05, h + .06, .14), tc, xf)   # cornice
@@ -1383,8 +1453,8 @@ for k in range(4):
     fade = lin((.75, .68, .45))
     for u in range(8, int(R), 4):
         if abs(u - RING) < 5: continue
-        poly('flat', [(u - 1, .006, RING - .08), (u + 1, .006, RING - .08), (u + 1, .006, RING + .08), (u - 1, .006, RING + .08)], fade, Q, hint=(0, 1, 0))
-        poly('flat', [(RING - .08, .006, u - 1), (RING + .08, .006, u - 1), (RING + .08, .006, u + 1), (RING - .08, .006, u + 1)], fade, Q, hint=(0, 1, 0))
+        poly('roadfx', [(u - 1, .006, RING - .08), (u + 1, .006, RING - .08), (u + 1, .006, RING + .08), (u - 1, .006, RING + .08)], fade, Q, hint=(0, 1, 0), uvs=dash_uv(u))
+        poly('roadfx', [(RING - .08, .006, u - 1), (RING - .08, .006, u + 1), (RING + .08, .006, u + 1), (RING + .08, .006, u - 1)], fade, Q, hint=(0, 1, 0), uvs=dash_uv(u + 1))
     for s in (-1, 1):   # kerbs either side of both ring streets in this quarter
         for a0, a1 in [(5.3, RING - RW - .2), (RING + RW + .2, R - .6)]:
             box('concrete', (a0, 0, RING + s * (RW + .15) - .15), (a1, .12, RING + s * (RW + .15) + .15), xf=Q)
@@ -1392,6 +1462,71 @@ for k in range(4):
     for z in (84, 106): street_lamp(*Q.p((5.9, 0, z))[::2], Q.p((0, 0, z))[::2])   # main road (template: the S road's east side)
     for u in (30, 92): street_lamp(*Q.p((u, 0, RING + RW + .4))[::2], Q.p((u, 0, RING))[::2])
     for u in (34, 96): street_lamp(*Q.p((RING + RW + .4, 0, u))[::2], Q.p((RING, 0, u))[::2])
+
+# ---- road wear: tar snakes, cracks, patches, stains, manholes, drains, kerb grit and weeds, crosswalks --------------
+STRIPS = []   # (axis the road runs along, its centre line on the other axis, half-width, from, to)
+for sg in (-1, 1):
+    STRIPS += [('z', 0, 5, sg * 21, sg * 117.4), ('x', 0, 5, sg * 21, sg * 117.4)]
+    for sa in (-1, 1): STRIPS += [('x', sg * RING, RW, sa * 5, sa * (R + .4)), ('z', sg * RING, RW, sa * 5, sa * (R + .4))]
+def at(S, a, t):   # a point on a strip: `a` along the road, `t` across it from the centre line
+    return (a, S[1] + t) if S[0] == 'x' else (S[1] + t, a)
+def axes(S): return ((1, 0), (0, 1)) if S[0] == 'x' else ((0, 1), (1, 0))   # (along, across) unit vectors
+rw = random.Random(4242); NFX = [0]
+def junction(a): return abs(abs(a) - RING) < RW + 4 or abs(a) < 9.5   # crossings: crosswalks only, no wear
+for S in STRIPS:
+    ax, hw, a0, a1 = S[0], S[2], min(S[3], S[4]), max(S[3], S[4]); (lx, lz), (tx, tz) = axes(S)
+    a = a0 + rw.uniform(0, 4)
+    while a < a1 - 2:
+        if junction(a): a += 3; continue
+        r = rw.random()
+        if r < .28:   # a transverse tar snake right across the road
+            n = int(hw * 2 / 2) ; t = -hw + .2
+            for i in range(n): decal(rw.choice(('snake0', 'snake1')), *at(S, a + rw.uniform(-.1, .1), t + 1), tx, tz, 1.05, 1, color=WHITE); t += 2
+            NFX[0] += n
+        elif r < .5:   # a longitudinal snake in a wheel path or on the centre joint
+            t = rw.choice((-hw * .55, 0, hw * .55)) + rw.uniform(-.3, .3); n = rw.randint(2, 4)
+            for i in range(n): decal(rw.choice(('snake0', 'snake1')), *at(S, a + i * 2, t), lx, lz, 1.05, 1)
+            NFX[0] += n
+        elif r < .62: decal(rw.choice(('snakenet0', 'snakenet1')), *at(S, a, rw.uniform(-hw + 1.4, hw - 1.4)), *rw.choice(((lx, lz), (tx, tz), (-lx, -lz))), 1.3, 1.3); NFX[0] += 1
+        elif r < .74: decal(rw.choice(('crack0', 'crack1')), *at(S, a, rw.uniform(-hw + 1, hw - 1)), *rw.choice(((lx, lz), (tx, tz), (-tx, -tz))), 1, 1); NFX[0] += 1
+        elif r < .79: decal('gator', *at(S, a, rw.uniform(-hw + 1.6, hw - 1.6)), lx, lz, 1.6, 1.4); NFX[0] += 1
+        elif r < .83: decal('pothole', *at(S, a, rw.choice((-1, 1)) * hw * .55), lx, lz, rw.uniform(.5, .8), rw.uniform(.4, .6)); NFX[0] += 1
+        elif r < .93:   # a patch of newer (darker) or older (greyer) asphalt, sometimes a trench cut right across
+            c = lin((.62, .62, .64)) if rw.random() < .5 else lin((.86, .86, .88))
+            if rw.random() < .3: w, d, t = rw.uniform(.6, 1), hw - .05, 0
+            else: w, d, t = rw.uniform(1, 3), rw.uniform(.8, 1.6), rw.uniform(-hw + 1.8, hw - 1.8)
+            q = [at(S, a - w / 2, t - d), at(S, a + w / 2, t - d), at(S, a + w / 2, t + d), at(S, a - w / 2, t + d)]
+            poly('asphalt', [(p[0], .004, p[1]) for p in q], c, hint=(0, 1, 0))
+        a += rw.uniform(3, 7)
+    for side in (-1, 1):   # along each kerb: drains, oil, grit, leaves, damp, weeds in the joints
+        a = a0 + rw.uniform(2, 12); nxt = a + rw.uniform(18, 30)
+        while a < a1 - 1:
+            if not junction(a):
+                sx, sz = tx * -side, tz * -side   # from the kerb towards the centre
+                if a > nxt:
+                    decal('grate', *at(S, a, side * (hw - .26)), lx, lz, .45, .23, y=.012); nxt = a + rw.uniform(22, 36)
+                    if rw.random() < .6: decal('stain', *at(S, a + rw.uniform(-.5, .5), side * (hw - .9)), lx, lz, rw.uniform(.8, 1.4), rw.uniform(.5, .8), y=.009)
+                    NFX[0] += 2
+                r = rw.random()
+                if r < .35: L = rw.uniform(1.5, 3); decal('grit', *at(S, a, side * (hw - .2)), lx * -side, lz * -side, L / 2, .2, y=.011); NFX[0] += 1
+                elif r < .45: decal('leaves', *at(S, a, side * (hw - .5)), lx, lz, .6, .5, y=.011); NFX[0] += 1
+                elif r < .6: decal(rw.choice(('oil0', 'oil1')), *at(S, a, side * (hw - (1.3 if hw < 4 else 2.4)) + rw.uniform(-.3, .3)), lx, lz, rw.uniform(.5, .9), rw.uniform(.4, .7), y=.009); NFX[0] += 1
+                if rw.random() < .32: x, z = at(S, a + rw.uniform(-.8, .8), side * (hw + .33)); grass_tuft(x, z, rw.uniform(.3, .55), seed=int(a * 97 + side), color=lin((1, rw.uniform(.85, 1), rw.uniform(.7, .85))))
+                if rw.random() < .12: x, z = at(S, a + rw.uniform(-.8, .8), side * (hw - .06)); grass_tuft(x, z, rw.uniform(.22, .4), seed=int(a * 89 + side * 3), color=lin((1, rw.uniform(.85, 1), rw.uniform(.7, .85))))
+            a += rw.uniform(1.6, 3.4)
+    a = a0 + rw.uniform(10, 25)   # manholes down the middle
+    while a < a1 - 3:
+        if not junction(a): decal('manhole', *at(S, a, rw.choice((-1, 1)) * rw.uniform(.8, 1.6)), lx, lz, .4, .4, y=.012); NFX[0] += 1
+        a += rw.uniform(34, 52)
+def crosswalk(S, a, n_side=None):   # white bars across a road at `a` (bars run along the road), worn
+    hw = S[2]; (lx, lz), (tx, tz) = axes(S); t = -hw + .6
+    while t < hw - .5:
+        decal('paint', *at(S, a, t + .25), lx, lz, 1.4, .25, y=.007, color=lin((.97, .97, .95)), uvs=fx_uv('paint', 0, 1, rw.uniform(0, .5), rw.uniform(.55, 1))); t += 1.05; NFX[0] += 1
+for S in STRIPS:
+    sgn = 1 if S[4] > 0 else -1
+    if S[1] == 0: crosswalk(S, sgn * 23.3); crosswalk(S, sgn * (RING - RW - 2.4)); crosswalk(S, sgn * (RING + RW + 2.4))   # main roads: at the square, both sides of the ring crossing
+    else: crosswalk(S, sgn * 7.6)   # ring streets: beside the main road crossing
+print(f'ROAD WEAR: {NFX[0]} decals on {len(STRIPS)} road strips')
 
 # ---- the outer blocks, quarter by quarter -----------------------------------------------------------------------------
 LANDMARK = {0: 'warehouse', 1: 'hall', 2: 'garage', 3: 'church'}
@@ -1766,6 +1901,30 @@ for i in range(3200):
     if not (near_wall or edge or gr.random() < .25): continue
     grass_tuft(x, z, gr.uniform(.7, 1.4), seed=i, color=lin((1, gr.uniform(.85, 1), gr.uniform(.7, .9)))); tufts += 1
 
+# ---- the lots: ragged blobs of grass over the bare dirt, weed clumps, a few gravel spills --------------------------
+def blob(mat, cx, cz, r, y, color, rng, n=11):
+    """An irregular round patch (a fan of triangles), radius r with a noisy edge."""
+    ph = [rng.uniform(0, 6.28) for _ in range(3)]
+    ring = [(cx + math.cos(a) * rr, y, cz + math.sin(a) * rr) for a, rr in
+            ((2 * math.pi * i / n, r * (.78 + .14 * math.sin(3 * 2 * math.pi * i / n + ph[0]) + .1 * math.sin(5 * 2 * math.pi * i / n + ph[1]) + rng.uniform(-.06, .06))) for i in range(n))]
+    for i in range(n): poly(mat, [(cx, y, cz), ring[i], ring[(i + 1) % n]], color, hint=(0, 1, 0))
+lr = random.Random(777); LOTS = [0, 0]
+def on_road(x, z, m=.6): return abs(x) < 5 + m or abs(z) < 5 + m or abs(abs(x) - RING) < RW + m + .3 or abs(abs(z) - RING) < RW + m + .3
+for i in range(400):   # clumps of overlapping patches (each later one a hair higher, so they never fight)
+    cx_, cz_ = lr.uniform(-R + 1, R - 1), lr.uniform(-R + 1, R - 1)
+    if max(abs(cx_), abs(cz_)) < 22 or LOTS[0] >= 700: continue
+    straw = lr.random() < .25
+    for j in range(lr.randint(3, 9)):
+        x, z, r = cx_ + lr.uniform(-6, 6), cz_ + lr.uniform(-6, 6), lr.uniform(1.4, 4.6)
+        if max(abs(x), abs(z)) < 22 or on_road(x, z, r) or in_rooms(x, z, r + .3): continue
+        g = lr.random(); c = lin((1, .9, .64)) if straw else lin((.85 + .15 * g, .9 + .1 * g, .62 + .15 * g))   # green-gold, some straw
+        blob('grass', x, z, r, -.034 + .0012 * j, c, lr); LOTS[0] += 1
+        for k in range(lr.randint(1, 3)):   # weeds in the patch
+            a, d = lr.uniform(0, 6.28), r * math.sqrt(lr.random()) * .8
+            tx_, tz_ = x + math.cos(a) * d, z + math.sin(a) * d
+            if not in_rooms(tx_, tz_, .3): grass_tuft(tx_, tz_, lr.uniform(.5, 1.1), seed=i * 13 + j * 5 + k, color=lin((1, lr.uniform(.85, 1), lr.uniform(.7, .9)))); LOTS[1] += 1
+print(f'LOTS: {LOTS[0]} grass patches, {LOTS[1]} weeds in them')
+
 # ---- the prop kit round town: signs, hydrants, cones, sandbag nests, propane, AC units, transformers, tarps, rubble ---
 def ok(x, z, r=1.0): return clear(x, z, r)
 for x, z, yaw, kind in [(-6.0, 115.5, 0, 'town'), (6.0, -115.5, 180, 'town'), (-6.3, -22, 180, 'stop'), (6.3, 22, 0, 'stop'), (22, -6.3, 90, 'stop'),
@@ -1818,6 +1977,72 @@ for side, axis, fixed in [('n', 'x', -R), ('s', 'x', R), ('w', 'z', -R), ('e', '
 # ground: a gravel depot yard, lawns round the houses
 patch('gravel', 18, 9, 61, 28.5, -.02, seed=71)
 patch('grass', -61, 50, -36, 61, -.02, seed=72, color=lin((.8, .8, .62))); patch('grass', -36, 22, -8, 32, -.02, seed=73, color=lin((.8, .8, .62)))
+
+# ---- the shells' side and back walls: windows, downpipes, meters and AC units where no neighbour stands against them ----
+SKIPF = []
+SIGNL = TX.sign_layout(); SIGNN = [k for k in TX.SIGNS if k in SIGNL]; SIGNED, SIGNP, NPOST = [], [], [0]
+def ghost(xf, name, u, y, w, h):   # a faded painted ad flat on a wall (centre u, bottom y)
+    u0, v0, u1, v1, _ = SIGNL[name]; r = spot_rng(xf, u, y); c = tuple(r.uniform(.72, .86) for _ in range(3))
+    poly('signat', [(u - w / 2, y, .014), (u + w / 2, y, .014), (u + w / 2, y + h, .014), (u - w / 2, y + h, .014)], c, xf, hint=(0, 0, 1), uvs=[(u0, v1), (u1, v1), (u1, v0), (u0, v0)])
+def poster(xf, u, y, rs):   # a paper poster, a little crooked, a little proud of the wall
+    k = 'post%d' % rs.randrange(6)
+    if k not in SIGNL: return
+    u0, v0, u1, v1, asp = SIGNL[k]; h = rs.uniform(.6, .72); w = h * asp; a = math.radians(rs.uniform(-5, 5)); ca, sa = math.cos(a), math.sin(a); z = .02 + rs.uniform(0, .004)
+    pts = [(u + x * ca - yy * sa, y + h / 2 + x * sa + yy * ca, z) for x, yy in ((-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2))]
+    c = tuple(rs.uniform(.78, .95) for _ in range(3)); poly('signat', pts, c, xf, hint=(0, 0, 1), uvs=[(u0, v1), (u1, v1), (u1, v0), (u0, v0)])
+def dress_sides():
+    nw = 0
+    for Q, x0, z0, x1, z1, f, h, (mat, wc, tc), roof, k in SIDES:
+        rs = random.Random(9000 + k); stone = lin((.8, .77, .72)) if mat == 'brick' else None; bad = rs.random()
+        def wk(): r = rs.random(); return 'boarded' if r < bad * .45 else 'broken' if r < bad * .7 else 'glass'
+        along = 'x' if f in 'ns' else 'z'
+        for g in 'nsew':
+            if g == f: continue
+            fx, W = face_xf(x0, z0, x1, z1, g); xf = Q @ fx
+            if W < 3: continue
+            def free(u, out=.7): p = xf.p((u, 1, out)); return not in_rooms(p[0], p[2])
+            if not any(free(u) for u in (-W / 2 + .5, 0, W / 2 - .5)): SKIPF.append([round(v, 1) for v in xf.p((0, 1, .7))]); continue   # against a neighbour
+            n = max(1, int((W - 1.2) / 3.4)); slots = [-W / 2 + W * (i + .5) / n for i in range(n)]
+            up = max(0, int((h - 3.6 + .01) // 3.0)); eave = roof != 'flat' and (g in 'ns') == (along == 'x')
+            sg = None   # a painted ad over the upper floors of a tall brick or plaster side wall
+            if SIGNL and len(SIGNED) < 12 and mat in ('brick', 'plaster') and h >= 6.5 and W >= 6 and rs.random() < .2:   # 3 of each at most
+                name = SIGNN[len(SIGNED) % len(SIGNN)]; sw = min(W - 1.4, 9.0); sh = min(sw / SIGNL[name][4], h - 4.2); sw = sh * SIGNL[name][4]
+                if all(free(u) for u in (-sw / 2, 0, sw / 2)):
+                    top = h - (.6 if roof == 'flat' else .4); sg = (-sw / 2 - .4, sw / 2 + .4, top - sh - .3)
+                    ghost(xf, name, 0, top - sh, sw, sh); SIGNED.append(name); SIGNP.append((name, [round(v, 1) for v in xf.p((0, top - sh / 2, 0))], [round(v, 2) for v in (xf.p((0, 0, 1))[0] - xf.p((0, 0, 0))[0], xf.p((0, 0, 1))[2] - xf.p((0, 0, 0))[2])]))
+            for u in slots:
+                if not free(u): continue
+                if rs.random() < .6: win(xf, u, 1.0, 1.1, 1.35, wk(), tc, stone); nw += 1
+                for st_ in range(up):
+                    y = 3.6 + st_ * 3.0 + .75
+                    if sg and sg[0] < u + .7 and u - .7 < sg[1] and y + 1.6 > sg[2]: continue   # under the painted ad
+                    if rs.random() < .8: win(xf, u, y, 1.1, 1.4, wk(), tc, stone); nw += 1
+            if rs.random() < .4:   # posters pasted between the ground-floor windows
+                gaps = [-W / 2 + W * i / n for i in range(n + 1)]; rs.shuffle(gaps)
+                for u in gaps[:rs.randint(1, 3)]:
+                    u = max(-W / 2 + .5, min(W / 2 - .5, u + rs.uniform(-.2, .2)))
+                    if free(u): poster(xf, u, rs.uniform(1.25, 1.75), rs); NPOST[0] += 1; NPOST.append(([round(v, 1) for v in xf.p((u, 1.5, 0))], [round(v, 2) for v in (xf.p((0, 0, 1))[0] - xf.p((0, 0, 0))[0], xf.p((0, 0, 1))[2] - xf.p((0, 0, 0))[2])]))
+                if up and rs.random() < .18:   # a window AC unit on its bracket
+                    y = 3.6 + .75   # sits in the lower sash, sticking out
+                    box('paint', (u - .36, y + .02, .02), (u + .36, y + .46, .52), lin((.74, .72, .66)), xf); box('paint', (u - .3, y + .08, .52), (u + .3, y + .4, .53), lin((.3, .3, .3)), xf)
+                    box('paint', (u - .3, y - .3, .05), (u - .26, y + .02, .45), C['dark'], xf); box('paint', (u + .26, y - .3, .05), (u + .3, y + .02, .45), C['dark'], xf)
+            pu = (W / 2 - .18) * rs.choice((-1, 1))
+            if free(pu):   # a downpipe down the corner, a shoe at the foot
+                top = h - .1 if roof != 'flat' else h + .35
+                if roof == 'flat' or eave: box('paint', (pu - .16, top - .28, .02), (pu + .16, top, .3), lin((.55, .55, .52)), xf)   # hopper
+                cyl('paint', .055, .055, top - .3, 6, lin((.6, .6, .57)), xf @ X((pu, 0, .16)), caps=(False, False))
+                for yy in (1.2, 3.0, 5.0, 7.0):
+                    if yy < top - .4: box('paint', (pu - .07, yy, 0), (pu + .07, yy + .05, .2), C['dark'], xf)
+                box('paint', (pu - .08, 0, .1), (pu + .08, .12, .45), lin((.6, .6, .57)), xf)
+            if eave: box('paint', (-W / 2 - .3, h - .02, .25), (W / 2 + .3, h + .14, .5), lin((.58, .58, .55)), xf)   # a gutter under the eaves
+            if rs.random() < .25 and free(0):   # a meter box and its conduit
+                mu = rs.uniform(-W / 2 + 1, W / 2 - 1)
+                if free(mu): box('paint', (mu - .2, 1.2, 0), (mu + .2, 1.7, .18), lin((.62, .63, .6)), xf); box('paint', (mu - .03, 1.7, 0), (mu + .03, min(h, 3.4), .06), C['dark'], xf)
+            if roof == 'flat': box('concrete', (-W / 2 - .04, h, -.04), (W / 2 + .04, h + .08, .04), lin((.7, .68, .64)), xf)   # coping
+    print('SIDES dressed: %d side windows on %d shells, %d faces against neighbours' % (nw, len(SIDES), len(SKIPF)))
+    print('SIGNS painted: %d, posters %d; where (name, centre, outward):' % (len(SIGNED), NPOST[0]), SIGNP, 'posters at', NPOST[1:6])
+    if '--debug-sides' in ARGS: json.dump({'rooms': ROOMS, 'skip': SKIPF}, open('/tmp/sides.json', 'w'))
+dress_sides()
 
 # ---- checks: no pile or marker inside a collision box ------------------------------------------------------------------
 bad = [(x, z, k) for x, z, k in PILES if inside_col(x, z, pad=(1.2 if k == 'wreck' else .45))]
@@ -1912,7 +2137,9 @@ def write_glb():
     def tex_file(name):
         if name in TXN: return TXN[name]
         g = name[:-2] if name.endswith('_n') else name
-        if g not in GEN: GEN[g] = getattr(TX, g)()
+        if g not in GEN:
+            gen = None if '--proc-tex' in ARGS else TX.generated(g)   # a generated image in .tools/fallow_gen wins (--proc-tex: the procedural ones)
+            GEN[g] = gen if gen is not None else getattr(TX, g)()
         f = GEN[g]; arr = f[1] if name.endswith('_n') else (f[0] if isinstance(f, tuple) else f)
         png = arr.shape[2] == 4
         TXN[name] = TX.save(arr, TEXDIR / (name + ('.png' if png else '.jpg')), png=png); return TXN[name]
@@ -1940,6 +2167,7 @@ def write_glb():
         md = {'name': 'fallow_' + m, 'pbrMetallicRoughness': pbr}
         if nm: md['normalTexture'] = {'index': tex_index(nm)}
         if m in ('tuft', 'chain'): md.update(alphaMode='MASK', alphaCutoff=.5, doubleSided=True)
+        if m in ('roadfx', 'signat'): md.update(alphaMode='MASK', alphaCutoff=.5)
         materials.append(md)
     nodes, meshes, verts = [], [], 0
     for (m, cx, cz), b in sorted(B.items()):
