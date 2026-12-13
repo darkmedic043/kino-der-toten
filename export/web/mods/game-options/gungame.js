@@ -1,11 +1,12 @@
 // Gun Game (2026-12-09, docs/fork/gameplay.md "Gun Game"): the Play screen's second mode. The match plays the ladder the
 // menu put in ?opts= (L=, ladderOf in game-options.js): you hold one gun, the points you EARN on it (kills and hits, after
 // Double Points and the Points earned option; spending them on perks and doors doesn't set you back) move you to the next
-// gun once they reach Points per gun, and earning them on the last gun wins. No Mystery Box, wall gun buys or
+// gun once they reach that gun's points (ggPoints in game-options.js: by class, more when packed), and earning them on the last gun wins. No Mystery Box, wall gun buys or
 // Pack-a-Punch (mod.js turns them off): the ladder hands out the guns, packed ones already upgraded. Co-op is a race: each
 // player climbs their own ladder, everyone sees who leads, and the first to finish ends the match for the whole room.
 // Best times per map and ladder: kino.mods.gungame best (cloud-synced, cloud.js).
-import { ladderOf, GG_PACKS, GG_KEY } from '../../game-options.js';
+import { ladderOf, GG_PACKS, GG_KEY, ggPoints } from '../../game-options.js';
+import { weaponClass } from '../weapon-levels/camo.js';
 import { makeWeapon } from '../../rules.js';
 
 const read=()=>{try{const v=JSON.parse(localStorage.getItem(GG_KEY));return v&&typeof v==='object'?v:{};}catch{return {};}};
@@ -16,7 +17,8 @@ export function installGunGame(api,O){
   const {host,session,data,toast,audio}=api,K=window.kino;
   const ladder=ladderOf(O).filter(g=>data.weapons[g.id]&&!data.equipment?.[g.id]&&(!g.packed||data.weapons[g.id].upgrade));   // a gun this page doesn't have, or a packed entry with no upgrade, is skipped
   if(!ladder.length){toast('Gun Game: none of this pack\'s guns are on this page',6);return null;}
-  const N=ladder.length,per=O.ggPts,mapId=api.map?.id??new URLSearchParams(location.search).get('map')??'kino';
+  for(const g of ladder){const d=data.weapons[g.id];g.need=ggPoints(d,weaponClass(d),g.packed);}   // each gun's own points (game-options.js ggPoints)
+  const N=ladder.length,mapId=api.map?.id??new URLSearchParams(location.search).get('map')??'kino';
   const net=()=>K.coop?.id?K.coop:null;
   const gg={ladder,i:0,base:0,t0:0,done:false,rivals:new Map(),get gun(){return ladder[this.i];}};
   K.gunGame=gg;
@@ -39,7 +41,7 @@ export function installGunGame(api,O){
   let prefetched=false,wasDown=false;
   function advance(){
     if(gg.i>=N-1){win();return;}
-    gg.i++;gg.base+=per;arm();send('all',{a:'lvl',i:gg.i,n:N});
+    gg.base+=gg.gun.need;gg.i++;arm();send('all',{a:'lvl',i:gg.i,n:N});
     audio?.play?.('buy');
     const left=N-gg.i;api.announce?.(`GUN ${gg.i+1} / ${N}`,nameOf(gg.gun).toUpperCase()+(left===1?' · LAST GUN':''),2.2);
   }
@@ -49,8 +51,8 @@ export function installGunGame(api,O){
     if(down&&!wasDown){if(gg.i>0){gg.i--;toast(`Gun Game · back to gun ${gg.i+1}: ${nameOf(gg.gun)}`,4);}gg.base=session.totalScore;pendingArm=true;send('all',{a:'lvl',i:gg.i,n:N});}
     wasDown=down;
     if(pendingArm&&!busy()){pendingArm=false;arm();}
-    if(!prefetched&&gg.i<N-1&&earned()>=per/2){prefetched=true;K.prefetchWeapon?.(ladder[gg.i+1].id);}   // a BO7 rip loads its viewmodel ahead (bo7-rips prefetch)
-    if(earned()>=per&&!busy())advance();
+    if(!prefetched&&gg.i<N-1&&earned()>=gg.gun.need/2){prefetched=true;K.prefetchWeapon?.(ladder[gg.i+1].id);}   // a BO7 rip loads its viewmodel ahead (bo7-rips prefetch)
+    if(earned()>=gg.gun.need&&!busy())advance();
     if(++paintTick%10===0)paint();
   });
   let pendingArm=false,paintTick=0;
@@ -60,7 +62,7 @@ export function installGunGame(api,O){
   hud.style.cssText='position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:20;pointer-events:none;min-width:230px;padding:6px 12px 7px;background:rgba(8,10,12,.62);border:1px solid rgba(243,163,58,.45);font:600 11px/1.3 inherit;letter-spacing:2px;color:#e9e4da;text-align:center;text-transform:uppercase';
   document.body.append(hud);
   function paint(){
-    const g=gg.gun,next=ladder[gg.i+1],p=Math.min(1,Math.max(0,earned()/per));
+    const g=gg.gun,next=ladder[gg.i+1],per=g.need,p=Math.min(1,Math.max(0,earned()/per));
     let lead='';if(gg.rivals.size){const best=[...gg.rivals.entries()].sort((a,b)=>b[1].i-a[1].i)[0];
       lead=best[1].i>gg.i?`${esc(best[1].name)} leads · ${best[1].i+1}/${N}`:best[1].i===gg.i?`tied with ${esc(best[1].name)}`:'you lead';}
     hud.innerHTML=`<div style="color:#f3a33a;font-size:9px;letter-spacing:3px">GUN GAME · ${gg.i+1} / ${N}</div>`
@@ -104,7 +106,7 @@ export function installGunGame(api,O){
     gg.done=true;const cheat=!!K.cheats?.used;
     let best=null;
     if(won&&!cheat){   // best time for this map and this exact ladder
-      const st=read(),key=[mapId,O.pack,O.ggOrder,O.ggPts,ladder.map(g=>g.id+(g.packed?'!':'')).join('+')].join('|');
+      const st=read(),key=[mapId,O.pack,O.ggOrder,'pts2',ladder.map(g=>g.id+(g.packed?'!':'')).join('+')].join('|');
       st.best??={};best=st.best[key];if(!(best<=secs)){st.best[key]=Math.round(secs);try{localStorage.setItem(GG_KEY,JSON.stringify(st));}catch{}}
     }
     session.phase='gameover';session.lastEvent=won?'Gun Game won':`${who} won Gun Game`;

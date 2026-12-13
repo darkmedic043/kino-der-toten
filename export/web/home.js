@@ -9,7 +9,7 @@ import { applyGlow, tickGlow } from './mods/bo3-weapons/glow.js';
 import { poseIdle } from './mods/bo3-weapons/pose.js';
 import { renderSettings } from './settings.js';
 import { startSocial, onSocial, request, accept, decline, cancel, remove, statusText, setPartyMe, partyInvite, partyJoin, partyLeave, partyKick, partyMap, partyOpts, partyStart, partyCancel } from './social.js';
-import { OPTIONS, MUTATORS, EXCLUSIVE, POWERUPS, STD_DROPS, GOOD_DROPS, powerupIcon, defaults, encodeOpts, decodeOpts, describe, rewards, shown, MODES, MODE_INFO, GG_PACKS, GG_CUSTOM, GG_KEY, ladderOf, SH_KIT_MAX, readKit, saveKit } from './game-options.js';   // the Play screen's GAME OPTIONS (menu revamp phase 3)
+import { OPTIONS, MUTATORS, EXCLUSIVE, POWERUPS, STD_DROPS, GOOD_DROPS, powerupIcon, defaults, encodeOpts, decodeOpts, describe, rewards, shown, MODES, MODE_INFO, GG_PACKS, GG_CUSTOM, GG_KEY, ladderOf, ggPoints, SH_KIT_MAX, readKit, saveKit } from './game-options.js';   // the Play screen's GAME OPTIONS (menu revamp phase 3)
 import { mergePatch, resolveWeapons, withCore, isCoreMod } from './mod-loader.js';
 import { loadProfile, saveProfile, loadProgression, soonLocked, packLocked, passLocked, ownsItem, xpToNext, levelNeed, unlocks, validLoadout, cloudReady, unlockLevel, unlockLvl, gunsmithLevel, rarityOf, isPistol, isRelic, relicLocked, noBox, boxItems, setBoxItem, boxMin } from './profile.js';
 import { loadCatalog as loadGunsmith, renderGunsmith, GUNSMITH_CSS } from './mods/weapon-levels/gunsmith.js';
@@ -478,6 +478,7 @@ const ggStore=()=>{try{const v=JSON.parse(localStorage.getItem(GG_KEY));return v
 const ggPacks=()=>{const p=ggStore().packs;return GG_CUSTOM.map((k,i)=>({name:typeof p?.[i]?.name==='string'&&p[i].name.trim()?p[i].name.slice(0,20):`Custom ${i+1}`,list:Array.isArray(p?.[i]?.list)?p[i].list.filter(id=>weapons[id.replace(/!$/,'')]).slice(0,GG_MAX):[]}));};
 function ggSave(packs){const st=ggStore();st.packs=packs;try{localStorage.setItem(GG_KEY,JSON.stringify(st));}catch{}}
 const ggUsable=w=>!gunSoon(weapons[w.id])&&!packLocked(w)&&!relicLocked(w)&&!noBox(w)&&!weapons[w.id]?.meleeSlot&&weaponClass(weapons[w.id])!=='Death Machine';
+const ggNeed=e=>{const d=weapons[e.id];return ggPoints(d,d?weaponClass(d):'',e.packed);};   // the points each gun needs (game-options.js)
 const ggRank=id=>{const i=GG_RANK.indexOf(weaponClass(weapons[id]));return i<0?GG_RANK.length-1.5:i;};
 const ggSort=ids=>ids.map((id,i)=>({id,i})).sort((a,b)=>ggRank(a.id)-ggRank(b.id)||a.i-b.i).map(x=>x.id);
 function ggPool(pack){return ggSort(weaponList().filter(w=>ggUsable(w)&&(pack==='mix'||gameOf(w.id)?.id===pack)).map(w=>w.id));}
@@ -497,8 +498,8 @@ function ggRows(o,lock){
     +GG_PACKS.map(([k,label])=>chip(k,label,ggPool(k).length,k==='mix'?'Every game\'s guns':`The ${label} guns you have`)).join('')
     +packs.map((p,i)=>chip(GG_CUSTOM[i],p.name,p.list.length||'empty','Your own pack: pick its guns and their order')).join('')
     +(c>=0&&!lock?`<button type="button" class="opt-preset" data-gge="${c}">EDIT PACK</button>`:'')
-    +`</div></div><div class="opt-row gg-row"><span class="opt-name">Ladder <small>${lad.length} guns</small></span><div class="gg-strip">`
-    +(lad.length?lad.map((e,i)=>`<span class="gg-step${e.packed?' packed':''}" title="${esc(ggName(e))}"><i class="gg-thumb" data-gt="${esc(e.id)}"></i><b>${i+1}</b>${e.packed?'<em>PAP</em>':''}<small>${esc(ggName(e))}</small></span>`).join('')
+    +`</div></div><div class="opt-row gg-row"><span class="opt-name">Ladder <small>${lad.length} guns · ${lad.reduce((a,e)=>a+ggNeed(e),0).toLocaleString('en-US')} points</small></span><div class="gg-strip">`
+    +(lad.length?lad.map((e,i)=>`<span class="gg-step${e.packed?' packed':''}" title="${esc(ggName(e))}"><i class="gg-thumb" data-gt="${esc(e.id)}"></i><b>${i+1}</b>${e.packed?'<em>PAP</em>':''}<small>${esc(ggName(e))}</small><i class="gg-pts">${ggNeed(e).toLocaleString('en-US')} pts</i></span>`).join('')
       :`<p class="gg-empty">${c>=0?'This pack has no guns yet: EDIT PACK to add some':'No guns of this game are available to you yet'}</p>`)
     +`</div></div>`;
 }

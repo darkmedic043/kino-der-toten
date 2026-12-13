@@ -182,6 +182,7 @@ button.pslot.open:hover,button.pslot.open:focus-visible{outline:0;color:var(--te
 .gg-step{position:relative;flex:0 0 92px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px;background:#0a0b0b;border:1px solid #ffffff14}
 .gg-step b{position:absolute;top:2px;left:4px;font-size:9px;color:#f3a33a}.gg-step em{position:absolute;top:2px;right:4px;font-style:normal;font-size:8px;letter-spacing:1px;color:#c79bff}
 .gg-step small{font-size:9px;color:var(--muted);max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gg-step.packed{border-color:#b46bff66}
+.gg-step .gg-pts{font-style:normal;font-size:9px;color:#f3a33a;letter-spacing:.5px}
 .gg-thumb{display:block;width:84px;height:38px;background:center/contain no-repeat;position:relative}.gg-thumb .game-logo{display:none}
 .gg-empty{margin:4px 0;font-size:11px;color:var(--dim)}
 .gg-edit{position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;gap:12px;padding:22px 40px;background:#040505;animation:fade .2s ease}

@@ -22,7 +22,6 @@ export const OPTIONS=[
   {id:'dur',group:'Power-ups',name:'Duration',def:100,fmt:c=>c+' power-up time',choices:[[50,'0.5x','Timed power-ups last half as long'],[100,'1x',''],[200,'2x','Timed power-ups last twice as long · no records',1]]},
   // Gun Game (2026-12-09): rows with `only` show and count only in that mode (mods/game-options/gungame.js)
   {id:'ggOrder',only:'gungame',group:'Gun Game',name:'Order',def:'fixed',fmt:c=>c,choices:[['fixed','Pack order','Each gun once, in the pack\'s order'],['pair','Gun, then packed','Each gun, then its Pack-a-Punched version'],['half','All, then all packed','The whole ladder, then all of it again Pack-a-Punched']]},
-  {id:'ggPts',only:'gungame',group:'Gun Game',name:'Points per gun',def:1000,fmt:c=>c+' points a gun',choices:[500,1000,2000,3000].map(n=>[n,n.toLocaleString('en-US'),n===500?'Points you earn on a gun before you move on to the next':''])},
   // Shelter (2026-12-10): day/night base defence (mods/shelter, docs/fork/shelter.md)
   {id:'shNights',only:'shelter',group:'Shelter',name:'Nights',def:10,fmt:c=>c==='Endless'?'endless nights':c+' nights',choices:[[10,'10','Survive 10 nights to win'],[15,'15',''],[20,'20',''],[0,'Endless','No last night: hold out as long as you can']]},
   {id:'shDay',only:'shelter',group:'Shelter',name:'Day length',def:100,fmt:c=>c+' days',choices:[[70,'Short','Days are 0.7x as long'],[100,'Normal','Day 1 is 4:00, then 3:30, 3:00 from day 6'],[140,'Long','Days are 1.4x as long']]},
@@ -50,6 +49,10 @@ const LADDER_ID=/^[a-z0-9_]{2,48}!?$/,LADDER_MAX=60;
 export const SH_KIT_KEY='kino.mods.shelterKit',SH_KIT_MAX=6;
 export function readKit(){try{const v=JSON.parse(localStorage.getItem(SH_KIT_KEY));return (Array.isArray(v?.list)?v.list:[]).filter(id=>typeof id==='string'&&/^[a-z0-9_]{2,48}$/.test(id)).slice(0,SH_KIT_MAX);}catch{return [];}}
 export function saveKit(list){try{localStorage.setItem(SH_KIT_KEY,JSON.stringify({list:[...new Set(list)].slice(0,SH_KIT_MAX)}));}catch{}}
+// Gun Game points per gun (2026-12-13, user: "the points needed for the gun should be pre determined per gun"): set by the
+// gun's class (weaponClass in camo.js), x1.5 Pack-a-Punched (it kills faster), or the def's own ggPoints. Menu and game share it.
+export const GG_POINTS={'Pistol':500,'Submachine gun':700,'Shotgun':800,'Rifle':900,'Sniper rifle':900,'Light machine gun':1000,'Launcher':1200,'Special':1200,'Death Machine':1200,'Wonder weapon':1500};
+export function ggPoints(def,cls,packed){const b=def?.ggPoints??GG_POINTS[cls]??1000;return packed?Math.round(b*1.5/50)*50:b;}
 // the ladder a match plays: [{id, packed}] (Order: pair = each gun then packed, half = everything then the packed copies)
 export function ladderOf(o){
   const base=(o.ladder??[]).map(s=>({id:s.replace(/!$/,''),packed:s.endsWith('!')}));
@@ -111,7 +114,7 @@ export function clean(o){
 }
 export const isDefault=o=>{const d=defaults();o=clean(o);return o.mode==='survival'&&OPTIONS.every(x=>!shown(x,o)||o[x.id]===d[x.id])&&!o.mut.length&&sameSet(o.drops,d.drops);};
 // compact and readable: d=hardened.r=10.p=5000.m=headshots+sprinters (defaults left out)
-const SHORT={difficulty:'d',round:'r',points:'p',perks:'k',box:'b',revive:'v',brk:'t',zc:'z',dogs:'g',earn:'e',pap:'a',walls:'w',rate:'q',dur:'y',ggOrder:'O',ggPts:'P',ggLen:'N',shNights:'H',shDay:'S'};   // Gun Game's are capitals (M mode, G pack, L ladder)
+const SHORT={difficulty:'d',round:'r',points:'p',perks:'k',box:'b',revive:'v',brk:'t',zc:'z',dogs:'g',earn:'e',pap:'a',walls:'w',rate:'q',dur:'y',ggOrder:'O',ggLen:'N',shNights:'H',shDay:'S'};   // Gun Game's are capitals (M mode, G pack, L ladder)
 export function encodeOpts(o){
   o=clean(o);const d=defaults();
   const parts=OPTIONS.filter(x=>shown(x,o)&&o[x.id]!==d[x.id]).map(x=>SHORT[x.id]+'='+o[x.id]);if(o.mut.length)parts.push('m='+o.mut.join('+'));
