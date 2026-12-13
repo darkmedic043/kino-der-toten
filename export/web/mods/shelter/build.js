@@ -13,8 +13,8 @@ import { boxGeo, fmtMats } from './gather.js';
 
 export const GRID=32;
 export const PIECES={
-  wall:{label:'Wood wall',w:128,h:128,d:12,cost:{scrap:6},hp:1400,block:true},
-  half:{label:'Half wall',w:64,h:128,d:12,cost:{scrap:3},hp:800,block:true},
+  wall:{label:'Scrap wall',w:128,h:128,d:12,cost:{scrap:6},hp:1400,block:true},
+  half:{label:'Scrap half wall',w:64,h:128,d:12,cost:{scrap:3},hp:800,block:true},
   barricade:{label:'Barricade',w:64,h:44,d:16,cost:{scrap:4},hp:1100,block:true},   // waist high: players hop it, zombies tear through
   floor:{label:'Floor',w:128,h:8,d:128,cost:{scrap:5},hp:900,block:false},   // zombies walk over it
   ammo:{label:'Ammo Crate',w:48,h:36,d:32,cost:{scrap:8},hp:600,block:true,ammo:2},   // F: refill the gun in hand for 2 Scrap
@@ -44,7 +44,7 @@ export const TIERS=[null,   // the Core's level: projects at the terminal (tiers
   {name:'Stronghold',cost:{scrap:120,parts:30,fuel:5},radius:1200,limit:100,core:5000,unlocks:['Ammo Crates also refill grenades','Repairs restore 40% instead of 25%','6 Weapon Mounts (+ Epic), 4 Perk Machines, the Perk Mixer','A Generator (1 Fuel a night) powering Electric fences and 2 Twin turrets','The RADIO supply drop (SHELTER app)','2 Floodlights (powered): zombies in their light take 20% more damage','Stack walls two high (Climbers can\'t get over)']},
   {name:'Fortress',cost:{scrap:200,parts:60,fuel:15},radius:1500,limit:140,core:7000,unlocks:['Concrete: upgrade sheet metal with Scrap and Parts (3x health)','8 Weapon Mounts (+ Legendary), 6 Perk Machines, Pack-a-Punch','2 Heavy turrets, a second Generator, 4 Light and 3 Twin turrets','4 Floodlights','Stack walls three high']},
 ];
-export const GRADES=[{name:'Wood',hp:1},{name:'Sheet metal',hp:1.8,tier:2},{name:'Concrete',hp:3,tier:4}];   // upgrade in place (the use key on a whole piece)
+export const GRADES=[{name:'Scrap',hp:1},{name:'Sheet metal',hp:1.8,tier:2},{name:'Concrete',hp:3,tier:4}];   // upgrade in place (the use key on a whole piece)
 const GRADED={wall:'wall',half:'half wall',barricade:'barricade'};
 export const pieceLabel=p=>p.grade?`${GRADES[p.grade].name} ${GRADED[p.kind]}`:PIECES[p.kind].label;
 export function gradeCost(p){const n=PIECES[p.kind].cost.scrap,g=(p.grade|0)+1;return g===1?{parts:Math.ceil(n/2)}:{scrap:n,parts:n};}
@@ -54,8 +54,36 @@ const STACK=new Set(['wall','half']),STACK_LV=[0,0,0,1,2];   // walls stack on w
 
 export const BOARDS=6;   // a barricade's boards, as on a zombies window: each is a sixth of its health; zombies pull them one at a time, players hold F to nail them back
 const BOARD_POSE=[[8,-2.5,.04,60],[17,2.5,-.05,60],[26,-2.5,.03,60],[35,2.5,-.04,60],[22,-6.6,.55,66],[22,6.6,-.55,66]],BOARD_TONE=[1,.86,1.08,.9,.82,.96];   // [y, z, tilt, length]; torn from the end of the list
-function boardGeo(g){return g===2?boxGeo(1,10,6,0,0,0,0x9c9a93):g===1?boxGeo(1,9,2.6,0,0,0,0x7b858c):boxGeo(1,9,4,0,0,0,0x7a5634);}   // one board, 1 long (scaled per pose): wood plank, steel strip, concrete slab
+function boardGeo(g){return g===2?boxGeo(1,10,6,0,0,0,0x9c9a93):g===1?boxGeo(1,9,2.6,0,0,0,0x7b858c):boxGeo(1,9,2.2,0,0,0,0xffffff);}   // grade 0: a scrap strip, coloured per board (SCRAP_BOARD)   // one board, 1 long (scaled per pose): wood plank, steel strip, concrete slab
 function rng(seed){let s=seed;return()=>(s=(s*16807)%2147483647)/2147483647;}
+const SCRAP_BOARD=[0x6f7477,0x5e4128,0x6a3b33,0x5e3a24,0x3d4b58,0x7a6640,0x5f6467,0x6b4a2c,0x4a5540],SCRAP_PAINT=[0x6a3b33,0x3d4b58,0x4a5540,0x8a8676,0x7a6640,0x55524c,0x4f4656],SCRAP_RUST=[0x5e3a24,0x4f3220,0x6a4128],SCRAP_TIN=[0x6f7477,0x5f6467,0x7d8285,0x686a66];   // faded, grimy: mostly galvanised tin
+function scrapWall(parts,w,h,d,r,bare){   // salvaged sheets on a pipe frame: corrugated tin, painted panels, a car door, a road sign, pallet slats; ragged top, rust, bolts
+  if(!bare){for(const sd of [-1,1])parts.push(boxGeo(7,h+3,7,sd*(w/2-3.5),(h+3)/2,0,0x4a4f53),boxGeo(8.4,3,8.4,sd*(w/2-3.5),h*.4,0,SCRAP_RUST[1]));   // pipe posts
+    for(const y of [h*.2,h*.78])parts.push(boxGeo(w-6,4,3,0,y,-d*.32,0x3a3d40));   // angle-iron rails behind
+    parts.push(boxGeo(Math.hypot(w*.9,h*.6),3,3,0,h*.45,-d*.36,0x4a4f53,0,Math.atan2(h*.6,w*.9)*(r()<.5?1:-1)));}   // a pipe brace
+  let x=-w/2+(bare?0:4);const x1=w/2-(bare?0:4);
+  while(x<x1-3){const pw=Math.min(x1-x,16+r()*30),cx=x+pw/2,t=r(),top=h*(.88+r()*.1),z=(r()-.5)*d*.25,tilt=(r()-.5)*.05;
+    if(t<.5){const c=new THREE.Color(r()<.8?SCRAP_TIN[(r()*4)|0]:SCRAP_PAINT[(r()*SCRAP_PAINT.length)|0]),dk=c.clone().multiplyScalar(.72).getHex(),n=Math.max(3,Math.round(pw/3.2));   // corrugated tin: ribs in two shades
+      for(let i=0;i<n;i++)parts.push(boxGeo(pw/n+.2,top-4,1.2,x+pw/n*(i+.5),(top-4)/2+3,z+(i%2?.7:-.7),i%2?c.getHex():dk,0,tilt));
+      if(r()<.6){const rh=8+r()*22;parts.push(boxGeo(pw*.7,rh,1.6,cx+(r()-.5)*pw*.2,4+r()*(top-rh-8)+rh/2,z+1.2,SCRAP_RUST[(r()*3)|0],0,tilt));}}
+    else if(t<.68){const c=SCRAP_PAINT[(r()*SCRAP_PAINT.length)|0],sp=r()<.5;   // painted sheet, sometimes two stacked
+      const hh=sp?top*(.4+r()*.2):top-4;parts.push(boxGeo(pw,hh,1.6,cx,3+hh/2,z,c,0,tilt));
+      if(sp)parts.push(boxGeo(pw*(.85+r()*.2),top-hh-6,1.6,cx+(r()-.5)*4,hh+5+(top-hh-6)/2,z+1.4,SCRAP_PAINT[(r()*SCRAP_PAINT.length)|0],0,-tilt));
+      parts.push(boxGeo(pw*.4,6+r()*10,1.8,cx+(r()-.5)*pw*.4,8+r()*(top-24),z+.3,SCRAP_RUST[(r()*3)|0]));}
+    else if(t<.78&&pw>24){const c=SCRAP_PAINT[(r()*SCRAP_PAINT.length)|0];   // a car door: panel, dark window, handle, mirror stub
+      parts.push(boxGeo(pw,top*.62,3,cx,3+top*.31,z,c),boxGeo(pw*.78,top*.28,2.2,cx-pw*.06,top*.62+3+top*.14,z,0x1c2226),boxGeo(pw*.9,2,3.4,cx,top*.62+3,z,0x2a2a2a));
+      parts.push(boxGeo(7,2,2,cx+pw*.25,top*.45,z+2.2,0x9aa0a3),boxGeo(pw,top-top*.9,2,cx,top-((top-top*.9)/2),z,c));}
+    else if(t<.86){const sign=[[0x8f7a2e,0x1a1a1a],[0x8a8676,0x5e2420],[0x34485e,0x9a978a],[0x2f4a36,0x9a978a]][(r()*4)|0];   // a road sign bolted on, plywood behind it
+      parts.push(boxGeo(pw,top-4,1.4,cx,(top-4)/2+3,z-1,0x8c6a44,0,tilt));
+      const sz=Math.min(pw*.9,30),sy=top*(.35+r()*.35);parts.push(boxGeo(sz,sz*.7,1,cx,sy,z+.7,sign[0],0,tilt+(r()-.5)*.3),boxGeo(sz*.8,sz*.12,1.2,cx,sy,z+1,sign[1],0,tilt+(r()-.5)*.3));}
+    else{const n=Math.max(2,Math.round(pw/9));   // pallet slats, mismatched
+      for(let i=0;i<n;i++){const sh=top-4-r()*10;parts.push(boxGeo(pw/n-1.4,sh,2,x+pw/n*(i+.5),3+sh/2,z,[0x7a5634,0x6b4a2c,0x84603a,0x8c7a5a][(r()*4)|0],0,(r()-.5)*.04));}
+      parts.push(boxGeo(pw,6,2.4,cx,top*.3,z+1.6,0x5e4128),boxGeo(pw,6,2.4,cx,top*.75,z+1.6,0x5e4128));}
+    for(const yy of [8,top-6])for(const xx of [x+2.5,x+pw-2.5])parts.push(boxGeo(1.8,1.8,1.6,xx,yy,z+1.4,0x2a2a2a));   // bolts at the corners
+    parts.push(boxGeo(pw,6+r()*8,2.2,cx,6,z+.4,0x2e2a26));   // mud splashed up the foot
+    x+=pw-2;}   // panels overlap a little
+  if(!bare)for(let i=0;i<Math.round(w/24);i++)parts.push(boxGeo(1.4,10+r()*10,1.4,-w/2+10+r()*(w-20),h+3,(r()-.5)*4,0x4f3220,0,(r()-.5)*.5));   // rebar ends sticking up
+}
 function model(kind,grade=0){   // original plank-and-post pieces, vertex coloured, base at y=0, length along x; grade 1 sheet metal, 2 concrete
   const P=PIECES[kind],r=rng(kind.length*7919+11+grade*31),parts=[],{w,h,d}=P,wood=[0x7a5634,0x6b4a2c,0x84603a,0x5e4128,0x73512f];
   const steel=[0x7b858c,0x6a737a,0x87908f,0x5d666c],rust=[0x7a4a2c,0x6b3f26],conc=[0x9c9a93,0x8f8d86,0xa6a39b,0x87857e];
@@ -72,18 +100,19 @@ function model(kind,grade=0){   // original plank-and-post pieces, vertex colour
         parts.push(boxGeo(x1-x0-1.2,bh-1.2,d,(x0+x1)/2,j*bh+bh/2,0,conc[(i+j+(r()*2|0))%4]));}}   // block courses, offset joints
     parts.push(boxGeo(w,6,d+3,0,h-3,0,0x7d7b75),boxGeo(w-2,1.2,d+.4,0,1.2,0,0x5c5a55));   // cap and footing line
   }else if(kind==='barricade'){   // the frame only: two posts and a sill; its boards are their own instances (BOARDS), torn off and put back one by one
-    const post=[0x46301d,0x34383b,conc[1]][grade],pw=[8,7,11][grade];
+    const post=[0x555a5e,0x34383b,conc[1]][grade],pw=[8,7,11][grade];   // scrap: steel pipe posts with rust collars
+    if(grade===0)for(const sd of [-1,1])parts.push(boxGeo(pw+1.4,5,pw+1.4,sd*(w/2-pw/2-1),h*.7,0,0x6b3f26),boxGeo(pw+2,3,pw+2,sd*(w/2-pw/2-1),2,0,0x2a2a2a));
     for(const s of [-1,1])parts.push(boxGeo(pw,h+4,pw+(grade===2?3:0),s*(w/2-pw/2-1),(h+4)/2,0,post));
-    parts.push(boxGeo(w,3,d-4,0,1.5,0,[0x3c2a19,0x2c3033,0x7d7b75][grade]));
-  }else if(kind==='wall'||kind==='half'){
-    const n=Math.round(w/21),pw=w/n;
-    for(let i=0;i<n;i++){const ph=h-r()*7;parts.push(boxGeo(pw-1.4,ph,d*.62,-w/2+pw*(i+.5),ph/2,0,wood[i%5],0,(r()-.5)*.02));}
-    for(const y of [h*.22,h*.74])for(const s of [-1,1])parts.push(boxGeo(w-6,10,3,0,y,s*(d*.31+1.5),0x4f3822));   // battens both sides
-    for(const s of [-1,1])parts.push(boxGeo(8,h+3,d,s*(w/2-4),(h+3)/2,0,0x46301d));   // end posts
-    parts.push(boxGeo(w*.98,6,2.5,0,h*.48,d*.31+3.2,0x5a4026,0,Math.atan2(h*.5,w)*.9));   // a diagonal brace in front
-  }else if(kind==='floor'){
-    const n=8,pd=d/n;for(let i=0;i<n;i++)parts.push(boxGeo(w-r()*3,h-1,pd-1,0,(h-1)/2,-d/2+pd*(i+.5),wood[i%5]));
-    for(const s of [-1,0,1])parts.push(boxGeo(6,1.2,d-4,s*(w/2-8),h-.4,0,0x3c3a37));   // nail strips
+    parts.push(boxGeo(w,3,d-4,0,1.5,0,[0x3a3d40,0x2c3033,0x7d7b75][grade]));
+  }else if(kind==='wall'||kind==='half'){scrapWall(parts,w,h,d,r);   // scrap: a patchwork of salvaged sheets on a pipe frame
+  }else if(kind==='floor'){   // scrap decking: tread plate, a pallet, sheets of mixed paint laid over angle-iron joists
+    for(const s of [-1,0,1])parts.push(boxGeo(w-2,h-3,4,0,(h-3)/2,s*(d/2-6),0x3a3d40));
+    let z=-d/2;while(z<d/2-4){const pd=Math.min(d/2-z,18+r()*26),t=r(),c=t<.4?0x6f7477:t<.6?0x5e4128:SCRAP_PAINT[(r()*SCRAP_PAINT.length)|0];
+      parts.push(boxGeo(w-r()*6,2.2,pd-1.2,(r()-.5)*3,h-1.1+(r()-.5)*.6,z+pd/2,c,(r()-.5)*.03));
+      if(t<.4)for(let i=0;i<6;i++)parts.push(boxGeo(5,.5,1.4,-w/2+10+i*(w-20)/5,h+.2,z+pd/2+(i%2?3:-3),0x7d8285,i%2?.6:-.6));   // tread plate bumps
+      else if(r()<.5)parts.push(boxGeo(8,.6,8,(r()-.5)*(w-20),h+.1,z+pd/2,SCRAP_RUST[(r()*3)|0]));   // a rust patch
+      z+=pd;}
+    for(const x of [-w/2+4,w/2-4])for(const zz of [-d/2+4,d/2-4])parts.push(boxGeo(2.2,1,2.2,x,h+.3,zz,0x2a2a2a));   // bolts
   }else if(kind==='mount'){   // a gun board on two legs: pegboard face, two hooks, a price plate
     for(const sd of [-1,1])parts.push(boxGeo(6,h,8,sd*(w/2-3),h/2,0,0x34383b));
     parts.push(boxGeo(w-10,42,3,0,h-26,0,0x5a4026),boxGeo(w-4,4,5,0,h-3,0,0x46301d),boxGeo(w-4,4,5,0,h-49,0,0x46301d));
@@ -105,11 +134,12 @@ function model(kind,grade=0){   // original plank-and-post pieces, vertex colour
     parts.push(boxGeo(w,h*.55,d,0,h*.275,0,0x3b3550),boxGeo(w-10,h*.32,d-10,0,h*.55+h*.16,0,0x4a4366),boxGeo(w-20,8,6,0,h*.55-6,d/2+2,0x111111));
     for(const x of [-18,0,18])parts.push(boxGeo(10,10,d-6,x,h*.87+5,0,0x6b6480));
     parts.push(boxGeo(w+2,5,d+2,0,2.5,0,0x222222),boxGeo(w-6,4,1.2,0,h*.4,d/2+.6,0xc9a227),boxGeo(10,22,1.2,-w/2+10,h*.25,d/2+.6,0x8a2be2));
-  }else if(kind==='gate'){   // a plank gate on a frame: Z brace, iron straps, a handle; it swings on its left post
-    for(const sd of [-1,1])parts.push(boxGeo(9,h+4,d,sd*(w/2-4.5),(h+4)/2,0,0x3b2a1a));
-    const n=6,pw=(w-18)/n;for(let i=0;i<n;i++)parts.push(boxGeo(pw-1.2,h-14,d*.5,-w/2+9+pw*(i+.5),(h-14)/2+8,0,wood[(i+2)%5]));
-    for(const y of [h*.2,h*.8])parts.push(boxGeo(w-18,9,d*.5+3,0,y,0,0x4f3822),boxGeo(w-20,3,d*.5+3.6,0,y,0,0x2f2f2f));
-    parts.push(boxGeo(Math.hypot(w-24,h*.6),8,d*.5+2.4,0,h/2,0,0x5a4026,0,Math.atan2(h*.6,w-24)),boxGeo(4,8,4,w/2-20,h*.5,d*.4,0x2a2a2a));
+  }else if(kind==='gate'){   // a scrap gate: pipe frame, patchwork sheets, chain-link top, a handle; it swings on its left post
+    for(const sd of [-1,1])parts.push(boxGeo(8,h+4,8,sd*(w/2-4),(h+4)/2,0,0x4a4f53));
+    for(const y of [6,h*.62,h-4])parts.push(boxGeo(w-16,4,4,0,y,0,0x3a3d40));
+    const sub=[];scrapWall(sub,w-18,h*.6,d*.6,r,true);for(const g of sub){g.translate(0,3,0);parts.push(g);}
+    for(let i=0;i<10;i++)parts.push(boxGeo(1,h*.36,1,-w/2+12+i*(w-24)/9,h*.81,0,0x8d9498,0,i%2?.5:-.5));   // chain-link, crossed
+    parts.push(boxGeo(Math.hypot(w-24,h*.55),4,4,0,h*.33,-d*.3,0x4a4f53,0,Math.atan2(h*.55,w-24)),boxGeo(4,8,4,w/2-20,h*.5,d*.4,0x2a2a2a));
   }else if(kind==='spikes'){   // a board with yellow edges and three rows of steel spikes
     parts.push(boxGeo(w,3,d,0,1.5,0,0x3a3631),boxGeo(w,1.4,4,0,3.4,-d/2+2,0xd6b23a),boxGeo(w,1.4,4,0,3.4,d/2-2,0xd6b23a));
     for(let i=0;i<14;i++)for(const z of [-8,0,8])parts.push(boxGeo(1.8,10,1.8,-w/2+5+i*(w-10)/13+(z?2:0),7,z,0x9aa2a6,0,(r()-.5)*.5));
@@ -153,7 +183,7 @@ export function installBuilding(api,S,ctx){
     meshes[k]=im;free[k]=[...Array(im.count).keys()].reverse();root.add(im);
   }
   const boardMesh=[0,1,2].map(g=>{const im=new THREE.InstancedMesh(boardGeo(g),mat,meshes['barricade'+(g||'')].count*BOARDS),c=new THREE.Color();   // board i of barricade slot n: instance n*BOARDS+i
-    im.frustumCulled=false;im.castShadow=im.receiveShadow=true;im.userData.noMerge=true;for(let i=0;i<im.count;i++){im.setMatrixAt(i,zero);im.setColorAt(i,c.setScalar(BOARD_TONE[i%BOARDS]));}root.add(im);return im;});
+    im.frustumCulled=false;im.castShadow=im.receiveShadow=true;im.userData.noMerge=true;for(let i=0;i<im.count;i++){im.setMatrixAt(i,zero);im.setColorAt(i,g?c.setScalar(BOARD_TONE[i%BOARDS]):c.setHex(SCRAP_BOARD[(i*7+((i/BOARDS)|0)*3)%SCRAP_BOARD.length]));}root.add(im);return im;});
   // the ghost (one mesh, geometry swapped per piece; colour by validity) and the build radius ring: made now, hidden
   const ghostMat=new THREE.MeshBasicMaterial({color:0x7cff4a,transparent:true,opacity:.38,depthWrite:false});
   const ghost=new THREE.Mesh(geos.wall,ghostMat);ghost.visible=false;ghost.renderOrder=5;root.add(ghost);
