@@ -103,8 +103,14 @@ def vcol(c, y):
     if not GRIME[0]: return c
     k = .7 + .3 * min(1, max(0, y / 2.4)); return (c[0] * k, c[1] * k, c[2] * k)
 
+REL = {'brick': (.5, .33, .27), 'wood': (.56, .41, .26), 'shingle': (.54, .46, .43)}   # (2026-12-13) these images already carry the colour: a tint is read against the material's mean tint (linear), so a brick-red tint no longer reddens red bricks to near black
+def rel(mat, c):
+    r = REL.get(mat) if '--proc-tex' not in ARGS else None
+    return c if r is None else tuple(min(1, v / q) for v, q in zip(c, r))
+
 def poly(mat, pts, color=WHITE, xf=I, hint=None, normals=None, uvs=None, uvoff=(0, 0)):
     """A convex polygon (local points, any winding: `hint` = an outward direction picks the front side)."""
+    color = rel(mat, color)
     W = [xf.p(p) for p in pts]
     n = (0.0, 0.0, 0.0)
     for i in range(len(W)):

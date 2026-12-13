@@ -259,7 +259,7 @@ def load_image(p, n, m=None):   # n wide, m (default n) high
     m = m or n
     raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(p), '-vf', f'scale={n}:{m}:flags=lanczos', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], check=True, capture_output=True).stdout
     return np.frombuffer(raw, np.uint8).reshape(m, n, 3).astype(float) / 255
-GEN_GAIN = {'asphalt': 1.9, 'dirt': 1.1}   # brighter than the procedural texture's mean (the generated asphalt came out at x.28: near black)
+GEN_GAIN = {'asphalt': 1.9, 'dirt': 1.1, 'brick': 1.6, 'wood': 1.3, 'shingle': 2.4, 'rust': 1.5}   # brighter than the procedural texture's mean (the generated asphalt came out at x.28: near black; brick, wood, shingle, rust 2026-12-13: their colour is in the image AND a vertex tint, so they came out at 1/5 to 1/10 of plaster)
 SEAM_FIX = {'tin'}   # checked by eye (2x2 tiling): only tin has a real seam; the measure misfires on grids (tiles, paving, boards)
 ATLAS = {'winat': (1024, 768), 'doorat': (1024, 384)}   # picture sheets (prep.sh): used as they are, no colour match, seams or normal map
 def winat(): a = np.empty((768, 1024, 3)); a[:] = (.12, .14, .16); return a   # procedural stand-ins (--proc-tex, or no images)
@@ -285,10 +285,31 @@ def generated(name, n=1024):
     lin_i, lin_r = img ** 2.2, np.clip(ref, 0, 1) ** 2.2
     k = lin_r.reshape(-1, 3).mean(0) / (lin_i.reshape(-1, 3).mean(0) + 1e-6) * GEN_GAIN.get(name, 1)
     rgb = np.clip(lin_i * k[None, None, :], 0, 1) ** (1 / 2.2)
-    lum = img @ np.array([.3, .59, .11]); hp = lum - blur(blur(lum, n // 48), n // 48)
-    h = hp / (hp.std() + 1e-6) * .06
-    print(f'  generated {name}: seams {seams[0]:.2f}/{seams[1]:.2f}, colour x{k.round(2).tolist()}')
-    return (rgb, normal_map(h, GEN_NS.get(name, 2) * n / 512)) if isinstance(proc, tuple) else rgb
+    if not isinstance(proc, tuple): return rgb
+    h = gen_height(name, img, n)
+    cav = np.clip(blur(blur(h, n // 96), n // 96) - h, 0, None); cav = np.clip(cav / (np.percentile(cav, 99) + 1e-6), 0, 1)
+    ao = 1 - CAVITY.get(name, .35) * cav; rgb = np.clip(rgb * (ao / ao.mean())[..., None], 0, 1)   # crevices darker, the mean kept
+    print(f'  generated {name}: seams {seams[0]:.2f}/{seams[1]:.2f}, colour x{k.round(2).tolist()}, cavity {CAVITY.get(name, .35)}')
+    return rgb, normal_map(h, GEN_NS.get(name, 2) * n / 512)
+
+def gen_height(name, img, n):
+    """Height from the image (2026-12-13): a mid band (bricks, boards, slabs) plus a fine band (grain, pores), each scaled to its spread.
+    Brick uses chroma, since its mortar is lighter than the bricks; lap siding gets each board's taper (thick at its lower edge)."""
+    lum = img @ np.array([.3, .59, .11])
+    base = img.max(-1) - img.min(-1) if name == 'brick' else lum
+    mid = base - blur(blur(base, n // 48), n // 48); fine = base - blur(base, max(1, n // 256))
+    h = mid / (mid.std() + 1e-6) * .06 + fine / (fine.std() + 1e-6) * .018 * GEN_FINE.get(name, 1)
+    if name in LAP:   # boards: the dark rows are the lap shadows; height climbs from each one down to the next
+        row = lum.mean(1); row = row - blur(row[:, None], n // 24, 0)[:, 0]; seams = [i for i in range(n) if row[i] == min(row[(i + d) % n] for d in range(-n // 40, n // 40 + 1)) and row[i] < -.02]
+        if len(seams) > 1:
+            t = np.zeros(n)
+            for a, b in zip(seams, seams[1:] + [seams[0] + n]): y = np.arange(a, b); t[y % n] = (y - a) / (b - a)   # 0 just under a shadow line, 1 at the next one
+            h = h + LAP[name] * t[:, None]
+    return h
+GEN_FINE = {'concrete': 1.6, 'plaster': 1.6, 'asphalt': 1.8, 'paving': 1.4, 'tin': .5, 'siding': .8}   # grain share by material
+LAP = {'siding': .5}   # taper height of a lap board (in h units: the mid band's spread is .06)
+CAVITY = {'brick': .55, 'siding': .45, 'paving': .5, 'concrete': .35, 'shingle': .5, 'wood': .45, 'tin': .3, 'tiles': .45, 'plaster': .3,
+          'asphalt': .3, 'rust': .4, 'gravel': .5, 'dirt': .3, 'grass': .25}   # how much the crevices darken
 
 # ---- road decals (RGBA sheet, 4 x 4 cells of 256 px, drawn alpha-masked on the asphalt) ------------------------------
 ROADFX = ['snake0', 'snake1', 'snakenet0', 'snakenet1', 'crack0', 'crack1', 'gator', 'pothole',
