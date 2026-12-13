@@ -168,7 +168,7 @@ export function setupFallowAmbience(api, look, { fires = [] } = {}) {
 
   const state = () => ({ on: st.built && ctx?.state === 'running', off, open: +st.open.toFixed(2), gust: +wind.gust.toFixed(2), night: +(look.nightK ?? 0).toFixed(2), hush: +st.hush.toFixed(2),
     lamp: st.lamp ? +st.lamp.k.toFixed(3) : 0, fire: st.fire ? +st.fire.k.toFixed(3) : 0, played: { ...st.played }, last: st.last, due: Object.fromEntries(Object.entries(st.due).map(([k, v]) => [k, +v.toFixed(1)])) });
-  const out = { wind, state, play, levels: L, nodes: () => N, set: (k, v) => { if (k in L) L[k] = v; return L[k]; } };
+  const out = { wind, open: () => st.open, state, play, levels: L, nodes: () => N, set: (k, v) => { if (k in L) L[k] = v; return L[k]; } };
   (globalThis.kino ??= {}).fallowAmbience = out;
   return out;
 }

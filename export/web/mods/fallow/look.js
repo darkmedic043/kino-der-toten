@@ -44,7 +44,7 @@ const LAMP_RGB = 0xffc27a, POOL = 4;
 
 export function setupFallowLook(api) {
   const { scene, world, session, host, camera, renderer } = api, K = window.kino ??= {};
-  const report = {}, out = { report, force: null, sun: null, baked: null, owns: true, glow: .04, inDay: .2, nightK: 0, lampOn: 0, u: .7, d: 0, lamps: [] };   // inDay: the rooms' extra bounce light by day (on top of skyFloor .72)   // glow: the shelter Core's green light (shelter.js), set by the darkness each frame
+  const report = {}, out = { report, force: null, sun: null, baked: null, owns: true, glow: .04, inDay: .2, nightK: 0, lampOn: 0, u: .7, d: 0, lamps: [], wx: { cover: 0, dim: 0, fog: 0, flash: 0 } };   // wx: weather.js (cloud cover 0..1, dim: how much of the sun the clouds take, fog: extra fog, flash: lightning)   // inDay: the rooms' extra bounce light by day (on top of skyFloor .72)   // glow: the shelter Core's green light (shelter.js), set by the darkness each frame
   K.fallowLook = out; K.mapLook = out;   // (shelter.js leaves the scene lights, sky and fog to a map look that owns them)
   const kids = scene.children;
   const ambient = kids.find(o => o.isAmbientLight), hemi = kids.find(o => o.isHemisphereLight);
@@ -70,11 +70,12 @@ export function setupFallowLook(api) {
   // ---- the sky -------------------------------------------------------------------------------------------------
   const U = { sunDir: { value: new THREE.Vector3(0, 1, 0) }, moonDir: { value: new THREE.Vector3(0, 1, 0) }, zen: { value: new THREE.Color() }, hor: { value: new THREE.Color() },
     glow: { value: new THREE.Color() }, cLit: { value: new THREE.Color() }, cDark: { value: new THREE.Color() }, sunCol: { value: new THREE.Color() },
-    sunI: { value: 1 }, moonI: { value: 0 }, stars: { value: 0 }, time: { value: 0 }, cover: { value: .5 } };
+    sunI: { value: 1 }, moonI: { value: 0 }, stars: { value: 0 }, time: { value: 0 }, cover: { value: .5 }, deck: { value: 0 } };
+  out.skyU = U;   // glass.js reflects this sky
   const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false, uniforms: U,
     vertexShader: 'varying vec3 vDir;\nvoid main(){ vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }',
-    fragmentShader: `uniform vec3 sunDir, moonDir, zen, hor, glow, cLit, cDark, sunCol; uniform float sunI, moonI, stars, time, cover; varying vec3 vDir;
+    fragmentShader: `uniform vec3 sunDir, moonDir, zen, hor, glow, cLit, cDark, sunCol; uniform float sunI, moonI, stars, time, cover, deck; varying vec3 vDir;
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -95,6 +96,10 @@ void main(){
     float side = fbm(p + sunDir.xz * 0.35) - n;   // brighter where the cloud thins towards the sun
     vec3 cc = mix(cDark, cLit, clamp(0.55 - side * 2.5, 0.0, 1.0)) + glow * pow(cs, 6.0) * 0.5 * (1.0 - k * 0.5);
     c = mix(c, cc, k * 0.88); }
+  // overcast: a soft low cloud deck over everything, broad shapes only (a hard threshold of the fbm streaks when stretched to the horizon)
+  if (deck > 0.0) { vec2 q = d.xz / (max(y, 0.0) + 0.35) * 0.55 + vec2(time * 0.004, time * 0.0017);
+    float m = fbm(q); vec3 dc = mix(cDark, cLit, clamp(0.25 + 0.6 * m, 0.0, 1.0));
+    c = mix(c, mix(hor, dc, smoothstep(-0.04, 0.3, y)), deck * smoothstep(-0.08, 0.02, y)); }
   // the sun and the moon in front of the clouds' thin parts
   c += sunCol * sunI * (smoothstep(0.99955, 0.99972, cs) * 12.0 + pow(cs, 1400.0) * 2.0) * smoothstep(-0.02, 0.02, y);
   c += vec3(0.78, 0.85, 1.0) * moonI * (smoothstep(0.99968, 0.99978, cm) * 2.6 + pow(cm, 500.0) * 0.3 + pow(cm, 24.0) * 0.05) * smoothstep(-0.02, 0.02, y);
@@ -152,6 +157,7 @@ void main(){
   const tc = new THREE.Color(), tc2 = new THREE.Color();
   const mix3 = (arr, w, n, o) => o.copy(arr[0]).lerp(arr[1], w).lerp(arr[2], n);
   const hex3 = (arr, i, w, n, o) => o.setHex(arr[0][i]).lerp(tc2.setHex(arr[1][i]), w).lerp(tc2.setHex(arr[2][i]), n);
+  const greyOut = (c, k) => { if (k > 0) { const l = c.r * .2126 + c.g * .7152 + c.b * .0722; c.r += (l - c.r) * k; c.g += (l - c.g) * k; c.b += (l - c.b) * k; } return c; };
   const num3 = (arr, i, w, n) => (arr[0][i] * (1 - w) + arr[1][i] * w) * (1 - n) + arr[2][i] * n;
   let base = null, gradeT = 0, lastG = '', poolT = 0;
   const fog0 = scene.fog?.density ?? 0;
@@ -166,20 +172,25 @@ void main(){
     out.nightK = nightK; out.lampOn = lampOn; out.u = u; out.d = d;   // read by ambience.js and atmo.js
     if (out.baked) out.baked.uniforms.mvIndoor.value.set(1, .95, .88).multiplyScalar(.72 + out.inDay * (1 - nightK));   // daylight through the windows: the rooms (no lamps by day) were darker at noon than at night
     // the lights
+    const wx = out.wx, dim = wx.dim, fl = wx.flash, grey = .6 * dim;
     if (key) { if (onMoon) { key.color.copy(MOON); key.intensity = MOON_I * moonK; } else { key.color.copy(SUN_HI).lerp(SUN_LOW, warm); key.intensity = KEY_I * dayI * (1 - nightK); }
-      if (!out.sun) key.position.copy(dir); }
-    if (fill) { fill.color.setHex(0x7d97bd); fill.intensity = FILL_I * (1 - nightK); }
-    if (ambient) { hex3(AMB, 0, w, nightK, ambient.color); ambient.intensity = num3(AMB, 1, w, nightK); }
-    if (hemi) { hex3(HEMI, 0, w, nightK, hemi.color); hex3(HEMI, 1, w, nightK, hemi.groundColor); hemi.intensity = num3(HEMI, 2, w, nightK); }
+      key.intensity *= 1 - .9 * dim; if (!out.sun) key.position.copy(dir); }   // under cloud the sun (and the moon) all but go
+    if (fill) { fill.color.setHex(0x7d97bd); fill.intensity = FILL_I * (1 - nightK) * (1 + .8 * dim); }
+    if (ambient) { hex3(AMB, 0, w, nightK, ambient.color); greyOut(ambient.color, grey); ambient.intensity = num3(AMB, 1, w, nightK) * (1 + .3 * dim * (1 - nightK)) + 1.4 * fl; }   // overcast: flat, grey, a little more sky light
+    if (hemi) { hex3(HEMI, 0, w, nightK, hemi.color); hex3(HEMI, 1, w, nightK, hemi.groundColor); greyOut(hemi.color, grey); hemi.intensity = num3(HEMI, 2, w, nightK) * (1 + .35 * dim * (1 - nightK)) + 3 * fl; }
     // the sky
     U.sunDir.value.copy(sunDir); U.moonDir.value.copy(moonDir); U.time.value = session.time ?? performance.now() / 1000;
     mix3(ZEN, w, nightK, U.zen.value); mix3(HOR, w, nightK, U.hor.value);
     U.glow.value.copy(GLOW[0]).lerp(GLOW[1], warm).multiplyScalar((1 - nightK) * smooth((se + .2) / .25));
     U.cLit.value.copy(CLOUD[0][0]).lerp(CLOUD[1][0], w).lerp(CLOUD[2][0], nightK); U.cDark.value.copy(CLOUD[0][1]).lerp(CLOUD[1][1], w).lerp(CLOUD[2][1], nightK);
-    U.sunCol.value.copy(SUN_HI).lerp(SUN_LOW, warm); U.sunI.value = 1 - nightK; U.moonI.value = moonK; U.stars.value = moonK;
+    U.sunCol.value.copy(SUN_HI).lerp(SUN_LOW, warm); U.sunI.value = (1 - nightK) * (1 - dim); U.moonI.value = moonK * (1 - dim); U.stars.value = moonK * (1 - wx.cover);
+    if (dim > 0 || fl > 0) { const dk = 1 - .5 * dim; greyOut(U.zen.value, .8 * dim).multiplyScalar(dk); greyOut(U.hor.value, .7 * dim).multiplyScalar(1 - .3 * dim); U.glow.value.multiplyScalar(1 - dim);
+      U.cLit.value.multiplyScalar(1 - .5 * dim); U.cDark.value.multiplyScalar(1 - .55 * dim);
+      if (fl > 0) { U.zen.value.addScalar(.5 * fl); U.hor.value.addScalar(.6 * fl); U.cLit.value.addScalar(1.6 * fl); U.cDark.value.addScalar(1.1 * fl); } }
+    U.cover.value = .5 - .3 * wx.cover; U.deck.value = .95 * Math.min(1, Math.max(0, (wx.cover - .45) / .5));   // heavy cover: the broken clouds fade into a smooth deck
     tc.copy(U.hor.value).multiplyScalar(.92);
     if (scene.background?.isColor) scene.background.copy(tc);
-    if (scene.fog) { scene.fog.color.copy(tc); if ('density' in scene.fog) scene.fog.density = fog0 * (1 + .5 * nightK); }
+    if (scene.fog) { scene.fog.color.copy(tc); if ('density' in scene.fog) scene.fog.density = fog0 * (1 + .5 * nightK) * (1 + wx.fog); }
     // the lamps: bulbs and the accents on the nearest ones
     bulbMat.color.setScalar(lampOn * 6 + .15 * (1 - lampOn));
     if ((poolT -= dt) <= 0) { poolT = .25; const p = camera.position;
@@ -194,7 +205,8 @@ void main(){
       for (const k of Object.keys(GRADE[0])) { const a = GRADE[0][k], b = GRADE[1][k] ?? a, c = GRADE[2][k] ?? b;
         g[k] = Array.isArray(a) ? a.map((x, i) => (x * (1 - w) + b[i] * w) * (1 - nightK) + c[i] * nightK) : (a * (1 - w) + b * w) * (1 - nightK) + c * nightK; }
       if (GRADE[2].shadowTint) { const s0 = base.shadowTint ?? [1, 1, 1]; g.shadowTint = s0.map((x, i) => x + (GRADE[2].shadowTint[i] - x) * nightK); }
-      g.exposure *= base.exposure ?? 1;
+      g.exposure *= (base.exposure ?? 1) * (1 + .08 * wx.dim); g.saturation *= 1 - .3 * wx.dim; g.vibrance *= 1 - .5 * wx.dim; g.contrast *= 1 - .07 * wx.dim; g.warmth -= .03 * wx.dim;
+      g.hazeDensity *= 1 + wx.fog; g.hazeStart /= 1 + .5 * wx.fog; g.haze = g.haze.map((x, i) => x + (U.hor.value.toArray()[i] * .25 - x) * Math.min(1, wx.fog * .4));   // the weather
       const set = film ? g : { exposure: g.exposure, haze: g.haze, hazeDensity: g.hazeDensity, hazeStart: g.hazeStart };
       const sig = JSON.stringify(set); if (sig !== lastG) { lastG = sig; K.post.set(set); } }
   });
