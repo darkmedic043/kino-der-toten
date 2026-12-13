@@ -33,17 +33,29 @@ export const PIECES={
   heavy:{label:'Heavy turret',w:64,h:74,d:64,cost:{scrap:35,parts:28,fuel:4},hp:2600,block:true,fix:true,power:true,tab:2},
   flood:{label:'Floodlight',w:40,h:150,d:40,cost:{scrap:16,parts:10,fuel:1},hp:1000,block:true,fix:true,power:true,tab:2},   // lights a cone at night; zombies in it take more damage (defences.js)
   gen:{label:'Generator',w:72,h:56,d:44,cost:{scrap:25,parts:15,fuel:2},hp:2000,block:true,fix:true,tab:2},   // burns 1 Fuel from the stores each dusk
+  // the lived-in town (2026-12-13, extras.js): more to climb, burn, ring and run
+  sandbags:{label:'Sandbags',w:128,h:44,d:28,cost:{scrap:8},hp:1800,block:true},   // chest high and tough: hop it, shoot over it
+  stairs:{label:'Scrap stairs',w:64,h:128,d:128,cost:{scrap:6},hp:900,block:true,shape:'stairs'},   // eight steps up to a wall's top (and a roof: a Floor on walls); they climb toward the back (-z)
+  tower:{label:'Watchtower',w:96,h:190,d:96,cost:{scrap:30,parts:8},hp:2200,block:true,fix:true,shape:'tower'},   // a platform on four legs with a real ladder (+z): high ground, +25% damage from up there
+  barrel:{label:'Fire barrel',w:28,h:40,d:28,cost:{scrap:4,fuel:1},hp:700,block:true,fix:true,tab:2},   // burns at night: zombies within 70 take fire damage
+  bell:{label:'Alarm bell',w:40,h:120,d:40,cost:{scrap:12,parts:4},hp:1500,block:true,fix:true,tab:2},   // ring it at night: zombies near it go for the bell for 12 s (60 s rest)
+  press:{label:'Scrap press',w:64,h:64,d:44,cost:{scrap:18,parts:4},hp:1500,block:true,fix:true,tab:3},   // each dawn: 10 Scrap from the stores into 4 Parts; by day, crank it by hand (5 into 2, once a minute)
+  still:{label:'Fuel still',w:56,h:88,d:44,cost:{scrap:20,parts:10},hp:1500,block:true,fix:true,tab:3},   // each dawn: 1 Fuel; a running Generator nearby makes it 2
 };
 for(const k of ['mount','perk','box','pap','mixer'])PIECES[k].tab=1;
-export const TABS=['Structures','Shop','Defences'];
+export const TABS=['Structures','Shop','Defences','Workshop'];
 export const TURRET_Y={turret:38,twin:44,heavy:52};   // the turning head's pivot height (defences.js)
-export const FIX_LIMIT={mount:[0,2,4,6,8],perk:[0,0,2,4,6],box:[0,0,1,1,1],pap:[0,0,0,0,1],mixer:[0,0,0,1,1],flood:[0,0,0,2,4],turret:[0,0,2,3,4],twin:[0,0,0,2,3],heavy:[0,0,0,0,2],gen:[0,0,0,1,2]};   // per Core tier (index = tier)
+export const FIX_LIMIT={mount:[0,2,4,6,8],perk:[0,0,2,4,6],box:[0,0,1,1,1],pap:[0,0,0,0,1],mixer:[0,0,0,1,1],flood:[0,0,0,2,4],turret:[0,0,2,3,4],twin:[0,0,0,2,3],heavy:[0,0,0,0,2],gen:[0,0,0,1,2],tower:[0,0,1,2,3],barrel:[0,2,4,6,8],bell:[0,0,1,2,2],press:[0,0,1,1,2],still:[0,0,0,1,2]};   // per Core tier (index = tier)
 export const TIERS=[null,   // the Core's level: projects at the terminal (tiers.js) raise it
-  {name:'Camp',radius:600,limit:40,core:2500,unlocks:['2 Weapon Mounts (Common, Uncommon guns)']},
-  {name:'Outpost',cost:{scrap:60,parts:10},radius:900,limit:70,core:3500,unlocks:['Sheet metal: upgrade walls and barricades with Parts (1.8x health)','4 Weapon Mounts (+ Rare), 2 Perk Machines, the Mystery Box','Gates, Spike strips, 2 Light turrets','The MEDIC kit (SHELTER app)']},
-  {name:'Stronghold',cost:{scrap:120,parts:30,fuel:5},radius:1200,limit:100,core:5000,unlocks:['Ammo Crates also refill grenades','Repairs restore 40% instead of 25%','6 Weapon Mounts (+ Epic), 4 Perk Machines, the Perk Mixer','A Generator (1 Fuel a night) powering Electric fences and 2 Twin turrets','The RADIO supply drop (SHELTER app)','2 Floodlights (powered): zombies in their light take 20% more damage','Stack walls two high (Climbers can\'t get over)']},
-  {name:'Fortress',cost:{scrap:200,parts:60,fuel:15},radius:1500,limit:140,core:7000,unlocks:['Concrete: upgrade sheet metal with Scrap and Parts (3x health)','8 Weapon Mounts (+ Legendary), 6 Perk Machines, Pack-a-Punch','2 Heavy turrets, a second Generator, 4 Light and 3 Twin turrets','4 Floodlights','Stack walls three high']},
+  {name:'Camp',radius:600,limit:40,core:2500,unlocks:['2 Weapon Mounts (Common, Uncommon guns)','Sandbags, Scrap stairs, roofs (a Floor on walls), 2 Fire barrels']},
+  {name:'Outpost',cost:{scrap:60,parts:10},radius:900,limit:70,core:3500,unlocks:['Sheet metal: upgrade walls and barricades with Parts (1.8x health)','4 Weapon Mounts (+ Rare), 2 Perk Machines, the Mystery Box','Gates, Spike strips, 2 Light turrets','The MEDIC kit (SHELTER app)','A Watchtower, the Alarm bell, a Scrap press, 4 Fire barrels']},
+  {name:'Stronghold',cost:{scrap:120,parts:30,fuel:5},radius:1200,limit:100,core:5000,unlocks:['Ammo Crates also refill grenades','Repairs restore 40% instead of 25%','6 Weapon Mounts (+ Epic), 4 Perk Machines, the Perk Mixer','A Generator (1 Fuel a night) powering Electric fences and 2 Twin turrets','The RADIO supply drop (SHELTER app)','2 Floodlights (powered): zombies in their light take 20% more damage','Stack walls two high (Climbers can\'t get over)','2 Watchtowers, a Fuel still, a second Alarm bell, 6 Fire barrels']},
+  {name:'Fortress',cost:{scrap:200,parts:60,fuel:15},radius:1500,limit:140,core:7000,unlocks:['Concrete: upgrade sheet metal with Scrap and Parts (3x health)','8 Weapon Mounts (+ Legendary), 6 Perk Machines, Pack-a-Punch','2 Heavy turrets, a second Generator, 4 Light and 3 Twin turrets','4 Floodlights','Stack walls three high','3 Watchtowers, a second Scrap press and Fuel still, 8 Fire barrels']},
 ];
+export const SHAPES={   // pieces that collide as several boxes, not their whole box: [w,h,d,x,y,z] in the piece's own frame (extras.js)
+  stairs:Array.from({length:8},(_,i)=>[64,16*(i+1),16,0,8*(i+1),64-16*i-8]),
+  tower:[...[-1,1].flatMap(sx=>[-1,1].map(sz=>[8,154,8,sx*42,77,sz*42])),[96,6,96,0,151,0],[96,36,4,0,172,-46],[4,36,96,-46,172,0],[4,36,96,46,172,0],[30,36,4,-33,172,46],[30,36,4,33,172,46]],
+};
 export const GRADES=[{name:'Scrap',hp:1},{name:'Sheet metal',hp:1.8,tier:2},{name:'Concrete',hp:3,tier:4}];   // upgrade in place (the use key on a whole piece)
 const GRADED={wall:'wall',half:'half wall',barricade:'barricade'};
 export const pieceLabel=p=>p.grade?`${GRADES[p.grade].name} ${GRADED[p.kind]}`:PIECES[p.kind].label;
@@ -162,6 +174,52 @@ function model(kind,grade=0){   // original plank-and-post pieces, vertex colour
     parts.push(boxGeo(w*.5,14,d*.8,-w*.18,42,0,0xc79430),boxGeo(5,22,5,w*.3,40,-d*.2,0x2f2f2f),boxGeo(7,4,7,w*.3,52,-d*.2,0x1f1f1f));
     parts.push(boxGeo(14,10,1.2,w*.28,22,d*.3+.6,0x1c1c1c),boxGeo(3,3,1.6,w*.24,24,d*.3+1,0x7cff4a),boxGeo(3,3,1.6,w*.32,24,d*.3+1,0xff4a3a));
     for(const sd of [-1,1])parts.push(boxGeo(w+4,4,4,0,2,sd*(d/2-2),0x3a3a3a));
+  }else if(kind==='sandbags'){   // four courses of bags, staggered, two deep; a tin sheet leaned on the back
+    const sb=[0x8a7a58,0x7d6e4e,0x938560,0x6f6446,0x857655];
+    for(let l=0;l<4;l++){const n=l===3?4:5,bw=(w-(l%2?16:6))/n;for(let i=0;i<n;i++)for(const zz of l===3?[0]:[-7,7]){const x=-w/2+(l%2?8:3)+bw*(i+.5);parts.push(boxGeo(bw-1.5,11.5,l===3?14:13,x+(r()-.5)*2,5.5+l*11,zz+(r()-.5)*1.5,sb[(r()*sb.length)|0],(r()-.5)*.12,(r()-.5)*.05));}}
+    parts.push(boxGeo(40,34,1.4,w*.25,18,-15,SCRAP_TIN[1],(r()-.5)*.2,.08),boxGeo(30,3,1.6,-w*.3,40,-12,SCRAP_RUST[0],0,.1));
+  }else if(kind==='stairs'){   // eight steps of stacked crates and pallets, tread plate with yellow nosing, a pipe rail; they rise toward -z
+    const fill=[0x5e4128,0x6f7477,0x4a5540,0x6b4a2c,0x5f6467,0x6a3b33,0x7a6640,0x3d4b58];
+    for(let i=0;i<8;i++){const top=16*(i+1),zc=d/2-16*i-8;
+      parts.push(boxGeo(w-6,top-3,15,0,(top-3)/2,zc,fill[i]),boxGeo(w-2,3,16,0,top-1.5,zc,0x6f7477),boxGeo(w-2,1.6,2.6,0,top-.6,zc+7,0xc9a23a));
+      if(i%2)parts.push(boxGeo(w-4,2,1.2,0,top*.5,zc+7.8,0x2e2a26));}   // a crate seam
+    for(const sd of [-1,1])parts.push(boxGeo(Math.hypot(128,128),3,3,sd*(w/2-2),16+36+64,0,0x4a4f53,Math.PI/2,Math.PI/4));   // the rails, 36 above the step line
+    for(const [zz,yy] of [[d/2-4,16],[-d/2+4,128]])for(const sd of [-1,1])parts.push(boxGeo(3.4,40,3.4,sd*(w/2-2),yy+20,zz,0x4a4f53));
+  }else if(kind==='tower'){   // four pipe legs braced with angle iron, a tread-plate deck at 154 with a tin skirt and rails, a ladder on +z (the gap in the rail)
+    const deck=154;
+    for(const sx of [-1,1])for(const sz of [-1,1])parts.push(boxGeo(7,deck,7,sx*42,deck/2,sz*42,0x4a4f53),boxGeo(12,6,12,sx*42,3,sz*42,0x3a3d40));
+    for(const y of [40,100])for(const sd of [-1,1]){parts.push(boxGeo(Math.hypot(84,60),3,3,0,y,sd*42,0x3a3d40,0,sd*Math.atan2(60,84)),boxGeo(Math.hypot(84,60),3,3,sd*42,y,0,0x3a3d40,Math.PI/2,-sd*Math.atan2(60,84)));}
+    parts.push(boxGeo(w,6,d,0,deck-3,0,0x6f7477),boxGeo(w-8,4,6,0,deck-8,-20,0x3a3d40),boxGeo(w-8,4,6,0,deck-8,20,0x3a3d40));
+    for(const sx of [-1,1])for(const sz of [-1,1])parts.push(boxGeo(4,38,4,sx*46,deck+19,sz*46,0x4a4f53));
+    const skirt=(len,x,z,ry,c)=>parts.push(boxGeo(len,22,2,x,deck+11,z,c,ry),boxGeo(len,3,3,x,deck+36,z,0x4a4f53,ry));
+    skirt(w,0,-46,0,SCRAP_TIN[0]);skirt(d,-46,0,Math.PI/2,SCRAP_PAINT[1]);skirt(d,46,0,Math.PI/2,SCRAP_TIN[2]);skirt(30,-33,46,0,SCRAP_PAINT[0]);skirt(30,33,46,0,SCRAP_TIN[3]);
+    for(const sd of [-1,1])parts.push(boxGeo(3,h,3,sd*13,h/2,51,0x5f6467));   // the ladder
+    for(let y=12;y<deck+30;y+=14)parts.push(boxGeo(26,2.4,2.4,0,y,51,0x6f7477));
+    parts.push(boxGeo(26,12,1.2,0,deck+16,47.2,0xc9a23a),boxGeo(18,3,1.4,0,deck+16,47.6,0x2a2a2a));   // a yellow plate at the hatch
+  }else if(kind==='barrel'){   // a rusty oil drum with punched air holes and a grate on top; the fire is extras.js's own instanced mesh
+    for(const ry of [0,Math.PI/4])parts.push(boxGeo(23,36,23,0,18,0,ry?0x5e3a24:0x4f3220,ry));
+    for(const y of [10,26])for(const ry of [0,Math.PI/4])parts.push(boxGeo(24.6,2.2,24.6,0,y,0,0x3a2418,ry));
+    for(let i=0;i<6;i++){const a=i*Math.PI/3;parts.push(boxGeo(4,4,1.5,Math.sin(a)*11.6,6,Math.cos(a)*11.6,0x140e0a,a));}
+    parts.push(boxGeo(24,1.5,1.5,0,37,-6,0x2a2a2a),boxGeo(24,1.5,1.5,0,37,6,0x2a2a2a),boxGeo(20,3,20,0,34,0,0x241812));
+  }else if(kind==='bell'){   // a bronze bell in a pipe frame, a rope to pull, a yellow ALARM plate
+    for(const sd of [-1,1])parts.push(boxGeo(6,h,6,sd*16,h/2,0,0x4a4f53),boxGeo(14,6,20,sd*16,3,0,0x3a3d40));
+    parts.push(boxGeo(42,6,8,0,h-3,0,0x3a3d40),boxGeo(4,6,4,0,h-9,0,0x2a2a2a));
+    for(const [s2,y] of [[10,106],[15,99],[20,91],[24,84],[27,79]])parts.push(boxGeo(s2,8,s2,0,y,0,0x8a6a2c),boxGeo(s2*.8,8,s2*.8,0,y,0,0x9c7a36,Math.PI/4));
+    parts.push(boxGeo(3,12,3,0,72,0,0x3a2a14),boxGeo(1.6,40,1.6,0,52,0,0x9a8a6a),boxGeo(5,6,5,0,32,0,0x6a5a3a));
+    parts.push(boxGeo(26,12,1,0,48,4,0xc9a23a),boxGeo(20,3,1.2,0,48,4.4,0x2a2a2a));
+  }else if(kind==='press'){   // a hand screw press: a steel frame, a big wheel on top, a crushed block of scrap under the plate, a crate of parts beside it
+    parts.push(boxGeo(w,8,d,0,4,0,0x3a3d40));for(const sd of [-1,1])parts.push(boxGeo(8,62,10,sd*26,35,0,0x4a4f53));
+    parts.push(boxGeo(w,10,14,0,61,0,0x3a3d40),boxGeo(6,26,6,0,46,0,0x8a8f96),boxGeo(40,6,30,0,32,0,0x5f6467));
+    for(const ry of [0,Math.PI/2])parts.push(boxGeo(34,3,3,0,68,0,0x6a3b33,ry));parts.push(boxGeo(6,6,6,0,68,0,0x2a2a2a));
+    for(let i=0;i<5;i++)parts.push(boxGeo(30-i*2,3.2,24-i,(r()-.5)*3,9.6+i*3.2,(r()-.5)*2,[...SCRAP_PAINT,...SCRAP_TIN][(r()*11)|0],(r()-.5)*.3));
+    parts.push(boxGeo(16,12,14,-w/2+2,6,d/2-4,0x4a5540),boxGeo(12,3,10,-w/2+2,13,d/2-4,0x8a8f96));
+  }else if(kind==='still'){   // a copper boiler on a firebox, a column and a gooseneck into a cooling barrel, a red jerrycan
+    parts.push(boxGeo(34,14,34,-10,7,0,0x2a2a2a),boxGeo(10,8,1.4,-10,7,17.2,0x120c08));
+    for(const ry of [0,Math.PI/4])parts.push(boxGeo(26,30,26,-10,29,0,0xa0623a,ry));
+    parts.push(boxGeo(16,6,16,-10,47,0,0x8a5230),boxGeo(5,36,5,-10,66,0,0xa0623a),boxGeo(30,4.5,4.5,3,84,0,0xa0623a),boxGeo(4.5,30,4.5,17,70,0,0xa0623a));
+    for(const ry of [0,Math.PI/4])parts.push(boxGeo(18,38,18,17,19,0,0x4a5540,ry));
+    for(const y of [8,30])parts.push(boxGeo(19.4,2,19.4,17,y,0,0x2a2a2a));
+    parts.push(boxGeo(10,16,6,4,8,d/2-4,0x8a2a20),boxGeo(3,3,2,6,17,d/2-4,0x2a2a2a));
   }else{   // ammo crate: an olive box with a yellow band and two cans on the lid
     parts.push(boxGeo(44,24,28,0,12,0,0x3d4a2c),boxGeo(46,4,30,0,26,0,0x2e3822),boxGeo(10,8,28.6,0,15,0,0xd6b23a));
     parts.push(boxGeo(13,9,9,-10,32.5,0,0x4b5320),boxGeo(13,9,9,10,32.5,0,0x4b5320),boxGeo(5,2,2,-10,38,0,0x2a2a2a),boxGeo(5,2,2,10,38,0,0x2a2a2a));
@@ -197,13 +255,15 @@ export function installBuilding(api,S,ctx){
   const inFoot=(p,x,z)=>x>=p.box.min.x&&x<=p.box.max.x&&z>=p.box.min.z&&z<=p.box.max.z;
   function heightAt(x,z,from,kind){   // the map's ground or the top of one of our floors (or, for a wall, of a wall to stack on), under (x, z), from a height down
     const h=levelRay(new THREE.Vector3(x,from,z),DOWN,from-ctx.ground+400);let y=h?h.point.y:null;const st=STACK.has(kind);
-    for(const p of S.pieces)if((p.kind==='floor'||st&&STACK.has(p.kind))&&x>=p.box.min.x&&x<=p.box.max.x&&z>=p.box.min.z&&z<=p.box.max.z&&p.box.max.y<=from&&(y==null||p.box.max.y>y))y=p.box.max.y;
+    for(const p of S.pieces)if((p.kind==='floor'||(st||kind==='floor')&&STACK.has(p.kind))&&x>=p.box.min.x&&x<=p.box.max.x&&z>=p.box.min.z&&z<=p.box.max.z&&p.box.max.y<=from&&(y==null||p.box.max.y>y))y=p.box.max.y;
     return y;
   }
   const supportOf=(kind,x,y,z)=>STACK.has(kind)?S.pieces.find(p=>STACK.has(p.kind)&&Math.abs(p.box.max.y-y)<.5&&inFoot(p,x,z))??null:null;   // the wall a stacked wall stands on
   const restsOn=(q,p)=>Math.abs(q.box.min.y-p.box.max.y)<.5&&q.box.min.x<p.box.max.x-1&&q.box.max.x>p.box.min.x+1&&q.box.min.z<p.box.max.z-1&&q.box.max.z>p.box.min.z+1;
-  const above=p=>STACK.has(p.kind)?S.pieces.filter(q=>q!==p&&STACK.has(q.kind)&&restsOn(q,p)):[];   // what stands on a wall
-  function held(q,gone){   // both ends of a stacked wall still on a wall (gone: the piece taken away)
+  const above=p=>STACK.has(p.kind)?S.pieces.filter(q=>q!==p&&(STACK.has(q.kind)||q.kind==='floor'&&q.box.min.y>p.box.min.y+40)&&restsOn(q,p)):[];   // what stands on a wall: walls, and roofs (a Floor laid on walls)
+  function held(q,gone){   // both ends of a stacked wall still on a wall (gone: the piece taken away); a roof: two opposite corners still on walls
+    if(q.kind==='floor'){const e=(q.box.max.x-q.box.min.x)/2-3,y=q.box.min.y,on=(dx,dz)=>S.pieces.some(p=>p!==gone&&STACK.has(p.kind)&&Math.abs(p.box.max.y-y)<.5&&inFoot(p,q.x+dx*e,q.z+dz*e));
+      return on(-1,-1)&&on(1,1)||on(1,-1)&&on(-1,1);}
     const s=size(q.kind,q.rot),ax=s.x>=s.z,e=(ax?s.x:s.z)/2-3,y=q.box.min.y;
     return [-1,1].every(k=>{const x=q.x+(ax?k*e:0),z=q.z+(ax?0:k*e);return S.pieces.some(p=>p!==gone&&p!==q&&STACK.has(p.kind)&&Math.abs(p.box.max.y-y)<.5&&inFoot(p,x,z));});
   }
@@ -262,10 +322,14 @@ export function installBuilding(api,S,ctx){
     if(P.fix&&(out.why=fixWhy(kind,!!mv)))return out;
     if(!P.fix&&P.tier>S.tier){out.why=`Unlocks at ${TIERS[P.tier].name}`;return out;}
     // a point on a wall face: pull it back toward the player so the piece lands in front of the wall, not inside it
-    const back=point.clone().sub(o).setY(0);if(back.lengthSq()>1)point=point.clone().addScaledVector(back.normalize(),-Math.min(P.d,P.w)/2);
+    const onTop=kind==='floor'&&S.pieces.some(p=>STACK.has(p.kind)&&Math.abs(p.box.max.y-point.y)<3&&inFoot(p,point.x,point.z));   // aimed at a wall top: a roof goes where aimed
+    const back=point.clone().sub(o).setY(0);if(!onTop&&back.lengthSq()>1)point=point.clone().addScaledVector(back.normalize(),-Math.min(P.d,P.w)/2);
     if(loose){const f=looseAt(kind,rot,point.x,point.z,mv);out.x=f.x;out.z=f.z;out.loose=true;}   // Alt held: off the grid, caught by nearby pieces' edges
     else{out.x=corePos.x+snap(point.x-corePos.x);out.z=corePos.z+snap(point.z-corePos.z);}
-    const y=heightAt(out.x,out.z,point.y+70,kind);if(y==null){out.why='No ground here';return out;}
+    if(onTop&&!loose){const h=PIECES.floor.w/2,away=point.clone().sub(o).setY(0),top=(x,z)=>S.pieces.some(p=>STACK.has(p.kind)&&Math.abs(p.box.max.y-point.y)<3&&inFoot(p,x,z)),fits=(x,z)=>[[-1,-1],[1,-1],[-1,1],[1,1]].every(([dx,dz])=>top(x+dx*(h-3),z+dz*(h-3)));
+      const c=[[0,0],[h,0],[-h,0],[0,h],[0,-h]].map(([dx,dz])=>({x:out.x+dx,z:out.z+dz,k:dx*away.x+dz*away.z})).sort((a,b)=>b.k-a.k).find(c=>fits(c.x,c.z));if(c){out.x=c.x;out.z=c.z;}}   // a roof: slide onto the room behind the wall aimed at
+    let y=heightAt(out.x,out.z,point.y+70,kind);if(y==null){out.why='No ground here';return out;}
+    if(kind==='floor'){const s0=size(kind,rot),cs=[[-1,-1],[1,-1],[-1,1],[1,1]].map(([dx,dz])=>heightAt(out.x+dx*(s0.x/2-3),out.z+dz*(s0.z/2-3),point.y+70,kind)??-Infinity),top=Math.min(...cs);if(top>y+40){y=top;out.roof=true;}}   // a roof: every corner on a wall top
     const sup=supportOf(kind,out.x,y,out.z);out.lv=sup?(sup.lv|0)+1:0;
     if(sup){if(rot%2!==sup.rot%2)rot=sup.rot;const n=STACK_LV[Math.min(S.tier,4)]|0;   // a stacked wall follows the wall under it
       if(out.lv>n){out.y=y;out.rot=rot;out.box=boxOf(kind,out.x,y,out.z,rot);out.why=n?`Walls stack ${n+1} high at ${tier().name}`:'Stacking walls unlocks at Stronghold';return out;}}
@@ -274,7 +338,7 @@ export function installBuilding(api,S,ctx){
     if(Math.hypot(out.x-corePos.x,out.z-corePos.z)>T.radius){out.why=`Outside the build radius (${T.name})`;return out;}
     const cx=Math.max(box.min.x,Math.min(corePos.x,box.max.x)),cz=Math.max(box.min.z,Math.min(corePos.z,box.max.z));
     if(Math.hypot(cx-corePos.x,cz-corePos.z)<CLEAR){out.why='Too close to the Core';return out;}
-    for(const [dx,dz] of [[-1,-1],[1,-1],[-1,1],[1,1]]){const hy=heightAt(out.x+dx*(s.x/2-3),out.z+dz*(s.z/2-3),y+40,kind);if(hy==null||Math.abs(hy-y)>(sup?.5:14)){out.why=sup?'Needs a wall under both ends':'Ground too uneven';return out;}}
+    for(const [dx,dz] of [[-1,-1],[1,-1],[-1,1],[1,1]]){const hy=heightAt(out.x+dx*(s.x/2-3),out.z+dz*(s.z/2-3),y+40,kind);if(hy==null||Math.abs(hy-y)>(sup?.5:14)){out.why=sup?'Needs a wall under both ends':out.roof===false||kind==='floor'&&point.y>y+60?'A roof needs walls under all four corners':'Ground too uneven';return out;}}
     const ax=s.x>=s.z,len=(ax?s.x:s.z)-4,dirV=ax?new THREE.Vector3(1,0,0):new THREE.Vector3(0,0,1),mine=S.pieces.filter(p=>p.dyn.enabled);
     for(const p of mine)p.dyn.enabled=false;   // the map only: our own pieces are the overlap test's (joints allowed)
     try{for(const hy of P.h>40?[18,Math.min(P.h-8,90)]:[Math.max(3,P.h-3)])for(const off of [-1,0,1]){
@@ -327,10 +391,14 @@ export function installBuilding(api,S,ctx){
       if(A.out){if(k<1)boardSet(p,A.j,k,A.side);else{if(A.j>=p.nb)boardHide(p,A.j);anims.splice(a,1);}}
       else{const e=1-k;boardSet(p,A.j,e*e,A.side);if(k>=1)anims.splice(a,1);}}
   }
+  function colGeo(kind,x,y,z,rot,box){   // the collider: the piece's box, or its SHAPES boxes turned and placed
+    const sh=SHAPES[PIECES[kind].shape];
+    if(!sh){const sz=box.getSize(new THREE.Vector3()),g=new THREE.BoxGeometry(sz.x,sz.y,sz.z);g.translate(...box.getCenter(new THREE.Vector3()).toArray());return g;}
+    const gs=sh.map(([w,h,d,bx,by,bz])=>{const g=new THREE.BoxGeometry(w,h,d);g.translate(bx,by,bz);g.rotateY(rot*Math.PI/2);g.translate(x,y,z);g.deleteAttribute('uv');return g;}),m=mergeGeometries(gs);for(const g of gs)g.dispose();return m;}
   function add(kind,x,y,z,rot,sel){
     const P=PIECES[kind],i=free[kind].pop();if(i==null)return null;
-    const box=boxOf(kind,x,y,z,rot),sz=box.getSize(new THREE.Vector3()),g=new THREE.BoxGeometry(sz.x,sz.y,sz.z);g.translate(...box.getCenter(new THREE.Vector3()).toArray());
-    const dyn={name:'shelter '+kind,collider:new CollisionWorld(g),box,enabled:true,window:true,shoot:true};   // window: the navmesh stays whole (zombies tear at it instead); shoot: bullets stop on it
+    const box=boxOf(kind,x,y,z,rot);
+    const dyn={name:'shelter '+kind,collider:new CollisionWorld(colGeo(kind,x,y,z,rot,box)),box,enabled:true,window:true,shoot:true};   // window: the navmesh stays whole (zombies tear at it instead); shoot: bullets stop on it
     world.dynamic.push(dyn);
     const p={kind,x,y,z,rot,i,grade:0,hp:P.hp,max:P.hp,box,dyn,id:++uid};p.lv=((supportOf(kind,x,y,z)?.lv)??-1)+1;S.pieces.push(p);
     if(P.fix){p.sel=sel??(P.pick?S.fx?.choice(kind):null)??null;S.fx?.placed?.(p);}
@@ -338,8 +406,7 @@ export function installBuilding(api,S,ctx){
   }
   function move(p,x,y,z,rot){   // a piece to a new spot: its box, collider and instance (fixtures: the gun on a mount, the turret head follow p)
     Object.assign(p,{x,y,z,rot});p.box=boxOf(p.kind,x,y,z,rot);if(p.open){p.open=false;}
-    const sz=p.box.getSize(new THREE.Vector3()),g=new THREE.BoxGeometry(sz.x,sz.y,sz.z);g.translate(...p.box.getCenter(new THREE.Vector3()).toArray());
-    p.dyn.collider=new CollisionWorld(g);p.dyn.box=p.box;p.dyn.enabled=!p.off;setMatrix(p);shade(p);if(PIECES[p.kind].fix)S.fx?.moved?.(p);return p;}
+    p.dyn.collider=new CollisionWorld(colGeo(p.kind,x,y,z,rot,p.box));p.dyn.box=p.box;p.dyn.enabled=!p.off;setMatrix(p);shade(p);if(PIECES[p.kind].fix)S.fx?.moved?.(p);return p;}
   let uid=0,brokeToast=-99,boardAt=-9;
   function remove(p,why){
     const k=S.pieces.indexOf(p);if(k<0)return;S.pieces.splice(k,1);p.hp=0;

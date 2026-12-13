@@ -37,6 +37,7 @@ export function installCoop(api,S,ctx){
   host.on('shelterRetune',({p,to,t})=>{if(S.client&&p?.id>0)op({a:'retune',id:p.id,to,t});});
   host.on('shelterProject',({need})=>{if(S.client)op({a:'proj',need});});
   host.on('shelterGather',({i,hits})=>{if(S.client&&i>=0)op({a:'pile',i,hits});});
+  host.on('shelterBell',({p})=>{if(S.client&&p?.id>0)op({a:'bell',id:p.id});});   // extras.js: the host's zombies answer the bell
   host.on('shelterRadio',({called,landed})=>{if(called)op({a:'call'});if(landed&&!S.client&&net())send('all',{a:'radio'});});
   host.on('shelterEnd',({won,why})=>{if(net()&&!S.client)send('all',{a:'end',won,why});});
   const cn=S.callNight;S.callNight=()=>{const r=cn();if(r===true)op({a:'night'});return r;};   // the dusk falls here at once; the host's clock follows
@@ -121,6 +122,7 @@ export function installCoop(api,S,ctx){
       case 'core':S.coreHp=Math.min(S.coreMax,S.coreHp+(+m.n||0));break;
       case 'proj':{const T=TIERS[(S.tier|0)+1];if(!S.project&&T)S.project={tier:S.tier+1,name:T.name,t:0,need:m.need||60,paused:false};break;}
       case 'night':S.callNight?.();break;
+      case 'bell':if(p)S.ext?.ring?.(p);break;
       case 'call':if(!S.radio){S.radio=true;S.radioDay=S.day;}break;
       case 'wave':ctx.roles?.wave?.(true);break;
       case 'place':if([m.x,m.y,m.z].every(Number.isFinite))S.place?.place?.(m.x,m.y,m.z);break;

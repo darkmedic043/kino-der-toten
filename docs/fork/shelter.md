@@ -18,6 +18,7 @@ Build order (refining the map added as step 3 on 2026-12-11, user's request): 1 
 | `export/web/mods/shelter/specials.js` | Step 7: special night zombies (Breaker, Climber, Spitter) and the boss nights' Wrecker or the map's own boss (`installSpecials`, `S.spec`, `S.boss`) |
 | `export/web/mods/shelter/night.js` | Heavy nights: the night's horde size, spawn pace, alive cap, runners, surges, dusk siren (`installNight`, `S.horde`) |
 | `export/web/mods/shelter/site.js` | Step 8: Shelter on custom maps not built for it: an automatic Core and terminal spot (`shelterSite`, its checks in `siteTools`) and doors that cost Scrap (`scrapDoors`) |
+| `export/web/mods/shelter/extras.js` | More to build (2026-12-13): Watchtower ladders and high ground, Fire barrels, the Alarm bell, the Scrap press and Fuel still (`installExtras`, `S.ext`, `S.high`) |
 | `export/web/mods/shelter/terminal.js` | SHELTER OS, the Core's terminal page with seven apps (`installShelterTerminal`, `kino.shelter.page`) |
 | `export/web/mods/shelter/place.js` | Step 8: the team moves the Core in the first minute of day 1 on those maps (`installPlacement`, `K.shelter.place`) |
 | `.tools/build_fallow_map.py`, `.tools/fallow_textures.py` | Step 3: Fallow Crossing's Blender build and its procedural textures |
@@ -224,6 +225,25 @@ Shelter rides on the multiplayer mod's room (`kino.coop`): the host runs the zom
 - Every special killed puts 2 Parts in the stores. `S.spec.stats` counts spawns, kills, spits, climbs, slams, bosses and caches.
 - **Co-op**: the snapshot carries `sp` (`[[id,type]]`, the boss as `[id,'boss',max,final,name]`) when it changes and on a full snapshot; guests apply the look to the mirrored zombies. Spit, slam and the boss toasts go as `spfx`.
 - Measured (2026-12-11, `scratch/shelter/play10.js`): night 1 rolled none, night 6 rolled 2 Breakers and 3 Climbers in a run; against a box of 16 walls a Breaker did 693 to the walls in the time a normal zombie did 297; a Breaker's Core hit 50 against 25; a Climber went over a wall and stood inside 4.1 s later; a Spitter 577 from a turret hit it after 1.4 s (1107 / 1200); the Wrecker had 30× a zombie's health alone, the bar showed, the clock held, its first slam came 4.5 s in and took a wall from 1400 to 1010; killing it gave 25 Parts and 40 Scrap; programs 153 throughout, renderer peak 1.15 GB.
+
+## More to build (2026-12-13)
+
+New pieces in `build.js` `PIECES` (models in `model()`, collision shapes in `SHAPES`), behaviour in `extras.js`. The Build menu has a fourth tab, **Workshop**.
+
+| Piece | Cost | Tier | What it does |
+|---|---|---|---|
+| Sandbags | 8 Scrap | Camp | A low, tough cover wall (1800 hp, 44 high). |
+| Scrap stairs | 6 Scrap | Camp | Eight crate steps up to 128 (a wall's height), rising toward the piece's -z. Collision is eight step boxes, so the player walks up. |
+| Roof | a Floor (5 Scrap) | Camp | A Floor aimed at a wall top slides onto the room behind that wall when all four corners rest on wall tops (`check`: `onTop`, no pull-back toward the player). It counts as resting on those walls: it falls when two opposite corners lose their walls (`held`). |
+| Watchtower | 30 Scrap, 8 Parts | Outpost (1 / 2 / 3) | A deck at 154 with rails and a ladder on its +z face (`createLadderVolume`, added to `player.ladders` while the tower stands). |
+| Fire barrel | 4 Scrap, 1 Fuel | Camp (2 / 4 / 6 / 8) | Burns at night: zombies within 70 take 1.5% of their max health + 7.5 every 0.25 s (host only, turret-style, not the player's kill). Flames are one InstancedMesh of 8 made at load (additive, zero scale when out). |
+| Alarm bell | 12 Scrap, 4 Parts | Outpost (1 / 1 / 2) | Night only, rests 60 s: rings 4 times and for 12 s pulls zombies within 1400 to the bell (`S.decoy`, read first by shelter.js's target). Guests send op `bell`. |
+| Scrap press | 18 Scrap, 4 Parts | Outpost (1 / 1 / 2) | At dawn turns 10 Scrap into 4 Parts; by day a crank turns 5 Scrap into 2 Parts once a minute. |
+| Fuel still | 20 Scrap, 10 Parts | Stronghold (1 / 2) | 1 Fuel each dawn, 2 with a running Generator within 400. |
+
+- **High ground** (`S.high`): a Watchtower deck (and the vantage points to come) is a Box3; a player standing on one does 25% more damage (`beforeEnemyDamage`; turrets, remote damage and the Shelter's own causes are left out). A toast says so, once per 20 s.
+- These are fixtures (`fix:true`, `FIX_LIMIT` per tier): `fixtures.js` hands `placed/removed/moved/prompt/use` for these kinds to `S.ext`.
+- Measured (2026-12-13, `scratch/extras/play.js`, Fallow light copy, renderer peak 1.88 GB): the tower climb reached the deck (feet 154, high ground on), the stairs reached the roof (136), roof check ok on a 4-wall room, crank -5/+2, dawn +4 Parts +2 Fuel, a zombie at the barrel 422 → 379 hp in 1 s, the bell drew 5 zombies from 328 to 112 mean distance in 5 s.
 
 ## Step 8: other maps (2026-12-11, first part)
 

@@ -125,13 +125,13 @@ export function installFixtures(api,S,ctx){
     choiceLabel:kind=>label(kind,choice(kind)),
     next(kind){if(!options[kind])return;idx[kind]++;const c=choice(kind);if(c)toast(`${kind==='perk'?'Perk':'Gun'}: ${label(kind,c)}`,1.2);},
     none:kind=>kind==='perk'?'Every perk already has a machine':'No kit gun of a rarity this tier allows',
-    placed(p){
+    placed(p){if(S.ext?.has(p.kind)){S.ext.placed(p);host.emit('shelterFixture',{kind:p.kind,sel:p.sel});return;}   // extras.js: towers, barrels, bells, presses, stills
       if(p.kind==='perk'&&p.sel)p.col=new THREE.Color(perkInfo[p.sel]?.color??'#ffffff').lerp(new THREE.Color(1,1,1),.15);
       if(p.kind==='mount'&&p.sel)p.col=new THREE.Color(rarCol(p.sel)).lerp(new THREE.Color(1,1,1),.35);
       if(p.kind==='mount')hang(p);if(p.kind==='mixer')dressMixer(p);host.emit('shelterFixture',{kind:p.kind,sel:p.sel});
     },
-    removed(p){if(p.kind==='box')box.roll=null;if(p.kind==='mount'||p.kind==='mixer')unhang(p);offers.delete(p);},
-    moved(p){const h=hung.get(p);if(h){h.position.set(p.x,p.y,p.z);h.rotation.y=p.rot*Math.PI/2;h.updateMatrixWorld(true);h.traverse(c=>{if(c.isSkinnedMesh)c.computeBoundingSphere();});}if(p.kind==='box'&&box.roll)box.roll=null;host.emit('shelterFixture',{kind:p.kind,sel:p.sel,moved:true});},
+    removed(p){S.ext?.removed?.(p);if(p.kind==='box')box.roll=null;if(p.kind==='mount'||p.kind==='mixer')unhang(p);offers.delete(p);},
+    moved(p){S.ext?.moved?.(p);const h=hung.get(p);if(h){h.position.set(p.x,p.y,p.z);h.rotation.y=p.rot*Math.PI/2;h.updateMatrixWorld(true);h.traverse(c=>{if(c.isSkinnedMesh)c.computeBoundingSphere();});}if(p.kind==='box'&&box.roll)box.roll=null;host.emit('shelterFixture',{kind:p.kind,sel:p.sel,moved:true});},
     prompt,use,
     perkPrice:()=>({parts:PERK_BASE+PERK_STEP*session.perks.size}),
     kitInfo:()=>kit().map(id=>({id,name:name(id),rarity:config.rarities?.find(r=>r.id===rarity(id))?.name??rarity(id),col:rarCol(id)})),   // the SHELTER OS KIT app (terminal.js)
@@ -157,6 +157,7 @@ export function installFixtures(api,S,ctx){
   const ammoOf=(w,id)=>{const d=data.weapons[id];return w.upgraded?d.upgrade?.maxAmmo??d.maxAmmo:d.maxAmmo;};
 
   function prompt(p){
+    if(S.ext?.has(p.kind))return S.ext.prompt(p);
     if(p.kind==='mixer'){
       const o=offerOf(p);if(!o.length)return 'You hold every perk';const i=Math.min(slotOf(p),o.length-1);paintMix(p,o,i);
       return `Perk Mixer · ${perkInfo[o[i]]?.name??o[i]} (${i+1}/${o.length}) · ${fmtMats(mixPrice())}`;
@@ -185,6 +186,7 @@ export function installFixtures(api,S,ctx){
     return '';
   }
   function use(p){
+    if(S.ext?.has(p.kind))return S.ext.use(p);
     if(p.kind==='mixer'){
       const o=offerOf(p);if(!o.length)return false;const id=o[Math.min(slotOf(p),o.length-1)],c=mixPrice();if(!afford(c))return needs(c);
       if(!free(()=>shop.buyPerk(id)))return false;pay(c);offers.delete(p);host.emit('shelterShop',{kind:'mixer',id});return true;

@@ -716,3 +716,4 @@
 - 2026-12-13: Shelter HUD tidied (`shelter.js` paint + `roles.js` R.hud): one style sheet, header row with phase left and timer right (accent turns orange at dusk/night), labelled Core bar, resources + pack as a 4-column grid, roles as 3 even columns, a quiet key hint.
 - 2026-12-13: Shelter zombies go for the barricades first at night, then in through them (`build.js` `barrierFor`, wall slide; shelter.js target); measured: 0 wall hits while boards stood (shelter.md Building).
 - 2026-12-13: Shelter's base build grade is scrap instead of wood (`build.js` `scrapWall`: corrugated tin, painted sheets, car doors, signs, pallets on pipe frames; scrap floors, gate, barricade boards).
+- 2026-12-13: Shelter has more to build (`extras.js`, build.js): Sandbags, Scrap stairs, roofs (a Floor on wall tops), Watchtowers with ladders and a high-ground damage bonus, Fire barrels, the Alarm bell, a Workshop tab with the Scrap press and Fuel still (shelter.md More to build).
