@@ -217,21 +217,44 @@ export function installShelter(api,O){
 
   // ---- HUD: DAY n · time, or NIGHT n of N · left, and the Core's health ---------------------------------------
   const hud=document.createElement('div');hud.id='shelter-hud';
-  hud.style.cssText='position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:20;pointer-events:none;min-width:230px;padding:6px 12px 7px;background:rgba(8,10,12,.62);border:1px solid rgba(124,255,74,.4);font:600 11px/1.3 inherit;letter-spacing:2px;color:#e9e4da;text-align:center;text-transform:uppercase';
-  document.body.append(hud);
+  const css=document.createElement('style');css.textContent=`#shelter-hud{--acc:#7cff4a;position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:20;pointer-events:none;width:310px;box-sizing:border-box;padding:7px 12px 8px;background:rgba(8,10,12,.66);border:1px solid rgba(255,255,255,.1);border-top:2px solid var(--acc);font:600 10px/1.3 inherit;letter-spacing:1px;color:#e9e4da;text-transform:uppercase;font-variant-numeric:tabular-nums}
+#shelter-hud.night{--acc:#ff7a5c}
+#shelter-hud .row{display:flex;align-items:center;gap:8px}
+#shelter-hud .top{justify-content:space-between;align-items:baseline;white-space:nowrap}
+#shelter-hud .tag{color:var(--acc);font-size:9px;letter-spacing:2px}
+#shelter-hud .time{font-size:14px;letter-spacing:1px}
+#shelter-hud .dim{color:#a9a296;font-size:9px}
+#shelter-hud .sub{justify-content:flex-end;margin-top:1px}
+#shelter-hud .core{margin-top:6px}
+#shelter-hud .bar{flex:1;height:4px;background:rgba(255,255,255,.12)}
+#shelter-hud .bar>i{display:block;height:100%}
+#shelter-hud .sec{margin-top:7px;padding-top:6px;border-top:1px solid rgba(255,255,255,.08)}
+#shelter-hud .grid{display:grid;gap:4px 8px}
+#shelter-hud .g4{grid-template-columns:repeat(4,1fr)}
+#shelter-hud .g3{grid-template-columns:repeat(3,1fr);margin-top:6px}
+#shelter-hud .cell b{display:block;font-size:13px;letter-spacing:0}
+#shelter-hud .cell b small{font-size:9px;color:#fff;opacity:.7}
+#shelter-hud .cell span{display:block;font-size:8px;letter-spacing:2px;color:#a9a296}
+#shelter-hud .role{font-size:8px;letter-spacing:1.5px}
+#shelter-hud .role .bar{height:2px;margin-top:2px}
+#shelter-hud .hint{margin-top:7px;font-size:8px;letter-spacing:2px;color:#8d877c;text-align:center}
+#shelter-hud .hint b{color:var(--acc)}`;
+  document.head.append(css);document.body.append(hud);
   function paint(){
     const night=session.phase==='fighting',hp=S.coreHp/S.coreMax,dusk=!night&&session.countdown<=DUSK;
+    hud.classList.toggle('night',night||dusk);
     const head=night?`NIGHT ${S.night}${goal?' / '+goal:''}`:`DAY ${S.day}`;
-    const sub=night?`${S.horde?.surging?'<span style="color:#ff4a3a">SURGE</span> · ':''}${Math.max(0,session.total-session.killed)} left · dawn in ${clock(Math.max(0,nightCap(S.night)-S.nightT))}`:dusk?`dusk · night in ${clock(session.countdown)}`:`night in ${clock(session.countdown)}`;
-    hud.innerHTML=`<div style="color:${night||dusk?'#ff7a5c':'#7cff4a'};font-size:9px;letter-spacing:3px">SHELTER · ${head}</div>`
-      +`<div style="font-size:12px;letter-spacing:1px;margin:2px 0 4px">${sub}</div>`
-      +`<div style="height:4px;background:rgba(255,255,255,.12)"><div style="height:100%;width:${(hp*100).toFixed(1)}%;background:${hp>.5?'#7cff4a':hp>.25?'#f3c03a':'#ff4a3a'}"></div></div>`
-      +`<div style="font-size:9px;margin-top:3px;color:#a9a296">CORE ${Math.ceil(S.coreHp)} / ${S.coreMax} · ${(TIERS[S.tier??1]?.name??'').toUpperCase()}</div>`
-      +(S.project?`<div style="font-size:9px;margin-top:2px;color:${S.project.paused?'#a9a296':'#f3c03a'}">BUILDING ${S.project.name.toUpperCase()} · ${S.project.paused?'PAUSED TILL DAY':Math.ceil(S.project.need-S.project.t)+' S'}</div>`:'')
-      +(S.mats?`<div style="display:flex;gap:10px;justify-content:center;font-size:10px;letter-spacing:1px;margin-top:4px;padding-top:4px;border-top:1px solid rgba(255,255,255,.1)">`
-        +[['SCRAP','scrap','#d8c49a'],['PARTS','parts','#9dff7a'],['FUEL','fuel','#ff8a5c']].map(([l,k,c])=>`<span style="color:${c}">${l} ${S.mats[k]}${S.pack[k]?`<span style="color:#fff;opacity:.75"> +${S.pack[k]}</span>`:''}</span>`).join('')
-        +`</div><div style="font-size:9px;color:#a9a296;margin-top:2px">PACK ${S.pack.scrap+S.pack.parts+S.pack.fuel} / ${S.packMax}</div>`:'')+(S.roles?.hud?.()??'')
-      +(S.dbg.build?.on?'':`<div style="font-size:9px;margin-top:4px;padding-top:3px;border-top:1px solid rgba(255,255,255,.1);color:#7cff4a">${buildKey()} BUILD · walls, gates, turrets${night?'':' · hold Alt: off the grid'}</div>`);   // always on screen: the user couldn't find build mode
+    const time=night?`dawn in ${clock(Math.max(0,nightCap(S.night)-S.nightT))}`:`night in ${clock(session.countdown)}`;
+    const sub=night?`${S.horde?.surging?'<span style="color:#ff4a3a">SURGE</span> · ':''}${Math.max(0,session.total-session.killed)} left`:'';
+    const cell=(n,l,c)=>`<div class="cell"><b style="color:${c}">${n}</b><span>${l}</span></div>`;
+    hud.innerHTML=`<div class="row top"><span class="tag">SHELTER · ${head}${dusk?' · DUSK':''}</span><span class="time">${time}</span></div>`
+      +(sub?`<div class="row sub dim">${sub}</div>`:'')
+      +`<div class="row core"><span class="dim">CORE</span><div class="bar"><i style="width:${(hp*100).toFixed(1)}%;background:${hp>.5?'#7cff4a':hp>.25?'#f3c03a':'#ff4a3a'}"></i></div><span class="dim">${Math.ceil(S.coreHp)} · ${(TIERS[S.tier??1]?.name??'').toUpperCase()}</span></div>`
+      +(S.project?`<div class="dim" style="margin-top:3px;color:${S.project.paused?'#a9a296':'#f3c03a'}">BUILDING ${S.project.name.toUpperCase()} · ${S.project.paused?'PAUSED TILL DAY':Math.ceil(S.project.need-S.project.t)+' S'}</div>`:'')
+      +(S.mats?`<div class="sec"><div class="grid g4">`
+        +[['SCRAP','scrap','#d8c49a'],['PARTS','parts','#9dff7a'],['FUEL','fuel','#ff8a5c']].map(([l,k,c])=>cell(`${S.mats[k]}${S.pack[k]?`<small> +${S.pack[k]}</small>`:''}`,l,c)).join('')
+        +cell(`${S.pack.scrap+S.pack.parts+S.pack.fuel}<small> / ${S.packMax}</small>`,'PACK','#e9e4da')+`</div>`+(S.roles?.hud?.()??'')+`</div>`:(S.roles?.hud?.()??''))
+      +(S.dbg.build?.on?'':`<div class="hint"><b>${buildKey()}</b> BUILD${night?'':' · HOLD <b>ALT</b> OFF THE GRID'}</div>`);   // always on screen: the user couldn't find build mode
   }
   const buildKey=()=>String(binds().build??'KeyB').replace(/^Key|^Digit/,'');
   host.on('warmHud',on=>{if(on)paint();});

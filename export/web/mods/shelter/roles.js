@@ -93,9 +93,9 @@ export function installRoles(api,S,ctx){
   host.on('warmHud',on=>{warm=!!on;markers();});
 
   // ---- the HUD rows (shelter.js paint) and the SHELTER app ---------------------------------------------------------------------
-  R.hud=()=>`<div style="display:flex;gap:8px;justify-content:center;font-size:8px;letter-spacing:1px;margin-top:4px">`+Object.entries(LINES).map(([k,L])=>{
+  R.hud=()=>`<div class="grid g3">`+Object.entries(LINES).map(([k,L])=>{   // styled by shelter.js's #shelter-hud sheet
     const lv=R.lv[k],top=lv>=cap(k),lo=lv?L.need[lv-1]:0,hi=L.need[lv],f=top?1:Math.min(1,(R.xp[k]-lo)/(hi-lo));
-    return `<span style="color:${L.col};min-width:56px">${L.short} ${lv}${top&&lv<3?' (cap)':''}<div style="height:2px;margin-top:1px;background:rgba(255,255,255,.12)"><div style="height:100%;width:${(f*100).toFixed(0)}%;background:${L.col}"></div></div></span>`;}).join('')+`</div>`;
+    return `<div class="role" style="color:${L.col}">${L.short} ${lv}${top&&lv<3?' · CAP':''}<div class="bar"><i style="width:${(f*100).toFixed(0)}%;background:${L.col}"></i></div></div>`;}).join('')+`</div>`;
   R.status=()=>Object.entries(LINES).map(([k,L])=>({line:k,name:L.name,lv:R.lv[k],xp:R.xp[k],next:R.lv[k]<cap(k)?L.need[R.lv[k]]:null,capped:cap(k)<3,perks:L.perks.slice(0,R.lv[k])}));
   const app=K.shelter?.app;if(app?.status){const st0=app.status;app.status=()=>({...st0(),roles:R.status()});}
 
