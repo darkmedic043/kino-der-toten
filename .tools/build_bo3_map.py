@@ -143,6 +143,12 @@ mat_sig = {}
 def material(key, name, color, normal, two_sided=False, overlay=False, fallback=None):
     if key in mat_index: return mat_index[key]
     m = {'name': name, 'pbrMetallicRoughness': {'metallicFactor': 0, 'roughnessFactor': .85}, 'doubleSided': two_sided}
+    # a few BO3 decals list their normal map as the colour (no _c image exported): drawn as a lilac-blue sheet
+    if color and re.search(r'_n_\d+\.webp$', color['uri']): color = None
+    # the undercroft's celestial carvings (the pyramid's sides, the walls' motifs): white with the design in the alpha,
+    # an overlay in BO3; opaque they were flat white panels. Flush with the wall, so named as a decal: custom-world gives
+    # decals a polygon offset and a draw order (without, they z-fight with the wall behind)
+    if color and color['alpha'] and re.search(r'celestial(?!.*stained)', name, re.I): overlay = True; name += '_decal'
     c = tex_ref(color); n = tex_ref(normal)
     if c is not None:
         m['pbrMetallicRoughness']['baseColorTexture'] = {'index': c}
@@ -426,16 +432,21 @@ else:
     tri = np.concatenate(solid); used, inv = np.unique(tri.ravel(), return_inverse=True)
     col_P.append(Pg[used].astype(np.float64)); col_T.append(inv.reshape(-1, 3)); n0 = len(used)
 for name, insts in by_model.items():
-    player_only = False
+    player_only, min_h = False, 0
     base_ = re.sub(r'_snow(?=_|$)', '', name)   # a snowy variant collides like the plain one (NO_COLLIDE's 'snow' is for snow piles)
     if GAME_MODELS or name in game_taken or (GAME_CLIP and re.search(r'stair', base_)): continue   # the game's clip ramps (or model collision) instead
     pp, tt = prop_geo.get(name, (None, None))
-    if name not in prop_geo or NO_COLLIDE.search(base_) or 'stair_step' in name: continue   # steps: ramps below
+    if BSP == 'zm_castle' and pp is not None and re.search(r'rubble_pile', base_):
+        # big rubble piles (2026-10-17 audit: scaled up to 150 high, walked through): their hull, player-only, only the
+        # instances at least 80 high (the small ones are the clutter that snagged you)
+        pp, tt = convex_hull(pp); player_only, min_h = True, 80
+    elif name not in prop_geo or NO_COLLIDE.search(base_) or 'stair_step' in name: continue   # steps: ramps below
     size = pp.max(0) - pp.min(0)
     if size.max() < 24 and 'sandbag' not in name: continue   # small stuff (sandbags pile up under the windows)
+    if player_only: pass
     # walkable structure keeps its shape (if it isn't too detailed); other solid props collide as their bounding box,
     # and big irregular ones are left out (a box around them could close a passage)
-    if CONVEX.search(base_): pp, tt = convex_hull(pp)   # a smooth bump, no pits to sink into
+    elif CONVEX.search(base_): pp, tt = convex_hull(pp)   # a smooth bump, no pits to sink into
     elif BSP == 'zm_stalingrad' and re.search(r'stairs_broken_full_piece|dragon_platform_stairs', base_): pp, tt = convex_hull(pp)
         # whole staircases in one model (the department store's 2nd-to-3rd floor flight, the library's, the dragon roosts'):
         # boxed by the rule below they were walls 135-212 high; their hull is a ramp (2026-11-15)
@@ -466,12 +477,18 @@ for name, insts in by_model.items():
         # everywhere, user) and bigger irregular ones (a box would close gaps) don't
         if len(tt) > 1500: pp, tt = simplify(pp, tt); decimated += 1
         player_only = True
+    elif BSP == 'zm_castle' and re.search(r'railing', base_) and not CLUTTER.search(base_):
+        # railings no rule above took (2026-10-17 audit: posts 38 high, rails flat beams, under the 40: you walked through
+        # them): player-only, decimated to 300 triangles (thin, so their shape matters less than the count)
+        if len(tt) > 300: pp, tt = simplify(pp, tt, 300); decimated += 1
+        player_only = True
     else: continue
     for it in insts:
         o = np.array(it['origin'])
         if not np.all((o >= lo) & (o <= hi)): continue
         A = np.array(it['axes'], dtype=np.float64).reshape(3, 3); M = A.T; sc = np.linalg.norm(M, axis=0); M = M / np.where(sc > 1e-6, sc, 1)
         R = C @ M @ C.T
+        if min_h and size[1] * it['scale'] * sc.mean() < min_h: continue
         if player_only: pcol_P.append(pp @ R.T * (it['scale'] * sc.mean()) + g(o)); pcol_T.append(tt + pn0); pn0 += len(pp); pcol_props += 1
         else: col_P.append(pp @ R.T * (it['scale'] * sc.mean()) + g(o)); col_T.append(tt + n0); n0 += len(pp); solid_props += 1
 # Stairs: BO3's steps are separate 2-inch treads (8 up, 10-12 along) with gaps, and the game walks players on an
@@ -715,6 +732,7 @@ def measure_passage(o, yaw=0.0, line=None):
     width, clear height). yaw (CoD degrees, the door entity's): the two axes are turned by yaw mod 90, so a door set across
     a diagonal passage is measured, and faces, along it (Gorod Krovi, 2026-11-15: piles and gates squared to the map's axes
     stood skewed across four diagonal doorways)"""
+    if line is not None: o = np.array([line[2][0], line[2][1], o[2]])   # the door's clip slab sets the middle
     O = g(o).astype(np.float64)
     # triangles whose box comes within 260 of O across and 420 up/down (by centre, a big street floor triangle was missed)
     lo, hi = CTRI.min(1), CTRI.max(1); r = np.array([260, 420, 260])
@@ -732,7 +750,6 @@ def measure_passage(o, yaw=0.0, line=None):
         cands.append((head < 72, abs(Fc[1] - O[1]), -head, Fc))
     F = min(cands, key=lambda c: c[:3])[3] if cands else O - [0, 58, 0]
     best = None
-    if line is not None: o = np.array([line[2][0], line[2][1], o[2]])   # the door's clip slab sets the middle
     t_ = math.radians(yaw % 90)
     axes = ((math.cos(t_), math.sin(t_)), (-math.sin(t_), math.cos(t_)))
     if line is not None: l_ = math.radians(line[0]); axes = ((math.sin(l_), -math.cos(l_)),)   # its side (-ay, ax) along the slab
@@ -1175,6 +1192,37 @@ if BSP == 'zm_castle':
                 pitch, yaw_, roll = vec(e.get('angles')); R = C @ euler_cod(pitch, yaw_, roll) @ C.T
                 sm_P.append(pp @ R.T + g(vec(e['origin']))); sm_T.append(tt + sn0); sn0 += len(pp)
         count('SCRIPT_MODEL')
+    # The MPD: the undercroft pyramid's real model (320 across, 166 high; its four canister slots at the corners) is
+    # spawned by zm_castle_ee.gsc at the mpd_pos struct, so the script-model pass above only placed the 140-unit stone
+    # core that sits inside it ("way too small", user). Solid, navmesh too.
+    x = one('mpd_pos')
+    if x and prop_mesh(x['model']) is not None:
+        place_model('CASTLE_MPD', x['model'], x['origin'], x.get('angles'))
+        pp, tt = prop_geo[x['model']]
+        pitch, yaw_, roll = vec(x.get('angles')); R = C @ euler_cod(pitch, yaw_, roll) @ C.T
+        sm_P.append(pp @ R.T + g(vec(x['origin']))); sm_T.append(tt + sn0); sn0 += len(pp); count('SCRIPT_MODEL')
+    # The four gravity plates (grav_pad_trigger -> its script_brushmodel, not in the dump) left 40-unit black pits with a
+    # gold rim: a stone slab level with the floor (z 198..201) stands in for each, solid
+    SLAB = 19.5
+    mat_i = next((i for i, m in enumerate(info['materials']) if m['name'] == 'wc/t7_stone_sandstone_block_med_01_grey'), None)
+    imgs = {im['hash']: im['name'] for im in info['materials'][mat_i]['images']} if mat_i is not None else {}
+    slab_mat = material(('slab', 'gravpad'), 'gravpad_standin', texture(imgs.get(COLOR), TEX), texture(imgs.get(NORMAL), NORMAL_TEX), two_sided=True)
+    for k, e in enumerate(by_tn.get('grav_pad_trigger', [])):
+        cx, cy, _ = vec(e['origin']); cx, cy = round(cx / 4) * 4, round(cy / 4) * 4   # the pits are on a 4-unit grid; the triggers are 1 off
+        corners = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+        top = [[cx + a * SLAB, cy + b * SLAB, 201] for a, b in corners]; bot = [[cx + a * SLAB, cy + b * SLAB, 198] for a, b in corners]
+        V, Nn, UVs, F = [], [], [], []
+        def quad(q):   # outward normal: from the slab's centre (double-sided, so the winding doesn't matter)
+            out = np.mean(q, 0) - [cx, cy, 199.5]; out /= np.linalg.norm(out)
+            b0 = len(V); V.extend(q); Nn.extend([out.tolist()] * 4); UVs.extend([[0, 0], [1, 0], [1, 1], [0, 1]]); F.extend([[b0, b0 + 1, b0 + 2], [b0, b0 + 2, b0 + 3]])
+        quad(top)
+        for i in range(4): quad([bot[i], bot[(i + 1) % 4], top[(i + 1) % 4], top[i]])
+        G_ = g(np.array(V, dtype=np.float64)).astype(np.float32); Ng_ = g(np.array(Nn, dtype=np.float64)).astype(np.float32)
+        Fa = np.array(F, dtype=np.uint32)[:, [0, 2, 1]]
+        gltf['meshes'].append({'name': f'gravpad_{k}', 'primitives': [{'attributes': {'POSITION': accessor(G_, 'VEC3', 34962, True), 'NORMAL': accessor(Ng_, 'VEC3', 34962),
+                               'TEXCOORD_0': accessor((np.array(UVs) * .6).astype(np.float32), 'VEC2', 34962)}, 'indices': accessor(Fa.ravel(), 'SCALAR', 34963), 'material': slab_mat}]})
+        add_node({'name': f'CASTLE_GRAVPAD_{k}', 'mesh': len(gltf['meshes']) - 1})
+        sm_P.append(G_.astype(np.float64)); sm_T.append(Fa.astype(np.int64) + sn0); sn0 += len(G_); count('GRAVPAD')
     if sm_P:
         SP, ST = np.concatenate(sm_P).astype(np.float32), np.concatenate(sm_T).astype(np.uint32)
         gltf['meshes'].append({'name': 'COL_scriptmodels', 'primitives': [{'attributes': {'POSITION': accessor(SP, 'VEC3', 34962, True)}, 'indices': accessor(ST.ravel(), 'SCALAR', 34963)}]})

@@ -54,6 +54,7 @@
       "hideTags": ["tag_gb_wolftone", "tag_gb_irontongue", "tag_gb_veil", "tag_gb_crown", "tag_gb_chain", "tag_gb_lantern", "tag_gb_choir", "tag_gb_requiem", "tag_gb_ossuary", "tag_gb_belfry"],
       "slotNames": { "muzzle": "Clapper", "barrel": "Shroud", "laser": "Crown", "under": "Hanging", "ammo": "Rite", "grip": "Hand", "stock": "Pommel" },
       "killCauses": ["bell","melee"],
+      "statMods": { "gb_irontongue": { "radius": 0.75, "stun": 1.7 }, "gb_veil": { "radius": 1.4, "stun": 0.65 }, "gb_crown": { "tolls": "=5", "knell": 1.5 }, "gb_chain": { "reach": "=170", "heavy": 0.8 }, "gb_ossuary": { "speed": 0.8 } },
       "mirror": true,
       "grip": [0, 0, 0],
       "pose": {

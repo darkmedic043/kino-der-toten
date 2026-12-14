@@ -317,7 +317,7 @@ export default function setup(api){
     if(grounded&&!wasGrounded&&fallTime>.22&&lastVy<-260)dipV-=Math.min(260,-lastVy*.32)*(m.landingDip??1);
     if(grounded)fallTime=0;wasGrounded=grounded;lastVy=v.y;
     dipV+=(-dip*170-dipV*17)*dt;dip+=dipV*dt;
-    const bob=settings.headBob===false?0:(m.headBob??1)*(state.prone?.4:state.sliding?0:1);
+    const bob=settings.headBob===false||document.body.classList.contains('mech-pilot')?0:(m.headBob??1)*(state.prone?.4:state.sliding?0:1);   // the Pilot's mech has its own footfalls (classes/mech.js)
     bobBlend+=((grounded?Math.min(1,speed/190):0)-bobBlend)*Math.min(1,dt*6);
     if(speed>10&&grounded)phase+=dt*(4.2+speed/32)*(state.prone?.6:1);
     const step=Math.abs(Math.sin(phase));

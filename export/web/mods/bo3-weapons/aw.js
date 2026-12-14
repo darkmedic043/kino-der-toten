@@ -77,8 +77,10 @@ export function setupAw(api){
   };
 
   let lock=0,falling=false,rig=null,acts=null,frozen=false,wasLocked=false;
-  const layer=(clip,ref)=>{
-    const add=THREE.AnimationUtils.makeClipAdditive(clip.clone(),0,ref,30),a=rig.mixer.clipAction(add);
+  const layer=(clip,ref,r=rig,keep=null)=>{
+    const c=clip.clone();
+    if(keep){const ids=new Set();r.root.traverse(n=>{if(keep.test(n.name))ids.add(n.uuid);});c.tracks=c.tracks.filter(t=>ids.has(t.name.split('.')[0]));}   // track names are node uuids
+    const add=THREE.AnimationUtils.makeClipAdditive(c,0,ref,30),a=r.mixer.clipAction(add);
     a.blendMode=THREE.AdditiveAnimationBlendMode;a.setLoop(THREE.LoopOnce,1);a.clampWhenFinished=true;a.play();a.paused=true;a.setEffectiveWeight(0);return a;
   };
   host.on('update',dt=>{
@@ -114,6 +116,27 @@ export function setupAw(api){
     host.meleeDamage=(d,heavy)=>(melee?melee(d,heavy):d)*(has('aw_bayonet')?3:1);
     const update=player.update.bind(player);
     player.update=(dt,input)=>update(dt,frozen&&input?{...input,forward:0,strafe:0,sprint:false,jump:false,jumpPressed:false}:input);
+  });
+
+  // ---- the M160's Charge Chamber: its folding foregrip swings out as the 1 s charge builds and back in on the shot ----
+  // (the pack's to_charge/out_charge clips; only the gun's own grip joints are layered: the clips also roll the gun
+  // 35 degrees, which would throw the sight off while aiming)
+  const chargeLayers=new WeakMap();let chg=0,chgOut=false,chgRig=null;
+  host.on('update',dt=>{
+    const def=view.def,r=view.rig;
+    if(!def?.animations?.chargeInAnim||!view.ready||!r)return;
+    let acts=chargeLayers.get(r);
+    if(!acts){const a=r.actions.chargeInAnim,b=r.actions.chargeOutAnim;if(!a||!b)return;
+      acts={in:layer(a.getClip(),a.getClip(),r,/^jnt_/),out:layer(b.getClip(),a.getClip(),r,/^jnt_/)};chargeLayers.set(r,acts);}
+    if(r!==chgRig){chgRig=r;chg=0;chgOut=false;}
+    const din=acts.in.getClip().duration,dout=acts.out.getClip().duration;
+    const aimed=has('aw_chargechamber')&&!!view.input?.ads&&['idle','fire'].includes(view.mode)&&!(session.reloadLeft>0);
+    const want=aimed?Math.min(1,(now()-adsAt)/Math.max(din,1)):0;
+    if(!chgOut&&want<chg-.02){chgOut=true;if(chg>.3)view.onSound?.('wpn_s1_m160_foregrip_in',def);}
+    if(chgOut){chg=Math.max(0,chg-dt/dout);if(chg<=want){chgOut=false;chg=want;}}
+    else{if(chg===0&&want>0)view.onSound?.('wpn_s1_m160_foregrip_out',def);chg=want;}
+    acts.in.setEffectiveWeight(chgOut||chg===0?0:1);acts.out.setEffectiveWeight(chgOut&&chg>0?1:0);
+    acts.in.time=chg*din;acts.out.time=(1-chg)*dout;
   });
 
   // ---- Bulwark Plating and Overclock Servos (the XMG, locked down) ----

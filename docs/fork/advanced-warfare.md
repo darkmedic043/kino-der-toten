@@ -70,10 +70,7 @@ A gun with a `vm_s1_<gun>_hip_scope` model wears it on `tag_scope` (`fixed`). Th
 
 Kits are the shared `aws_*` set (rifles, SMGs, LMGs and the S-12 also get Auto Burst; pistols get Last Word, Concussive and Akimbo; launchers get the MDL's kit). All 34 have an entry in `aw-kits.json` with part mounts placed by the fitter (see Part fitter below); none has unique attachments yet. Every gun is in `.tools/prestige-guns.json` and the camo table was regenerated (adding guns re-spreads the hues within each design).
 
-Not done yet:
-- the rifles' underbarrel grenade launcher clips (`to_gl`/`in_gl_*` on the AK12, AK-47, AMR9, HBRa3 and M16A4), which could become an alt like the OHM's;
-- the M160's `to_charge` clips;
-- the SN6's inspect clip.
+The rifles' grenade-launcher clips, the M160's foregrip fold and the grip clip sets are used since the same day (Underbarrel and grip clips, below). The SN6's plain inspect was already built; its `grip_inspect` comes with the foregrip clip set.
 
 **Export.** The 522 missing textures were exported as described below, in four batches. Greyhound was driven with xdotool, which needs `DISPLAY=:1 XAUTHORITY=/run/user/1000/xauth_*` (take the cookie path from BO3's environ). The search box takes a comma list, pasted with xclip. Copy the exports only after Greyhound has finished writing: two MP-443 PaP textures (`i_mp443_loot_op01_skn_01_n`, `i_mp443_loot_op02_skn_01_c`) were copied half-written. They are kept in `scratch/aw2/broken/`, and the MP-443's PaP model is white until they are re-exported. Six shared Pack-a-Punch barrel images were never exported at all (`i_range_fancy_02`, `i_range_fancy_01b`, `i_range_gatling_01`, `i_range_pistol_small_02a`, `i_range_master_muzzle_barrels_01`, `i_caddy_rifle_medium_01`, each `_c/_n/_s`), so those parts are white on the upgraded AMR9, ASM1, Bal-27, Lynx, Mk14, MP-443 and Pytaek; export them with Greyhound and rebuild.
 
@@ -260,3 +257,12 @@ One per gun:
 | `aw_salvo` | Salvo Link | under | Stinger M7 | a rocket's first kill puts a rocket back in the launcher |
 
 Launchers: `fireHooks` now arm `blastUntil` for every AW `Launcher` (`blastGun` = the gun fired), not just the MDL, so the rockets' blasts count as the gun's hits (the MAAWS/Mahem/Stinger's Incendiary Payload and Concussive Slugs did nothing before). Checked in Node with stubbed game objects (`scratch/aw3/hooks.mjs`): every effect's numbers as listed; not yet played in a browser.
+
+## Underbarrel and grip clips (2026-11-08)
+
+User: "fix up the rest of the attachments" (the "not done" clips from the rest of the pack).
+
+- **Energy Launcher** (`aw_ugl`, slot under, `underbarrel:'awgl'`) on the AK-12, AK-47, AMR9, HBRa3 and M16A4: a 40 mm launcher under the handguard (our own Blender part `launcher_energy`: shoe, tube with blue rings and charge lights, grip; mount in `aw-kits.json` at the foregrip's x minus 2). It is an alt form like the OHM's shotgun: press 5 and the rifle plays `to_gl` (`attachInAnim`), then the `in_gl_*` clips (idle, fire, reload, pullout); 5 again plays `out_gl` (`attachOutAnim`). With it fitted and the rifle in its own form, the `gl_*` clip set (the rifle's clips with the launcher hand pose) replaces the plain ones (`attachAnims.aw_ugl`, merged by `attachClips`; the alt's clips sit in `attachAnims.aw_ugl.alt`).
+- The launcher's stats come from BO1's M16 grenade launcher (`m16_zm.upgrade.attachment`: grenade projectile, radius 400, 700 inner) via `energyLauncher()` in `gunsmith.js` (fields in `GL_FIELDS`): 1 in the tube, 6 spare (8 Pack-a-Punched), base damage 450 / inner 300. Pack-a-Punch keeps it (the upgrade gets the part mounted and its own alt). Sounds: `MS.aw_energy_launcher` (shot, explosion and the switch/reload foley on their markers).
+- **Grip clip sets** (`attachAnims.aws_foregrip`): the AW guns with `grip_*` clips (AE4, Ameli, ARX-160, ASM1, Bal-27, MK14, Repulsor, S-12 and SN6; not the Tac-19, Sten or StG-44, which have no grip part; roles a gun lacks, like the SN6's reload, keep the plain clip) play them while the Foregrip is fitted, so the left hand holds the grip. The SN6's `grip_inspect` comes with it.
+- **M160 Charge Chamber**: the gun's folding foregrip swings out as the 1 s aimed charge builds and back in on the shot (`to_charge`/`out_charge`, built as `chargeInAnim`/`chargeOutAnim`; `aw.js` layers them additively). Only the gun's own `jnt_*` joints are layered: the clips also roll the gun 35 degrees and move the arms, which would throw the sight off while aiming. The fold plays `wpn_s1_m160_foregrip_out`/`_in`.

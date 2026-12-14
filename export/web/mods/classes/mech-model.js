@@ -1,15 +1,17 @@
 // The Pilot class's mech, built in code (no game assets): a Titanfall-style chassis about twice a player's height:
 // armoured hull with a cockpit hatch and visor, pauldrons, digitigrade legs, a reactor pack on the back and, with
 // the Rear Hardpoint passive, a gunner's machine gun on top of it. Each arm ends in a swappable weapon. Faces +Z,
-// stands on y=0. Also the first-person cockpit arms (mechArms), which share the weapon builders.
-//   createMech({mount}) -> {root, setWeapons(left, right), setMount(on), update(dt, pose), recoil(arm, k), muzzle(arm)}
+// stands on y=0. Also the first-person cockpit arms (mechArms). The arm weapons themselves are mech-weapons.js.
+//   createMech({mount}) -> {root, setWeapons(left, right), setMount(on), update(dt, pose), recoil(arm, k), muzzle(arm),
+//                           phase, onStep(side, stride)}   (onStep: set by the caller, called as each foot lands)
 //   mechArms()          -> {root, setWeapons(left, right), update(dt, pose), recoil(arm, k), muzzle(arm)}
-// pose: {speed (units/s), pitch (rad), spin: {left, right} (0..1 chaingun spin), charge: {left, right} (0..1),
-// heat: {left, right}}.
+// pose: {speed (units/s), pitch (rad), spin/charge/heat/fire/punch: {left, right}, and for the cockpit arms phase (the
+// mech's stride), thud (the footfall jolt), yawRate/pitchRate (rad/s, for the arms' sway)}.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { buildWeapon, disposeWeapon, forearm, weaponIds } from './mech-weapons.js';
 
 // ---- the Marcy model (RainOnTheMoon, CC-BY-4.0; .tools/build_mech.sh, git-ignored) -----------------------------------
 // When it's there, createMech/mechArms use it, animated in code: its bones are turned each frame (walk, aim, recoil),
@@ -73,59 +75,17 @@ function hullGeometry(w,h,d){
   return g;
 }
 
-// ---- weapons: each points down +Z from its mount, with a `muzzle` node at the tip -----------------------------------
-export const WEAPON_BUILDERS={
-  chaingun(){
-    const M=materials(),g=group('chaingun');
-    g.add(at(box(15,15,18,M.plate),0,0,6),at(box(16,4,14,M.paint,1),0,8.5,6),at(cyl(6.5,6.5,6,M.dark),0,0,17,Math.PI/2));
-    const spin=group('spin');for(let i=0;i<6;i++){const a=i/6*Math.PI*2,b=cyl(1.5,1.5,30,M.steel,8);at(b,Math.cos(a)*4,Math.sin(a)*4,15,Math.PI/2);spin.add(b);}
-    spin.add(at(cyl(6,6,2.5,M.dark),0,0,28,Math.PI/2),at(cyl(6,6,2.5,M.dark),0,0,12,Math.PI/2));spin.position.z=17;g.add(spin);
-    g.add(at(box(6,9,10,M.dark),-9,-3,4));   // ammo feed
-    g.add(at(new THREE.Object3D(),0,0,49));g.children.at(-1).name='muzzle';return g;
-  },
-  rail(){
-    const M=materials(),g=group('rail');
-    g.add(at(box(15,16,20,M.plate),0,0,6),at(box(3,6,52,M.steel,1),-4.5,0,36),at(box(3,6,52,M.steel,1),4.5,0,36),at(box(16,3,30,M.dark,1),0,-6,22));
-    const glow=group('glow');for(const z of [22,34,46]){const r=new THREE.Mesh(new THREE.TorusGeometry(6.2,1.1,8,18),M.glowBlue.clone());r.position.z=z;glow.add(r);}g.add(glow);
-    g.add(at(new THREE.Object3D(),0,0,63));g.children.at(-1).name='muzzle';return g;
-  },
-  salvo(){
-    const M=materials(),g=group('salvo');
-    g.add(at(box(22,22,26,M.plate,2.5),0,0,10),at(box(23,5,20,M.paint,1.5),0,11,8));
-    for(const [x,y] of [[-5.5,-5],[5.5,-5],[-5.5,5],[5.5,5]])g.add(at(cyl(3.6,3.6,4,M.tube,12),x,y,22.2,Math.PI/2),at(cyl(4.4,4.4,2,M.dark,12),x,y,23.4,Math.PI/2));
-    g.add(at(new THREE.Object3D(),0,0,25));g.children.at(-1).name='muzzle';return g;
-  },
-  thermite(){
-    const M=materials(),g=group('thermite');
-    g.add(at(box(16,16,16,M.plate),0,0,4),at(cyl(8,8.5,26,M.dark,16),0,1,22,Math.PI/2),at(cyl(9,9,3,M.paint,16),0,1,33,Math.PI/2));
-    const ring=new THREE.Mesh(new THREE.TorusGeometry(6,1,8,18),M.glowOrange);ring.position.set(0,1,35.5);ring.name='glow';g.add(ring);
-    g.add(at(cyl(7,7,10,M.dark,14),0,-10,8,0,0,Math.PI/2));   // drum
-    g.add(at(new THREE.Object3D(),0,1,37));g.children.at(-1).name='muzzle';return g;
-  },
-  fist(){
-    const M=materials(),g=group('fist'),hand=group('hand');
-    hand.add(at(box(20,12,16,M.plate,2),0,0,6),at(box(21,6,10,M.paint,1.5),0,6.5,4));
-    for(let i=0;i<4;i++){const x=-7.5+i*5;hand.add(at(box(4.4,5,9,M.steel,1),x,1,17),at(box(4.2,4.6,7,M.steel,1),x,-2,22,-.9));}
-    hand.add(at(box(5,5,10,M.steel,1),-11.5,-2,9,0,.5,0));
-    hand.add(at(box(22,7,4,M.dark,1),0,3,21));   // knuckle guard
-    hand.add(at(cyl(2.4,2.4,16,M.steel,10),0,0,-4,Math.PI/2));   // piston
-    g.add(hand);g.add(at(new THREE.Object3D(),0,0,26));g.children.at(-1).name='muzzle';return g;
-  },
-  arc(){
-    const M=materials(),g=group('arc');
-    g.add(at(box(16,16,20,M.plate),0,0,6),at(cyl(5,7,10,M.dark,12),0,0,20,Math.PI/2));
-    for(let i=0;i<3;i++){const a=i/3*Math.PI*2+Math.PI/2,p=box(2.6,2.6,20,M.steel,.8);at(p,Math.cos(a)*6,Math.sin(a)*6,30,-Math.sin(a)*.25,Math.cos(a)*.25,0);g.add(p);}
-    const core=new THREE.Mesh(new THREE.SphereGeometry(4,16,12),M.glowBlue.clone());core.position.z=27;core.name='glow';g.add(core);
-    g.add(at(new THREE.Object3D(),0,0,36));g.children.at(-1).name='muzzle';return g;
-  },
-  mg(){   // the rear gunner's machine gun
-    const M=materials(),g=group('mg');
-    g.add(at(box(7,8,22,M.dark,1),0,0,4),at(cyl(1.6,1.6,26,M.steel,8),0,1,26,Math.PI/2),at(box(4,10,6,M.dark,1),0,-8,0),at(box(14,9,2,M.plate,1),0,4,10));
-    g.add(at(new THREE.Object3D(),0,1,40));g.children.at(-1).name='muzzle';return g;
-  },
-};
-export const weaponFor=id=>weapon(id);
-const weapon=id=>(mechGltf&&KIT_WEAPONS[id]?KIT_WEAPONS[id]:WEAPON_BUILDERS[id]??WEAPON_BUILDERS.chaingun)();
+// ---- weapons (mech-weapons.js): the right arm's copy is mirrored so both show their outer details --------------------
+export const WEAPON_BUILDERS=Object.fromEntries([...weaponIds,'mg'].map(id=>[id,()=>buildWeapon(id)]));
+export const weaponFor=id=>buildWeapon(id);
+// put weapon `id` on arm `a` (its mount), replacing and disposing the old one
+function equip(a,side,id,scale=1){
+  if(a.id===id)return;disposeWeapon(a.weapon);a.weapon?.removeFromParent();
+  a.weapon=buildWeapon(id);a.weapon.scale.set(side==='right'?-scale:scale,scale,scale);a.id=id;a.mount.add(a.weapon);
+}
+const tick=(a,side,dt,pose)=>a.weapon?.userData.tick?.(dt,{spin:pose.spin?.[side]??0,charge:pose.charge?.[side]??0,heat:pose.heat?.[side]??0,fire:!!pose.fire?.[side],kick:a.kick});
+// a foot lands at every half stride (phase = pi/2 + k pi): call onStep once per landing
+function stepper(api){let last=null;return (phase,stride)=>{const k=Math.floor((phase-Math.PI/2)/Math.PI);if(last!==null&&k!==last&&stride>.15)api.onStep?.(k&1?'right':'left',stride);last=k;};}
 
 // ---- the mech ----------------------------------------------------------------------------------------------------
 export function createMech(opts={}){return mechGltf?marcyMech(opts):proceduralMech(opts);}
@@ -156,7 +116,7 @@ function proceduralMech({mount=false}={}){
   // rear hardpoint: a post, the gun and a seat for a co-op gunner
   const hard=group('hardpoint');hard.position.set(0,18,-8);pack.add(hard);
   hard.add(at(cyl(2.2,2.2,12,M.dark,10),0,6,0),at(box(18,3,14,M.dark,1),0,-1,-10));   // seat
-  const mg=weapon('mg');mg.position.set(0,14,2);hard.add(mg);hard.visible=mount;
+  const mg=buildWeapon('mg');mg.position.set(0,14,2);hard.add(mg);hard.visible=mount;
   const arms={};
   for(const [side,x] of [['left',1],['right',-1]]){
     const pauldron=at(box(24,16,28,M.hull,3),x*39,48,0,0,0,x*-.18);torso.add(pauldron);
@@ -170,16 +130,16 @@ function proceduralMech({mount=false}={}){
   }
   root.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
 
-  let phase=0,bob=0;
+  let phase=0,bob=0,step=null;
   const api={root,arms,legs,torso,
-    setWeapons(left,right){for(const [side,id] of [['left',left],['right',right]]){const a=arms[side];if(a.id===id)continue;a.weapon?.removeFromParent();a.weapon=weapon(id);a.id=id;a.weapon.traverse(o=>{if(o.isMesh)o.castShadow=true;});a.mount.add(a.weapon);}},
+    setWeapons(left,right){equip(arms.left,'left',left);equip(arms.right,'right',right);},
     setMount(on){hard.visible=on;},
-    mountGun:mg,seat:hard,
+    mountGun:mg,seat:hard,onStep:null,get phase(){return phase;},
     recoil(side,k=1){arms[side].kick=Math.min(1.5,arms[side].kick+k);},
     muzzle(side,out=new THREE.Vector3()){const m=arms[side].weapon?.getObjectByName('muzzle');root.updateMatrixWorld(true);return m?m.getWorldPosition(out):arms[side].mount.getWorldPosition(out);},
     update(dt,pose={}){
       const speed=pose.speed??0,stride=Math.min(1,speed/120);
-      phase+=dt*(1.6+speed/55);bob+=dt;
+      phase+=dt*(1.2+speed/70);bob+=dt;step(phase,stride);
       for(const [side,s] of [['left',0],['right',Math.PI]]){
         const L=legs[side],p=Math.sin(phase+s)*stride,lift=Math.max(0,Math.cos(phase+s))*stride;
         L.thigh.rotation.x=-p*.45-lift*.25;L.shin.rotation.x=lift*.7;L.foot.rotation.x=-L.thigh.rotation.x*.6-lift*.3;
@@ -190,39 +150,43 @@ function proceduralMech({mount=false}={}){
         a.kick=Math.max(0,a.kick-dt*8);
         const pitch=pose.pitch??0;a.shoulder.rotation.x=-.3+a.kick*.12;   // upper arm hangs a little forward; the forearm aims (+Z, tilted by the look pitch)
         a.elbow.rotation.x=.3-pitch*.9-a.kick*.05;a.elbow.position.z=-a.kick*2;
-        const spin=a.weapon?.getObjectByName('spin');if(spin)spin.rotation.z+=dt*30*(pose.spin?.[side]??0);
-        const glow=a.weapon?.getObjectByName('glow');if(glow)glow.traverse(o=>{if(o.material?.emissiveIntensity!=null)o.material.emissiveIntensity=1+(pose.charge?.[side]??0)*5;});
+        tick(a,side,dt,pose);
       }
     }};
+  step=stepper(api);
   return api;
 }
 
-// ---- first person: the two forearms and their weapons in the viewmodel scene ----------------------------------------
+// ---- first person: the mech's forearms coming up from below the screen, each weapon bolted on its end ---------------
+// The arms carry the mech's weight: they trail the look when it turns (a spring on the turn rate), sway with the
+// stride, sink with each footfall (pose.thud) and kick back hard on recoil.
 export function mechArms(){
-  const M=materials(),root=group('mech_arms'),arms={},stumps=mechGltf?{left:mechGltf.scene.getObjectByName('FP_ArmL'),right:mechGltf.scene.getObjectByName('FP_ArmR')}:null;
+  const root=group('mech_arms'),arms={};
   for(const [side,x] of [['left',-1],['right',1]]){
-    const pivot=group('fp_'+side);pivot.position.set(x*20,-17,-34);root.add(pivot);
-    const fore=group('fore');pivot.add(fore);fore.rotation.set(.2,Math.PI+x*.12,0);   // weapons point down +Z: turn them to face away from the camera
-    const stump=stumps?.[side];
-    if(stump){const c=stump.clone();c.position.set(0,0,4-STUMP*SCALE*.62);c.scale.setScalar(SCALE*.62);c.traverse(o=>{if(o.isMesh)o.frustumCulled=false;});fore.add(c);}   // the Marcy forearm stump, elbow first
-    else fore.add(at(box(17,17,22,M.plate,3),0,0,-8),at(box(5,1.6,16,M.paint,.6),0,8.7,-7),at(box(12,12,10,M.dark,2),0,-1,-22));
-    const mountPt=group('weapon');mountPt.position.z=4;fore.add(mountPt);
-    pivot.scale.setScalar(.5);
+    const pivot=group('fp_'+side);pivot.position.set(x*20,-14.5,-42);root.add(pivot);
+    const fore=group('fore');pivot.add(fore);fore.rotation.set(.03,Math.PI+x*.17,x*.25);   // weapons point down +Z: turned to face away from the camera, angled in, rolled to show their inner sides
+    const arm=forearm(side);arm.rotation.x=-.3;fore.add(arm);   // bent down at the wrist: the forearm drops away towards the shoulder, the weapon stays level
+    const mountPt=group('weapon');fore.add(mountPt);
+    pivot.scale.setScalar(.42);
     arms[side]={pivot,fore,mount:mountPt,weapon:null,kick:0,base:pivot.position.clone()};
   }
-  let t=0;
+  let t=0,sx=0,sy=0;
+  const clamp=THREE.MathUtils.clamp;
   return {root,arms,
-    setWeapons(left,right){for(const [side,id] of [['left',left],['right',right]]){const a=arms[side];if(a.id===id)continue;a.weapon?.removeFromParent();a.weapon=weapon(id);a.id=id;a.mount.add(a.weapon);}},
+    setWeapons(left,right){equip(arms.left,'left',left);equip(arms.right,'right',right);},
     recoil(side,k=1){arms[side].kick=Math.min(1.5,arms[side].kick+k);},
     update(dt,pose={}){
-      t+=dt;const speed=pose.speed??0,stride=Math.min(1,speed/120);
+      t+=dt;const speed=pose.speed??0,stride=Math.min(1,speed/110),ph=pose.phase??t*2.4,thud=pose.thud??0,k=Math.min(1,dt*6);
+      sx+=(clamp((pose.yawRate??0)*1.1,-3,3)-sx)*k;sy+=(clamp(-(pose.pitchRate??0)*.9,-2.4,2.4)-sy)*k;
       for(const [side,a] of Object.entries(arms)){
-        a.kick=Math.max(0,a.kick-dt*9);const s=side==='left'?0:Math.PI;
-        a.pivot.position.copy(a.base);a.pivot.position.y+=Math.abs(Math.sin(t*6+s))*-.9*stride+Math.sin(t*1.5)*.15;a.pivot.position.x+=Math.sin(t*3+s)*.4*stride;
-        a.pivot.position.z+=a.kick*2.6;a.pivot.rotation.x=a.kick*.08;
-        if(side==='left'?pose.punch?.left:pose.punch?.right){const p=side==='left'?pose.punch.left:pose.punch.right;a.pivot.position.z-=Math.sin(p*Math.PI)*12;}
-        const spin=a.weapon?.getObjectByName('spin');if(spin)spin.rotation.z+=dt*30*(pose.spin?.[side]??0);
-        const glow=a.weapon?.getObjectByName('glow');if(glow)glow.traverse(o=>{if(o.material?.emissiveIntensity!=null)o.material.emissiveIntensity=1+(pose.charge?.[side]??0)*5+(pose.heat?.[side]??0)*1.5;});
+        a.kick=Math.max(0,a.kick-dt*7);const s=side==='left'?0:Math.PI;
+        a.pivot.position.copy(a.base);
+        a.pivot.position.x+=sx+Math.sin(ph+s)*.45*stride;
+        a.pivot.position.y+=sy+thud*.3-Math.pow(Math.abs(Math.sin(ph)),4)*.9*stride+Math.sin(t*1.3+s)*.12;
+        a.pivot.position.z+=a.kick*3.4;
+        a.pivot.rotation.set(a.kick*.12+sy*.02,sx*.02,-sx*.035+Math.sin(ph+s)*.02*stride);
+        const p=pose.punch?.[side];if(p)a.pivot.position.z-=Math.sin(p*Math.PI)*12;
+        tick(a,side,dt,pose);
       }
     },
     muzzle(side,out=new THREE.Vector3()){const m=arms[side].weapon?.getObjectByName('muzzle');root.updateMatrixWorld(true);return m?m.getWorldPosition(out):arms[side].mount.getWorldPosition(out);}};
@@ -262,134 +226,54 @@ function marcyMech({mount=false}={}){
     for(const x of [-11,11])seat.add(at(cyl(1.2,1.2,16,M.steel,8),x,6,15,-.35),at(box(3.2,4.5,3.2,M.dark,1),x,13,17.5));}
   const hard=group('hardpoint');root.add(hard);hard.visible=mount;
   hard.add(at(cyl(2.2,2.2,12,materials().dark,10),0,6,0),at(box(18,3,14,materials().dark,1),0,-1,-10));
-  const mg=weapon('mg');mg.position.set(0,14,2);hard.add(mg);
-  const X=new THREE.Vector3(1,0,0),Y=new THREE.Vector3(0,1,0),tq=new THREE.Quaternion(),rq=new THREE.Quaternion(),q=new THREE.Quaternion(),ax=new THREE.Vector3();
+  const mg=buildWeapon('mg');mg.position.set(0,14,2);hard.add(mg);
+  const X=new THREE.Vector3(1,0,0),Y=new THREE.Vector3(0,1,0),Z=new THREE.Vector3(0,0,1),tq=new THREE.Quaternion(),rq=new THREE.Quaternion(),q=new THREE.Quaternion(),ax=new THREE.Vector3();
   // turn a bone about an axis given in the mech's frame
   function turn(bone,axis,angle){
     if(!bone||!angle)return;bone.parent.updateWorldMatrix(true,false);
     bone.parent.getWorldQuaternion(tq).invert();root.getWorldQuaternion(rq);
     ax.copy(axis).applyQuaternion(rq).applyQuaternion(tq).normalize();bone.quaternion.premultiply(q.setFromAxisAngle(ax,angle));
   }
-  let phase=0,t=0;
+  let phase=0,t=0,step=null;
   const v=new THREE.Vector3(),wq=new THREE.Quaternion();
   const api={root,arms,legs,seat,seatFacing:0,pilotScale:PILOT_SCALE,
     eye:.98*SCALE,   // the pilot's eye above the feet (first person)
     gunnerSeat:new THREE.Vector3(0,1.09*SCALE,-.33*SCALE),
-    setWeapons(left,right){for(const [side,id] of [['left',left],['right',right]]){const a=arms[side];if(a.id===id)continue;a.weapon?.removeFromParent();a.weapon=weapon(id);a.weapon.scale.setScalar(.85);a.id=id;a.weapon.traverse(o=>{if(o.isMesh)o.castShadow=true;});a.mount.add(a.weapon);}},
+    setWeapons(left,right){equip(arms.left,'left',left,1.05);equip(arms.right,'right',right,1.05);},
+    onStep:null,get phase(){return phase;},
     setMount(on){hard.visible=on;},
     mountGun:mg,
     recoil(side,k=1){arms[side].kick=Math.min(1.5,arms[side].kick+k);},
     muzzle(side,out=new THREE.Vector3()){const m=arms[side].weapon?.getObjectByName('muzzle');root.updateMatrixWorld(true);return m?m.getWorldPosition(out):arms[side].mount.getWorldPosition(out);},
     update(dt,pose={}){
       const speed=pose.speed??0,stride=Math.min(1,speed/110),pitch=pose.pitch??0;
-      phase+=dt*(1.4+speed/60);t+=dt;
+      // heavy strides: slower, the body drops hard as each foot lands (plant: |sin| = 1) and rolls onto that leg
+      phase+=dt*(1.2+speed/62);t+=dt;step(phase,stride);
+      const plant=Math.pow(Math.abs(Math.sin(phase)),5)*stride;
       for(const [b,r] of rest)b.quaternion.copy(r);
-      model.position.y=restModelY-Math.abs(Math.sin(phase))*4*stride+Math.sin(t*1.2)*.6*(1-stride);
-      turn(bones.pelvis,Y,Math.sin(phase)*.05*stride);
+      model.position.y=restModelY-plant*6.5-Math.abs(Math.sin(phase))*1.5*stride+Math.sin(t*1.2)*.6*(1-stride);
+      turn(bones.pelvis,Y,Math.sin(phase)*.06*stride);turn(bones.pelvis,Z,Math.cos(phase)*.045*stride);
       for(const [side,s] of [['left',0],['right',Math.PI]]){
         const L=legs[side],p=Math.sin(phase+s)*stride,lift=Math.max(0,Math.cos(phase+s))*stride;
         const th=-p*.4-lift*.2,mid=lift*.45,sh=-lift*.35;
         turn(L.thigh,X,th);turn(L.mid,X,mid);turn(L.shin,X,sh);turn(L.ankle,X,-(th+mid+sh)*.9);
       }
-      turn(bones.ribcage,Y,-Math.sin(phase)*.04*stride);turn(bones.ribcage,X,Math.sin(t*1.2)*.01-pitch*.12);
+      turn(bones.ribcage,Y,-Math.sin(phase)*.05*stride);turn(bones.ribcage,X,Math.sin(t*1.2)*.01-pitch*.12+plant*.06);turn(bones.ribcage,Z,-Math.cos(phase)*.03*stride);
       bones.flaps.forEach((f,i)=>turn(f,X,-(.2+.35*stride)*Math.abs(Math.sin(t*9+i))));
       bones.fins.forEach((f,i)=>turn(f,X,Math.sin(t*2+i)*.03+stride*.06));
       for(const [side,a] of Object.entries(arms)){
         a.kick=Math.max(0,a.kick-dt*8);
         // upper arm lifts a little with the aim, the forearm the rest of the way: the stump points along the look
-        turn(a.upper,X,-pitch*.35+a.kick*.08);
+        turn(a.upper,X,-pitch*.35+a.kick*.1+plant*.07);
         turn(a.fore,Y,-a.yaw);turn(a.fore,X,a.slope-pitch*.65-a.kick*.05);
         root.updateMatrixWorld(true);
         a.mount.position.copy(root.worldToLocal(a.fore.localToWorld(v.copy(a.end))));
-        a.mount.quaternion.setFromAxisAngle(X,-pitch);a.mount.position.z-=a.kick*4;
-        const spin=a.weapon?.getObjectByName('spin');if(spin)spin.rotation.z+=dt*30*(pose.spin?.[side]??0);
-        const glow=a.weapon?.getObjectByName('glow');if(glow)glow.traverse(o=>{if(o.material?.emissiveIntensity!=null)o.material.emissiveIntensity=1+(pose.charge?.[side]??0)*5;});
+        a.mount.quaternion.setFromAxisAngle(X,-pitch+a.kick*.06);a.mount.position.z-=a.kick*5;
+        tick(a,side,dt,pose);
       }
       // rear hardpoint rides the engine
       if(bones.engine){root.updateMatrixWorld(true);hard.position.copy(root.worldToLocal(bones.engine.getWorldPosition(v))).add(new THREE.Vector3(0,12,-4));}
     }};
+  step=stepper(api);
   return api;
 }
-
-// ---- weapons from the Marcy model's own parts (the build's KIT_* meshes, same textures as the mech) ---------------------
-// Each points down +Z from its mount with a `muzzle` node, about the size of the procedural ones (45-65 long), so the
-// first-person arms and the mech share them. kit(name, scale): a copy centred on its bounding box.
-let steelMats=null;
-function steel(){
-  return steelMats??={
-    // no environment map in the game's scenes: strong metalness renders near-black, so these stay half metallic
-    gun:new THREE.MeshStandardMaterial({color:0x4a4f4c,metalness:.45,roughness:.5}),
-    worn:new THREE.MeshStandardMaterial({color:0x837a68,metalness:.4,roughness:.55}),
-    bore:new THREE.MeshStandardMaterial({color:0x050506,metalness:.3,roughness:.9}),
-    brass:new THREE.MeshStandardMaterial({color:0x9a7842,metalness:.5,roughness:.45}),
-    olive:new THREE.MeshStandardMaterial({color:0x4b5338,metalness:.3,roughness:.65}),
-  };
-}
-function kit(name,scale,rot=[0,0,0]){
-  const src=mechGltf.scene.getObjectByName(name),g=new THREE.Group();if(!src)return g;
-  const c=src.clone();c.position.set(0,0,0);c.rotation.set(0,0,0);c.scale.setScalar(scale);
-  const b=new THREE.Box3().setFromObject(c),mid=b.getCenter(new THREE.Vector3());c.position.sub(mid);
-  const inner=new THREE.Group();inner.add(c);inner.rotation.set(...rot);g.add(inner);
-  g.traverse(o=>{if(o.isMesh){o.castShadow=true;o.frustumCulled=false;}});return g;
-}
-// a fluted barrel along +Z: tube, bore, a few clamp rings and a muzzle brake
-function barrel(r,len,m=steel()){
-  const g=new THREE.Group();
-  g.add(at(cyl(r,r,len,m.gun,16),0,0,len/2,Math.PI/2),at(cyl(r*.55,r*.55,len+.2,m.bore,12),0,0,len/2,Math.PI/2));
-  for(const t of [.2,.55])g.add(at(cyl(r*1.25,r*1.25,len*.05,m.worn,16),0,0,len*t,Math.PI/2));
-  g.add(at(cyl(r*1.35,r*1.2,len*.12,m.gun,16),0,0,len*.97,Math.PI/2));
-  for(let i=0;i<4;i++)g.add(at(box(r*.5,r*2.7,len*.07,m.bore,.2),0,0,len*.97,0,0,i*Math.PI/4));   // brake slots
-  return g;
-}
-const muzzleAt=(g,z,y=0)=>{const m=new THREE.Object3D();m.name='muzzle';m.position.set(0,y,z);g.add(m);return g;};
-const KIT_WEAPONS={
-  chaingun(){
-    const g=group('chaingun'),m=steel();
-    g.add(at(kit('KIT_EngineCore',110,[Math.PI/2,0,0]),0,0,4));                 // breech drum
-    g.add(at(kit('KIT_Shoulder',85,[0,Math.PI/2,0]),0,9,6));                     // armour cowl over it
-    const spin=group('spin');spin.position.z=13;
-    for(let i=0;i<6;i++){const a=i/6*Math.PI*2,b=barrel(1.8,34);b.position.set(Math.cos(a)*4.6,Math.sin(a)*4.6,0);spin.add(b);}
-    spin.add(at(cyl(7,7,2.5,m.worn,18),0,0,8,Math.PI/2),at(cyl(7,7,2.5,m.worn,18),0,0,24,Math.PI/2),at(cyl(2.4,2.4,36,m.gun,10),0,0,17,Math.PI/2));
-    g.add(spin);g.add(at(box(6,10,12,m.brass,1),-10,-4,4));                      // ammo feed
-    return muzzleAt(g,48);
-  },
-  rail(){
-    const g=group('rail'),m=steel();
-    g.add(at(kit('KIT_Blade',80),0,0,26));                                        // the cut-off "DO OR DIE" blade forearm as the rail
-    g.add(at(kit('KIT_KneeCap',90,[0,0,Math.PI/2]),0,-6,2));
-    const glow=group('glow');for(const z of [8,18,28]){const r=new THREE.Mesh(new THREE.TorusGeometry(5.5,1,8,20),materials().glowBlue.clone());r.position.z=z;glow.add(r);}g.add(glow);
-    return muzzleAt(g,58);
-  },
-  salvo(){
-    const g=group('salvo'),m=steel();
-    for(const x of [-1,1])g.add(at(kit('KIT_KneeCap',120,[0,0,x*Math.PI/2]),x*11,0,6));    // armour plates either side
-    g.add(at(box(18,18,22,m.olive,2.5),0,0,6),at(kit('KIT_Shoulder',110,[0,Math.PI/2,0]),0,10,6));   // pod body, shoulder armour on top
-    for(const [x,y] of [[-4.6,-4.6],[4.6,-4.6],[-4.6,4.6],[4.6,4.6]])g.add(at(cyl(3.6,3.6,6,m.worn,14),x,y,15.5,Math.PI/2),at(cyl(2.7,2.7,6.2,m.bore,12),x,y,15.6,Math.PI/2));
-    g.add(at(kit('KIT_Booster',90,[Math.PI,0,0]),0,1,-8));                        // the booster pod at the back
-    return muzzleAt(g,19);
-  },
-  thermite(){
-    const g=group('thermite'),m=steel();
-    g.add(at(kit('KIT_Engine',120),0,0,4));                                       // the radial engine as a drum magazine
-    g.add(at(cyl(6,6.8,24,m.worn,18),0,0,20,Math.PI/2),at(cyl(4.4,4.4,24.2,m.bore,14),0,0,20,Math.PI/2),at(cyl(7.6,7.6,3,m.gun,18),0,0,31,Math.PI/2),at(cyl(7.2,7.2,2.4,m.gun,18),0,0,13,Math.PI/2));
-    for(const x of [-1,1])g.add(at(kit('KIT_KneeCap',80,[0,0,x*Math.PI/2]),x*8.5,-1,20));
-    const ring=new THREE.Mesh(new THREE.TorusGeometry(5.8,1,8,20),materials().glowOrange);ring.position.z=33.5;ring.name='glow';g.add(ring);
-    g.add(at(kit('KIT_Shoulder',70,[0,Math.PI/2,0]),0,9,16));
-    return muzzleAt(g,35);
-  },
-  fist(){
-    const g=group('fist'),m=steel(),hand=group('hand');
-    hand.add(at(kit('KIT_Hand',150),0,0,12));                                    // the mech's own claw hand
-    hand.add(at(cyl(2.6,2.6,16,m.worn,12),-5,4,-2,Math.PI/2),at(cyl(2.6,2.6,16,m.worn,12),5,4,-2,Math.PI/2),at(cyl(4,4,6,m.gun,14),0,0,-4,Math.PI/2));   // pistons
-    g.add(hand);return muzzleAt(g,24);
-  },
-  arc(){
-    const g=group('arc'),m=steel();
-    g.add(at(kit('KIT_EngineCore',100,[Math.PI/2,0,0]),0,0,4));
-    for(let i=0;i<3;i++){const a=i/3*Math.PI*2+Math.PI/2,p=at(box(2.4,2.4,20,m.worn,.8),Math.cos(a)*6.5,Math.sin(a)*6.5,22,Math.sin(a)*.25,-Math.cos(a)*.25,0);g.add(p);   // prongs lean in towards the core
-      g.add(at(cyl(1.6,1.6,2,materials().glowBlue,8),Math.cos(a)*4,Math.sin(a)*4,31,Math.PI/2));}
-    const core=new THREE.Mesh(new THREE.SphereGeometry(4,16,12),materials().glowBlue.clone());core.position.z=20;core.name='glow';g.add(core);
-    g.add(at(kit('KIT_Shoulder',70,[0,Math.PI/2,0]),0,9,4));
-    return muzzleAt(g,32);
-  },
-};

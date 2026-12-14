@@ -488,4 +488,25 @@ for y, z in BX:
       cuts=[boxbm(1.2 + i * 1.25, 1.85 + i * 1.25, y - 2, y + 2, z - .36, z + .36) for i in range(3)])
 P(lathe([(.2, .01), (.2, 4.9), (.8, 4.9), (.8, .01)], seg=30, closed=False), 'alu', .05, cuts=[cylbm(1.53, -1, 2, z, y, seg=16) for y, z in BX])
 
+part('launcher_energy')   # the rifles' underbarrel Energy Launcher (AK12, AK-47, AMR9, HBRa3, M16A4): a rail shoe, a receiver block and a
+                          # 40 mm tube with charge bands, a twist collar at the front (the to_gl clip twists it) and a rear grip
+                          # (origin = the top of the shoe, its middle; tube axis 4.2 below, muzzle at x = 13)
+shoe(-8, 8, 1.7)
+P(prism(fillet([(-10, -.7), (6, -.7), (6, -2.4), (-7.5, -2.4), (-10, -1.6)], .5), -2.1, 2.1), 'poly', .12)
+TZ = -4.2
+P(lathe([(-9.5, 2.5), (-8.8, 2.9), (4, 2.9)], z=TZ, seg=28, closed=False), 'alu', .1)     # the breech housing
+P(lathe([(-.5, 2.2), (-.5, 3.25), (5.2, 3.25), (5.2, 2.2)], z=TZ, seg=28), 'steel', .08,          # the twist collar, slotted
+  cuts=[at(turn(boxbm(.6 + i * 1.05, 1.15 + i * 1.05, -4, 4, -.35, .35), a, 'X'), 0, 0, TZ) for i in range(4) for a in (0, 90)])
+P(lathe([(4, 2.0), (4, 2.55), (12.2, 2.55), (13, 2.3), (13, 2.0)], z=TZ, seg=28), 'steel', .06)   # the tube, open at the muzzle
+for x in (6.2, 8.6, 11.0):   # charge bands
+    L(lathe([(x, 2.5), (x, 2.68), (x + 1.1, 2.68), (x + 1.1, 2.5)], z=TZ, seg=28), 'eblue')
+L(lathe([(12.6, 1.6), (12.6, 2.0), (12.75, 2.0), (12.75, 1.6)], z=TZ, seg=28), 'eblue')   # the glowing ring inside the muzzle
+for a in range(0, 360, 45): L(at(turn(at(turn(cylbm(.18, 0, .1, 0, 0, seg=8), -90, 'Y'), 9.2, 0, 2.58), a + 22.5, 'X'), 0, 0, TZ), 'alu')   # studs round the tube
+P(prism(fillet([(-8.6, TZ - 2.4), (-5.4, TZ - 2.4), (-4.6, TZ - 8.2), (-5.4, TZ - 8.8), (-7.6, TZ - 8.8), (-9, TZ - 5)], .6), -1.3, 1.3), 'poly', .14)   # the grip
+for i in range(4):
+    z = TZ - 4.4 - i * 1.0
+    box(-8.5 + i * .25, -5.2 + i * .25, -1.42, 1.42, z - .24, z + .24, 'rubber', .05)
+L(at(turn(cylbm(.32, -.05, .05, 0, 0, seg=12), 90, 'Z'), -7.8, 2.12, -1.5), 'eblue')       # charge lights on the receiver's flanks
+L(at(turn(cylbm(.32, -.05, .05, 0, 0, seg=12), 90, 'Z'), -7.8, -2.12, -1.5), 'eblue')
+
 export(OUT, None, 'aw_attachments', BAKED, tex=TEX, yup=False, spread=120)

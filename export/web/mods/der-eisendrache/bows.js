@@ -159,6 +159,10 @@ export function setupBows(api, { lowgrav, pads, traps, offMap = false } = {}) { 
   root.traverse(o => { const m = /^CASTLE_BQ_r(circle|symbol)_(\w+?)(?:_(\d))?$/.exec(o.name); if (!m) return; o.traverse(c => { if (c.isMesh) { c.material = c.material.clone(); c.material.visible = false; } });   // the node is the mesh: its material goes, its children stay
     const big = m[1] === 'circle', size = big ? 232 : 30, card = new THREE.Mesh(new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2).translate(0, 5, 0), new THREE.MeshBasicMaterial({ map: big ? ringTex : symTex[(+m[3] || 1) - 1], color: 0xff6a1a, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4 }));
     o.add(card); });
+  // the pedestals' fxanim models carry their element's arrow (BO3's scene raises it once the arrow is placed): in the
+  // bind pose it stood in the display from the start, a bow-ready look though nothing was there (user). The quest's own
+  // arrow and bow models (below) show what's on a pedestal; these stay hidden. Unique materials, so never instanced.
+  root.traverse(o => { if (/^CASTLE_BQ_pedestal_/.test(o.name)) o.traverse(c => { if (c.isMesh && /_bow_\w+_miss/.test(c.material?.name ?? '')) c.visible = false; }); });
   // the four kings' portraits (i_mtl_p7_zm_ctl_kingspainting_0N_c) weren't exported with the frames: painted stand-ins,
   // a king at four ages (BO3's order runs youngest to oldest)
   for (let i = 0; i < 4; i++) {

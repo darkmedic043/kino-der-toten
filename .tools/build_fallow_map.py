@@ -969,13 +969,20 @@ cyl('paint', .25, .05, .5, 8, C['dark'], X((TX0, 17.0, TZ0)))
 face = math.atan2(-TX0, -TZ0)   # towards the square
 text_on_cylinder('FALLOW', 1.15, (TX0, 0, TZ0), 3.0, face, 12.9, lin((.18, .3, .2)), .04)
 cyl('paint', 3.9, 3.9, .08, 24, lin((.4, .44, .42)), X((TX0, 10.95, TZ0)), caps=(True, False))   # catwalk
+# the catwalk's railing (a gap on the west, where the ladder comes up; the ladder is built with the town's vantage points), collision for the deck, the tank and the rail
+for k in range(16):
+    a0, a1 = 2 * math.pi * k / 16, 2 * math.pi * (k + 1) / 16; am = (a0 + a1) / 2
+    for r0, r1, y0, y1 in ((2.95, 3.95, 10.9, 11.03), (2.6, 3.0, 11.03, 15.4)):
+        rm, w = (r0 + r1) / 2, 2 * r1 * math.sin(math.pi / 16) + .05
+        col_box((-(r1 - r0) / 2, y0, -w / 2), ((r1 - r0) / 2, y1, w / 2), X((TX0 + math.cos(am) * rm, 0, TZ0 + math.sin(am) * rm), -math.degrees(am)))
 for k in range(24):
-    a = 2 * math.pi * k / 24; rod('paint', (TX0 + math.cos(a) * 3.85, 11.03, TZ0 + math.sin(a) * 3.85), (TX0 + math.cos(a) * 3.85, 12.0, TZ0 + math.sin(a) * 3.85), .025, 4, C['dark'])
-tube('paint', [(TX0 + math.cos(2 * math.pi * k / 24) * 3.85, 12.0, TZ0 + math.sin(2 * math.pi * k / 24) * 3.85) for k in range(25)], .03, 4, C['dark'])
-lx, lz = TX0 - 2.5, TZ0 + 0
-for s in (-.25, .25): rod('paint', (lx - .02, 0, lz + s), (lx + .6, 11, lz + s), .03, 4, C['dark'])
-for k in range(36):
-    y = .3 * k + .3; xx = lx + .6 * y / 11; rod('paint', (xx, y, lz - .25), (xx, y, lz + .25), .018, 4, C['dark'])
+    a0, a1 = math.radians(k * 15 + 7.5), math.radians(k * 15 + 22.5)
+    if abs(math.degrees(a0) - 172.5) < 1: continue   # the gap over the ladder (west, 180 degrees)
+    pa, pb = (TX0 + math.cos(a0) * 3.85, TZ0 + math.sin(a0) * 3.85), (TX0 + math.cos(a1) * 3.85, TZ0 + math.sin(a1) * 3.85)
+    rod('paint', (pa[0], 11.03, pa[1]), (pa[0], 12.0, pa[1]), .025, 4, C['dark'])
+    if abs(math.degrees(a1) - 172.5) < 1: rod('paint', (pb[0], 11.03, pb[1]), (pb[0], 12.0, pb[1]), .025, 4, C['dark'])
+    for yy in (12.0, 11.5): rod('paint', (pa[0], yy, pa[1]), (pb[0], yy, pb[1]), .025, 4, C['dark'])
+    col_box((0, 11.03, -.08), (math.hypot(pb[0] - pa[0], pb[1] - pa[1]), 12.05, .08), X((pa[0], 0, pa[1]), math.degrees(math.atan2(-(pb[1] - pa[1]), pb[0] - pa[0]))))
 cbox('concrete', 54, 54, 5.6, .25, 5.6, y0=-.04)
 
 # =====================================================================================================================
@@ -1058,6 +1065,62 @@ def qprop(Q, name, x, z, yaw=0, y=0, tint_c=WHITE, s=1.0, col=None, pitch=0):
     return xf
 def qpile(Q, x, z, kind): p = Q.p((x, 0, z)); NPILES.append((round(p[0], 2), round(p[2], 2), kind))
 def qtown(Q, x, z): p = Q.p((x, 0, z)); NTOWN.append((round(p[0], 2), round(p[2], 2)))
+
+# ---- the lived-in town (2026-12-13): vantage ladders, railings, and the spots the Shelter events use ----------------
+VMARK = []   # vantage empties: (name, (x, y, z), yaw[, extras])
+NOTEC, SAFEC, FIREC = [], [], []   # candidates for NOTE_ (x, y, z, yaw), SAFE_ (x, z, yaw), EVENT_FIRE_ (x, z)
+HUTDOORS = []   # walk-in front doors: (door point, outward normal, along, kind, W, frame, du, window u, window w)
+ALLYARDS = []   # back yards (world rects, .4 in from their walls)
+LR = random.Random(1213); CAMP = ['wait']
+RAILC = lin((.34, .33, .3))
+def rail_run(a, b, y, h=1.05, col=True, color=None):
+    """A steel railing from a to b (x, z) on a deck at height y: posts about every 1.2 m, a top and a mid rail."""
+    c = color or RAILC; dx, dz = b[0] - a[0], b[1] - a[1]; L = math.hypot(dx, dz)
+    if L < .05: return
+    n = max(1, round(L / 1.2))
+    for k in range(n + 1):
+        x, z = a[0] + dx * k / n, a[1] + dz * k / n; rod('paint', (x, y, z), (x, y + h, z), .025, 4, c)
+    for hh in (h, h * .5): rod('paint', (a[0], y + hh, a[1]), (b[0], y + hh, b[1]), .022, 4, c)
+    if col: col_box((0, y, -.08), (L, y + h + .05, .08), X((a[0], 0, a[1]), math.degrees(math.atan2(-dz, dx))))
+def deck_rail(x0, z0, x1, z1, y, gap=None, h=1.05):
+    """Railings round a deck's edge; gap = (side, centre along it, width) leaves the ladder's way in."""
+    for sd, (a, b) in {'n': ((x0, z0), (x1, z0)), 's': ((x0, z1), (x1, z1)), 'w': ((x0, z0), (x0, z1)), 'e': ((x1, z0), (x1, z1))}.items():
+        if gap and gap[0] == sd:
+            i = 0 if sd in 'ns' else 1; c, w = gap[1], gap[2]
+            m0 = list(a); m0[i] = c - w / 2; m1 = list(a); m1[i] = c + w / 2
+            if sd in 'ns': m0[1] = m1[1] = a[1]
+            else: m0[0] = m1[0] = a[0]
+            rail_run(a, tuple(m0), y, h); rail_run(tuple(m1), b, y, h)
+        else: rail_run(a, b, y, h)
+def vantage(name, p, deck):   # the standing spot on a deck, facing the square; deck = the high ground (minX, minZ, maxX, maxZ)
+    VMARK.append(('VANTAGE_' + name, (round(p[0], 2), round(p[1], 2), round(p[2], 2)), round(math.degrees(math.atan2(-p[0], -p[2])), 1), {'deck': [round(v, 2) for v in deck]}))
+def ladder(name, x, z, n, y1, y0=2.7, cage=False, top=1.0):
+    """A fixed steel ladder up a wall at (x, z) (n = the wall's outward normal) to a deck at y1. Its lower section is
+    torn off (the rails end in bent stubs at y0) and lies in the dirt; the game puts it back (VANTAGE_<name>_FOOT)."""
+    nx, nz = n; tx, tz = -nz, nx; c = lin((.4, .38, .34)); rc = lin((.5, .32, .22))
+    def P(o, s, y): return (x + nx * o + tx * s, y, z + nz * o + tz * s)
+    for s in (-.25, .25):
+        rod('paint', P(.2, s, y0), P(.2, s, y1 + top), .028, 5, c)
+        rod('paint', P(.2, s, y1 + top), P(-.25, s, y1 + top), .028, 5, c)   # the grab rails over the deck edge
+        rod('rust', P(.2, s, y0), P(.27, s * 1.15, y0 - .32), .028, 4, rc)   # a bent, torn stub
+        yb = y0 + .4
+        while yb < y1:
+            rod('paint', P(0, s, yb), P(.2, s, yb), .02, 4, c); yb += 2.8   # brackets to the wall
+    yy = y0 + .15
+    while yy < y1 - .05: rod('paint', P(.2, -.25, yy), P(.2, .25, yy), .018, 4, c); yy += .3
+    if cage:
+        hy = y0 + 2.2
+        while hy < y1 + top:
+            tube('paint', [P(.2 + .38 * math.sin(a), .38 * math.cos(a), hy) for a in [math.pi * k / 8 for k in range(9)]], .02, 4, c); hy += .9
+        for a in (math.pi * .25, math.pi * .5, math.pi * .75): rod('paint', P(.2 + .38 * math.sin(a), .38 * math.cos(a), y0 + 2.2), P(.2 + .38 * math.sin(a), .38 * math.cos(a), y1 + top - .1), .015, 4, c)
+    ang = LR.uniform(-.5, .5); ex, ez = nx * math.cos(ang) - tx * math.sin(ang), nz * math.cos(ang) - tz * math.sin(ang)   # the fallen section
+    o = P(1.3, 1.1, .04); fx_, fz_ = -ez, ex
+    for s in (-.25, .25):
+        rod('rust', (o[0] + fx_ * s - ex * 1.3, .04, o[2] + fz_ * s - ez * 1.3), (o[0] + fx_ * s + ex * 1.3, .04, o[2] + fz_ * s + ez * 1.3), .028, 5, rc)
+    for k in range(8):
+        e = -1.15 + k * .33; rod('rust', (o[0] - fx_ * .25 + ex * e, .04, o[2] - fz_ * .25 + ez * e), (o[0] + fx_ * .25 + ex * e, .04, o[2] + fz_ * .25 + ez * e), .018, 4, rc)
+    yaw = math.degrees(math.atan2(-nx, -nz))   # facing the wall
+    VMARK.append(('VANTAGE_%s_FOOT' % name, (round(x + nx * 1.0, 2), 0, round(z + nz * 1.0, 2)), round(yaw, 1), {'gapTop': y0, 'ladder': [round(x, 2), round(z, 2)], 'top': y1}))
 
 STYLES = [('brick', lin((.82, .56, .47)), C['trim']), ('brick', lin((.66, .46, .4)), C['cream']), ('brick', lin((.76, .64, .54)), C['trim']),
           ('plaster', lin((.93, .87, .74)), C['trimdark']), ('plaster', lin((.8, .85, .8)), C['trim']), ('plaster', lin((.92, .78, .66)), C['trim']),
@@ -1254,6 +1317,13 @@ def furnish(xf, W, D, du, kind, rs):
     def ip(name, u, v, yaw=0, col=None, tint_c=WHITE, y=0):
         f = xf @ X((u, y, -v), yaw); place(name, f, tint_c)
         if col: col_box((-col[0] / 2, 0, -col[2] / 2), (col[0] / 2, col[1], col[2] / 2), f)
+        return f
+    def fu(k): return -s * (W / 2 - k)   # k metres in from the far side wall's outer face
+    def notew(q): d = xf.n((0, 0, 1)); NOTEC.append((round(q[0], 2), round(q[1], 2), round(q[2], 2), round(math.degrees(math.atan2(d[0], d[2])), 1), kind))
+    def note(u, y, v): notew(xf.p((u, y, -v)))
+    out_d = xf.n((-s, 0, 0)); q = xf.p((fu(.6), 0, -.65))
+    if kind != 'camp': SAFEC.append((round(q[0], 2), round(q[2], 2), round(math.degrees(math.atan2(out_d[0], out_d[2])), 1)))
+    if kind in ('house', 'kitchen', 'bedroom'): FIREC.append([tuple(round(c, 2) for c in xf.p((u, 0, -D / 2))[::2]) for u in (0, du * .5, du)])
     if kind == 'shop':
         ip('counter', -s * (W / 2 - .5), 2.6, fy, (.64, .9, 1.84), lin((.85, .82, .7)))
         ip('gondola' if rs.random() < .3 else 'shelf', -s * (W / 2 - 2.6), D * .55, 0, (.9, 1.6, 2))
@@ -1262,16 +1332,53 @@ def furnish(xf, W, D, du, kind, rs):
         col_box((-.4, 0, -.4), (.4, .8, .4), xf @ X((-s * (W / 2 - 1.5) + .27, 0, -(D - .5))))
         ip('carton', -s * (W / 2 - 1.4), D * .3, rs.uniform(0, 90)); ip('carton', -s * (W / 2 - 1.6), D * .3 + .7, rs.uniform(0, 90))
     elif kind == 'office':
-        ip('desk', -s * (W / 2 - .9), 3, fy, (.76, .8, 1.5), lin((.75, .78, .7))); ip('ochair', -s * (W / 2 - 1.8), 3, fy + 180 + rs.uniform(-30, 30))
+        f = ip('desk', -s * (W / 2 - .9), 3, fy, (.76, .8, 1.5), lin((.75, .78, .7))); notew(f.p((-.2, .76, -.1)))
+        ip('ochair', -s * (W / 2 - 1.8), 3, fy + 180 + rs.uniform(-30, 30))
         ip('filing', -s * (W / 2 - .4), D - 1.2, fy, (.62, 1.32, .47), lin((.7, .72, .66))); ip('filing_open', -s * (W / 2 - .4), D - 1.9, fy, (.62, 1.32, .47))
         ip('bookcase', -s * (W / 2 - .2), 6, fy, (.32, 1.8, .9))
+    elif kind == 'kitchen':   # counters, a stove and a fridge along the far wall, a table with two chairs
+        for v in (2.0, 3.86): ip('counter', fu(.57), v, fy, (.64, 1.0, 1.84), lin((.85, .82, .7)))
+        ip('cans', fu(.6), 2.3, fy + 90, y=.9); ip('stove', fu(.55), 5.2, fy, (.6, 1.08, .62)); ip('fridge', fu(.6), 6.05, fy, (.7, 1.65, .66), rs.choice((WHITE, lin((.8, .85, .7)))))
+        ip('table', fu(2.4), D * .62, 90, (1.4, .76, .86)); ip('chair', fu(2.4), D * .62 + 1.0, -90); ip('chair', fu(2.4), D * .62 - 1.0, 90)
+        note(fu(2.4) + .15, .76, D * .62 + .3)
+    elif kind == 'bedroom':   # a double bed by the front, a nightstand, a child's cot, a wardrobe, a packed bag
+        f = ip('bed', fu(1.3), 2.1, fy, None, rs.choice((lin((.55, .62, .75)), lin((.75, .55, .5)), lin((.6, .7, .55))))); col_box((-1.06, 0, -.5), (1.0, .62, .5), f)
+        ip('teatable', fu(.45), 2.95, fy, (.45, .75, .6)); ip('cot', fu(1.2), 5.0, fy, (1.9, .53, .7), lin((.5, .5, .55)))
+        ip('rug', fu(2.6), 3.8, 90, None, rs.choice((lin((.55, .3, .25)), lin((.3, .38, .5)))), y=.03)
+        ip('bookcase', fu(.2), 6.8, fy, (.32, 1.8, .9)); ip('wardrobe', fu(.6), D - 1.0, fy, (.66, 2.02, 1.04), lin((.7, .6, .5)))
+        ip('bag0', fu(2.6), 1.1, rs.uniform(0, 360))
+    elif kind == 'workshop':   # two workbenches under pegboards, a rack, drums, tyres and a bike
+        for v in (2.4, 4.6): f = ip('bench', fu(.6), v, fy); col_box((-.34, 0, -.9), (.51, .95, .9), f)
+        ip('rack', fu(.35), 6.4, fy, (.4, 1.3, .72)); q = xf.p((fu(.55), 0, -(D - .7))); barrel(q[0], q[2], color=rs.choice((C['red'], C['blue'], None)), mat='paint')
+        ip('jerrycan', fu(1.3), D - .6, rs.uniform(0, 40))
+        for k in range(3): tyre(xf @ X((fu(2.0), .24 * k, -(D - 1.0)), rs.uniform(0, 90)))
+        ip('bike', fu(1.7), 7.6, 90 + rs.uniform(-6, 6))
+    elif kind == 'camp':   # survivors' camp: mattresses along the far wall, a ringed fire pit, rations and water
+        for k, (v0, v1) in enumerate(((1.35, 3.2), (3.4, 5.25), (5.45, 7.3))):
+            a, b = sorted((fu(.3), fu(1.3)))
+            box('flat', (a, .03, -v1), (b, .21, -v0), lin((.78, .74, .64)), xf); box('flat', (a + .05, .21, -v1 + .05), (b - .05, .25, -(v0 + .55)), rs.choice((lin((.45, .25, .2)), lin((.3, .35, .48)), lin((.4, .45, .3)))), xf)
+            pu = fu(.55); box('flat', (pu - .22, .21, -(v1 - .12)), (pu + .22, .32, -(v1 - .5)), lin((.85, .85, .8)), xf)
+            if k != 1: ip('bag0', fu(1.75), v0 + .6, rs.uniform(0, 360))
+        fu_, fv = fu(2.4), D - 2.4; c = xf.p((fu_, 0, -fv))
+        cyl('flat', .4, .4, .02, 12, lin((.08, .07, .06)), X((c[0], .03, c[2])), caps=(False, True))
+        for k in range(10):
+            a = 2 * math.pi * k / 10; cbox('concrete', c[0] + math.cos(a) * .5, c[2] + math.sin(a) * .5, .2, .16, .16, lin((.55, .53, .5)), yaw=-math.degrees(a) + rs.uniform(-15, 15))
+        for k in range(4):
+            a = rs.uniform(0, 6.28); rod('wood', (c[0] + math.cos(a) * .32, .06, c[2] + math.sin(a) * .32), (c[0] - math.cos(a) * .25, .16, c[2] - math.sin(a) * .25), .045, 5, lin((.12, .1, .08)))
+        for sx in (-1, 1): rod('paint', (c[0] + sx * .45, 0, c[2]), (c[0] + sx * .45, .62, c[2]), .015, 3, C['dark'])
+        rod('paint', (c[0] - .45, .62, c[2]), (c[0] + .45, .62, c[2]), .015, 3, C['dark']); cyl('paint', .14, .13, .2, 10, C['dark'], X((c[0], .42, c[2])), caps=(True, False))
+        col_box((-.6, 0, -.6), (.6, .55, .6), X(c))
+        crate(*xf.p((fu(.6), 0, -(D - .65)))[::2], yaw=rs.uniform(-8, 8)); crate(*xf.p((fu(.6), 0, -(D - 1.75)))[::2], yaw=rs.uniform(-8, 8))
+        for k in range(3): ip('cans', fu(.6), D - .65, fy + rs.uniform(-20, 20) + 90 * (k & 1), y=1.0 + .14 * k)
+        note(fu(.75), 1.0, D - 1.85)
+        for k in range(4): q = xf.p((fu(1.4) + s * .3 * (k & 1), 0, -(D - .45 - .3 * (k >> 1)))); cyl('paint', .13, .13, .38, 10, lin((.3, .5, .75)), X((q[0], 0, q[2])), caps=(False, True)); cyl('paint', .04, .04, .06, 6, WHITE, X((q[0], .38, q[2])), caps=(False, True))
     else:
         ip('rug', -s * 1.0, D / 2, 0, None, rs.choice((lin((.55, .3, .25)), lin((.3, .38, .5)))), y=.03)
         ip('sofa', -s * (W / 2 - .5), D * .45, fy, (.85, .9, 2), rs.choice((lin((.45, .5, .38)), lin((.6, .35, .3)))))
         ip('tv', -s * (W / 2 - 3.0), D * .45, fy + 180, (.6, 1, .9))
         ip('table', -s * (W / 2 - 1.5), D - 1.2, 0, (1.4, .76, .85)); ip('chair', -s * (W / 2 - 1.5), D - 2.0, 90)
-        ip('bookcase', -s * (W / 2 - .2), D * .8, fy, (.32, 1.8, .9))
-    p = xf.p((0 if kind != 'house' else -s * .3, 0, -(D - 2.6))); return (p[0], p[2])
+        ip('bookcase', -s * (W / 2 - .2), D * .8, fy, (.32, 1.8, .9)); note(-s * (W / 2 - 1.5) + .25, .76, D - 1.15)
+    p = xf.p((0 if kind in ('shop', 'office') else -s * .3 if kind == 'house' else s * .5, 0, -(D - 2.6))); return (p[0], p[2])
 
 def yard_wall(Q, x0, z0, x1, z1, gaps=(), kind='brick', h=1.9, rs=None):
     """A straight yard wall (axis aligned in the template), gaps = [(centre, width)] along it."""
@@ -1318,6 +1425,7 @@ def yard_stuff(Q, x0, z0, x1, z1, rs):
     elif r < .74 and (x1 - x0) > 3 and (z1 - z0) > 3:
         p = Q.p((cx, 0, cz)); tree(p[0], p[2], rs.uniform(5, 7), seed=int(rs.random() * 1e6))
     elif r < .84: qprop(Q, rs.choice(('mower', 'bike', 'gardentools')), cx, cz, rs.uniform(0, 360))
+    return r
 
 def strip_units(u0, u1, alleys, rs, wmin=6.2, wmax=9.0):
     """Split [u0, u1] into building plots of 6-9 m, leaving 3.5 m alleys at the given centres."""
@@ -1349,17 +1457,25 @@ def terrace(Q, f, F, u0, u1, d, alleys, rs, enter=0, shop_p=.55, tall=.2, pave=N
         st = rs.choice(STYLES)
         if i in ent:
             kind = 'shop' if rs.random() < shop_p else rs.choice(('house', 'office'))
+            if kind == 'house': kind = LR.choice(('house', 'kitchen', 'bedroom', 'house', 'workshop'))
+            if CAMP[0] == 'next' and kind != 'shop': kind = 'camp'; CAMP[0] = 'done'
             fxf, W = face_xf(x0, z0, x1, z1, f); back = {'n': 's', 's': 'n', 'w': 'e', 'e': 'w'}[f]
             ds = rs.choice((-1, 1)); du = ds * (W / 2 - 1.3)
             gaps = {f: [(du, 1.4, 'door'), (-ds * (W / 4 - .2), max(1.2, W / 2 - 1.2), 'shop' if kind == 'shop' else 'window')], back: [(-du, 1.4, 'door')]}
             hh = 3.8 if kind != 'office' else 3.6
-            hut(Q, x0 + (.0), z0, x1, z1, hh, gaps, st, rs, floor_mat='tiles' if kind == 'shop' else 'wood')
+            hut(Q, x0 + (.0), z0, x1, z1, hh, gaps, st, rs, floor_mat='tiles' if kind in ('shop', 'kitchen') else 'wood')
             ceil_lamp(Q, (x0 + x1) / 2, (z0 + z1) / 2, hh)
             xf = Q @ fxf
             if kind == 'shop': shop_sign(xf, W, next_shop(), rs, y=hh + .15)
             wall_lamp(xf, du - ds * 1.05, 2.5, 'porch')
             pp = furnish(xf, W, d, du, kind, rs)
             if inner is not None: inner.append(pp)
+            wu, ww = -ds * (W / 4 - .2), max(1.2, W / 2 - 1.2)
+            HUTDOORS.append((xf.p((du, 0, 0)), xf.n((0, 0, 1)), xf.n((1, 0, 0)), kind, W, xf, du, wu, ww))
+            if kind == 'camp' or (kind != 'shop' and LR.random() < .3):   # the window boarded up from inside
+                for k in range(4):
+                    yy = .95 + k * .3 + LR.uniform(-.04, .04); tl = LR.uniform(-6, 6)
+                    box('wood', (-ww / 2 - .15, -.09, -.31), (ww / 2 + .15, .09, -.26), lin(tuple(v * LR.uniform(.75, 1.0) for v in (.8, .68, .5))), xf @ X((wu, yy, 0), roll=tl))
             out.append((ua, ub, 'enter'))
         elif rs.random() < vacant:   # an empty lot: rubble, weeds, a broken front wall
             GRIME[0] = True
@@ -1396,7 +1512,7 @@ def terrace(Q, f, F, u0, u1, d, alleys, rs, enter=0, shop_p=.55, tall=.2, pave=N
             g = rs.uniform(ua2 + 1.2, ub2 - 1.2)
             q0, q1 = RECT(f, F, ua2, ub2, d + yard, d + yard)[0:2], RECT(f, F, ua2, ub2, d + yard, d + yard)[2:4]
             yard_wall(Q, q0[0], q0[1], q1[0], q1[1], gaps=[(g, 1.8)], kind=yk)
-            yard_stuff(Q, x0 + .4, z0 + .4, x1 - .4, z1 - .4, rs)
+            ALLYARDS.append(qrect(Q, x0 + .4, z0 + .4, x1 - .4, z1 - .4) + (yard_stuff(Q, x0 + .4, z0 + .4, x1 - .4, z1 - .4, rs),))
             if store is not None: store.append((x0, z0, x1, z1))
     return out
 
@@ -1420,7 +1536,7 @@ def block(Q, x0, z0, x1, z1, fronts, rs, d=11, yd=5, enter=1, inner=None):
             ya, yb = u0, u1
             if near[first] in ('x0', 'z0'): ya += yd   # the yards start where the lane does (not beside the first front's yards)
             else: yb -= yd
-        terrace(Q, f, F(f), u0, u1, d, alleys, rs, enter=enter if i < 2 else 0, pave=pave, yard=yd, yrange=(ya, yb), store=yards, tall=.25 if pave and pave > 3 else .1, inner=inner, prange=edge(f))
+        terrace(Q, f, F(f), u0, u1, d, alleys, rs, enter=enter + 1 if i < 2 else 0, pave=pave, yard=yd, yrange=(ya, yb), store=yards, tall=.25 if pave and pave > 3 else .1, inner=inner, prange=edge(f))
     lx0, lz0, lx1, lz1 = x0, z0, x1, z1
     for f, _, _ in fronts:
         if f == 'n': lz0 += d + yd
@@ -1584,11 +1700,27 @@ def church(Q, rs):
             col_box((x0, 0, z), (x1, .9, z + .5), Q)
     box('concrete', (89.5, 0, 106.5), (94.5, 1.0, 108), lin((.85, .82, .76)), Q, col=True); box('paint', (89.4, 1.0, 106.4), (94.6, 1.06, 108.1), lin((.75, .1, .1)), Q)
     # the tower: a stone shaft with belfry openings, a spire and a cross
-    GRIME[0] = True; box('brick', (99.5, 0, 79), (105, 16, 84.5), stone[1], Q, bottom=False); GRIME[0] = False; col_box((99.5, 0, 79), (105, 16, 84.5), Q)
+    # (2026-12-13) the belfry is open: four corner piers over the shaft, a parapet with a way in from the ladder (east), a bell
+    GRIME[0] = True; box('brick', (99.5, 0, 79), (105, 11.8, 84.5), stone[1], Q, bottom=False); col_box((99.5, 0, 79), (105, 11.8, 84.5), Q)
+    for px, pz in ((99.5, 79), (103.25, 79), (99.5, 82.75), (103.25, 82.75)): box('brick', (px, 11.8, pz), (px + 1.75, 15.8, pz + 1.75), stone[1], Q, col=True)
+    GRIME[0] = False
+    for f in 'nswe':   # the parapets between the piers (collision a little higher than they look, so nobody steps off)
+        segs = [(80.75, 81.35), (82.15, 82.75)] if f == 'e' else [(101.25, 103.25) if f in 'ns' else (80.75, 82.75)]
+        for a, b in segs:
+            lo, hi = {'n': ((a, 11.8, 79), (b, 12.55, 79.35)), 's': ((a, 11.8, 84.15), (b, 12.55, 84.5)), 'w': ((99.5, 11.8, a), (99.85, 12.55, b)), 'e': ((104.65, 11.8, a), (105, 12.55, b))}[f]
+            box('brick', lo, hi, stone[1], Q); box('concrete', (lo[0] - .03, 12.55, lo[2] - .03), (hi[0] + .03, 12.63, hi[2] + .03), lin((.78, .76, .72)), Q)
+            col_box(lo, (hi[0], 13.3, hi[2]), Q)
+    box('concrete', (99.3, 15.8, 78.8), (105.2, 16.1, 84.7), lin((.7, .68, .64)), Q, col=True, bottom=True)
+    BRONZE = lin((.55, .4, .2))
+    cyl('paint', .58, .34, .62, 16, BRONZE, Q @ X((102.25, 13.95, 81.75)), caps=(False, False)); cyl('paint', .34, .12, .3, 16, BRONZE, Q @ X((102.25, 14.57, 81.75)), caps=(False, True))
+    cyl('paint', .6, .58, .07, 16, BRONZE, Q @ X((102.25, 13.9, 81.75)), caps=(False, False)); rod('paint', Q.p((102.25, 14.8, 81.75)), Q.p((102.25, 14.05, 81.75)), .03, 4, C['dark'])
+    box('wood', (101.0, 14.95, 81.65), (103.5, 15.2, 81.85), lin((.42, .3, .22)), Q)
+    for xx in (101.1, 103.4): box('wood', (xx - .1, 15.2, 81.65), (xx + .1, 15.8, 81.85), lin((.42, .3, .22)), Q)
+    lp, ln = Q.p((105, 0, 81.75)), Q.n((1, 0, 0)); ladder('belfry', lp[0], lp[2], (ln[0], ln[2]), 11.8)
+    vantage('belfry', Q.p((102.25, 11.8, 81.75)), qrect(Q, 99.85, 79.35, 104.65, 84.15))
     ROOMS.append(qrect(Q, 99.2, 78.7, 105.3, 84.8))
     for f in 'nswe':
         fxf, W = face_xf(99.5, 79, 105, 84.5, f); xf = Q @ fxf
-        poly('flat', [(-1, 12.5, .02), (1, 12.5, .02), (1, 14.6, .02), (-1, 14.6, .02)], C['black'], xf, hint=(0, 0, 1))
         box('paint', (-2.85, 11.8, 0), (2.85, 12.0, .12), C['trim'], xf); box('paint', (-2.85, 15.8, 0), (2.85, 16.1, .14), C['trim'], xf)
         if f == 'n':
             cyl('flat', .9, .9, .06, 16, C['cream'], xf @ X((0, 9.6, 0), pitch=90), caps=(False, True))
@@ -1706,11 +1838,201 @@ for k in range(4):
 # ---- terraces along the four roads inside the old ring (between the square's arms and the old landmarks) --------------
 I4 = X()
 ri = random.Random(611)
-terrace(I4, 'w', 8.8, -60, -33, 10, [-46], ri, enter=1, pave=3.5)     # north road, east side (by the market)
-terrace(I4, 'e', -8.8, -60, -33, 10, [-44], ri, enter=1, pave=3.5)    # north road, west side (by the gas station)
-terrace(I4, 's', -8.8, 27.5, 58, 10, [41], ri, enter=0, pave=3.5)     # east road, north side (in front of the market)
-terrace(I4, 'w', 8.8, 33, 60, 10, [46], ri, enter=1, pave=3.5)        # south road, east side (by the depot)
-terrace(I4, 'n', 8.8, -58, -32, 10, [-42], ri, enter=0, pave=3.5)     # west road, south side (in front of the houses)
+CAMP[0] = 'next'   # the first walk-in house of the inner terraces is the survivors' camp
+terrace(I4, 'w', 8.8, -60, -33, 10, [-46], ri, enter=2, pave=3.5)     # north road, east side (by the market)
+terrace(I4, 'e', -8.8, -60, -33, 10, [-44], ri, enter=2, pave=3.5)    # north road, west side (by the gas station)
+terrace(I4, 's', -8.8, 27.5, 58, 10, [41], ri, enter=1, pave=3.5)     # east road, north side (in front of the market)
+terrace(I4, 'w', 8.8, 33, 60, 10, [46], ri, enter=2, pave=3.5)        # south road, east side (by the depot)
+terrace(I4, 'n', 8.8, -58, -32, 10, [-42], ri, enter=1, pave=3.5)     # west road, south side (in front of the houses)
+
+
+# =====================================================================================================================
+# the town's own buildings (2026-12-13): a fire station with its hose tower, a diner, a radio shack under a mast, a
+# clinic, a feed silo; and the ladders up to the vantage points (firehouse, mast, silo, tower; the belfry's is the church's)
+# =====================================================================================================================
+NB0, NBP0 = len(COL), len(PLACED)
+rb = random.Random(1214)
+def kprop(name, x, z, yaw=0, y=0, tint_c=WHITE, col=True):   # a kit with a collision box of its own bounds
+    xf = X((x, y, z), yaw); place(name, xf, tint_c)
+    if col: b = KBOX[name]; col_box((b[0], b[1], b[2]), (b[3], b[4], b[5]), xf)
+    return xf
+def spec_note(x, y, z, yaw, kind): NOTEC.append((round(x, 2), round(y, 2), round(z, 2), yaw, kind))
+SPECIAL_SAFE = []
+# -- the fire station (27..43 x 11..23): two engine bays on the east road, a crew room at the back, the hose tower
+FSC = lin((.62, .3, .24))
+hut(I4, 27, 11, 43, 23, 5.0, {'n': [(4, 3.6, 'open', 4.0), (-2.5, 3.6, 'open', 4.0), (-6.4, 1.2, 'door')], 's': [(-4, 1.2, 'door'), (3, 2, 'window')],
+    'w': [(2, 1.2, 'door'), (-3, 1.6, 'window')], 'e': [(-3, 1.6, 'window')]}, ('brick', FSC, C['cream']), rb, floor_mat='concrete')
+xf, W = face_xf(27, 11, 43, 23, 'n')
+box('paint', (-5.4, 4.12, 0), (5.4, 4.86, .12), C['cream'], xf); text('FALLOW FIRE STATION', .42, xf @ X((0, 4.49, .125)), C['red'], depth=.02)
+for u in (4, -2.5): box('paint', (u - 1.95, 4.02, -.55), (u + 1.95, 4.4, -.26), C['dark'], xf)   # shutter drums inside, over the bays
+box('tin', (-2.5 - 1.8, 2.75, -.2), (-2.5 + 1.8, 4.02, -.1), lin((.62, .62, .6)), xf)   # the empty bay's shutter, half down
+for k in range(5): box('paint', (-2.5 - 1.8, 2.8 + k * .25, -.09), (-2.5 + 1.8, 2.83 + k * .25, -.08), lin((.4, .4, .38)), xf)
+poly('concrete', [(27, .025, 5.6), (43, .025, 5.6), (43, .025, 10.9), (27, .025, 10.9)], lin((.72, .7, .66)), hint=(0, 1, 0))   # the apron
+for x in (29.2, 32.8, 35.7, 39.3): poly('hazard', [(x - .1, .03, 6.0), (x + .1, .03, 6.0), (x + .1, .03, 10.8), (x - .1, .03, 10.8)], WHITE, hint=(0, 1, 0))
+RED = lin((.6, .09, .07))   # the engine, left in its bay
+box('paint', (29.85, .45, 13.55), (32.15, 2.6, 15.7), RED); box('paint', (29.85, .45, 15.75), (32.15, 2.3, 20.85), RED)
+poly('glass', [(32.0, 1.55, 13.54), (30.0, 1.55, 13.54), (30.0, 2.4, 13.54), (32.0, 2.4, 13.54)], GLASS_DK, hint=(0, 0, -1))
+for sx in (29.84, 32.16): poly('glass', [(sx, 1.55, 13.8), (sx, 1.55, 15.2), (sx, 2.4, 15.2), (sx, 2.4, 13.8)], GLASS_DK, hint=(sx - 31, 0, 0))
+box('paint', (29.8, 1.15, 15.9), (32.2, 1.25, 20.7), C['cream']); box('paint', (29.95, .3, 13.35), (32.05, .7, 13.56), C['steel'])
+for z in (14.6, 18.2, 19.8):
+    for a, b in ((29.65, 29.95), (32.05, 32.35)): rod('rubber', (a, .45, z), (b, .45, z), .45, 12, C['black'], caps=True)
+for x in (30.45, 31.55): rod('paint', (x, 2.45, 15.6), (x, 2.45, 21.3), .04, 5, C['steel'])
+z = 15.9
+while z < 21.2: rod('paint', (30.45, 2.45, z), (31.55, 2.45, z), .025, 4, C['steel']); z += .35
+cyl('paint', .35, .35, .9, 12, C['steel'], X((30.55, .9, 21.2), 90, 90), caps=(True, True))   # the hose reel at the back
+col_box((29.65, 0, 13.35), (32.35, 2.6, 21.6))
+for z in (15.7, 16.6):   # hose coils on the west wall
+    tube('rubber', [(27.36, 1.45 + .32 * math.cos(2 * math.pi * k / 12), z + .32 * math.sin(2 * math.pi * k / 12)) for k in range(13)], .05, 5, lin((.78, .72, .55)))
+    rod('paint', (27.25, 1.75, z), (27.45, 1.75, z), .02, 4, C['dark'])
+box('paint', (42.25, 0, 14.8), (42.75, 1.95, 18.2), lin((.45, .5, .55)), col=True)   # crew lockers
+for k in range(8): box('paint', (42.23, .1, 14.8 + k * .425 - .008), (42.25, 1.9, 14.8 + k * .425 + .008), C['dark'])
+box('wood', (41.25, .42, 15.0), (41.65, .47, 18.0), lin((.6, .45, .3))); col_box((41.25, 0, 15.0), (41.65, .47, 18.0))
+kprop('desk', 39.6, 22.35, 90, tint_c=lin((.7, .72, .66))); prop('ochair', 39.6, 21.45, -90, tint_c=lin((.3, .3, .3)))
+spec_note(39.5, .76, 22.55, 180, 'firehouse')
+kprop('table', 35.5, 21.5, 0); prop('chair', 35.1, 20.72, -90); prop('chair', 35.9, 20.72, -90)
+prop('board', 35.5, 22.72, 90, y=1.15); spec_note(35.3, .76, 21.4, 180, 'firehouse')
+kprop('teatable', 33.6, 22.4, 90); kprop('filing', 28.0, 11.6, -90, tint_c=lin((.6, .16, .12)))
+NPILES.append((37.5, 16.5, 'crate'))   # gear left in the empty bay
+SPECIAL_SAFE.append((27.6, 22.4, -90))
+ceil_lamp(I4, 31, 17, 5.0); ceil_lamp(I4, 38, 17, 5.0)
+box('brick', (43, 0, 11), (46.6, 13.15, 14.6), FSC, col=True)   # the hose tower
+box('concrete', (42.92, 12.9, 10.92), (46.68, 13.15, 14.68), lin((.7, .68, .64)))
+for y in (4.0, 7.6, 10.6):
+    poly('glass', [(45.3, y, 10.99), (44.3, y, 10.99), (44.3, y + 1.3, 10.99), (45.3, y + 1.3, 10.99)], GLASS_DK, hint=(0, 0, -1))
+    box('paint', (44.2, y - .1, 10.9), (45.4, y, 11.0), C['cream'])
+for x, z in ((43.2, 11.2), (46.4, 11.2), (43.2, 14.4), (46.4, 14.4)): rod('paint', (x, 13.15, z), (x, 15.5, z), .05, 6, C['dark'])
+box('tin', (42.85, 15.5, 10.85), (46.75, 15.62, 14.75), lin((.55, .56, .54)), bottom=True)
+rod('paint', (44.8, 15.62, 12.8), (44.8, 16.2, 12.8), .04, 5, C['dark']); cyl('paint', .22, .34, .4, 10, C['red'], X((44.8, 16.2, 12.8)), caps=(True, True))
+deck_rail(43.1, 11.1, 46.5, 14.5, 13.15, gap=('e', 12.8, .8))
+ladder('firehouse', 46.6, 12.8, (1, 0), 13.15)
+vantage('firehouse', (44.6, 13.15, 12.8), (43.1, 11.1, 46.5, 14.5))
+ROOMS.append((42.6, 10.6, 47.0, 15.0))
+# -- the diner (-58.5..-45.5 x -20.5..-11.5), facing the west road: booths in the window, a counter and its kitchen
+TEAL = lin((.2, .5, .5))
+hut(I4, -58.5, -20.5, -45.5, -11.5, 3.9, {'s': [(3, 1.4, 'door'), (-3.2, 4.6, 'window'), (5.4, 1.4, 'window')], 'n': [(-4.5, 1.2, 'door')],
+    'w': [(0, 1.6, 'window')], 'e': [(0, 1.6, 'window')]}, ('plaster', lin((.93, .9, .8)), TEAL), rb, floor_mat='tiles')
+for f in 'nswe':
+    xf, W = face_xf(-58.5, -20.5, -45.5, -11.5, f); box('paint', (-W / 2 - .02, 2.55, 0), (W / 2 + .02, 2.85, .05), TEAL, xf)
+xf, W = face_xf(-58.5, -20.5, -45.5, -11.5, 's')
+for u in (-2.0, 2.0): rod('paint', xf.p((u, 4.1, -.5)), xf.p((u, 4.6, -.5)), .04, 5, C['dark'])
+box('paint', (-2.3, 4.6, -.6), (2.3, 5.5, -.45), C['red'], xf); text('DINER', .72, xf @ X((0, 5.05, -.445)), C['cream'], depth=.02)
+SEAT = lin((.62, .12, .1))
+for bx in (-56.9, -54.3):   # booths under the big window
+    box('paint', (bx - .38, .72, -13.55), (bx + .38, .76, -11.8), C['cream']); rod('paint', (bx, 0, -12.7), (bx, .72, -12.7), .05, 6, C['steel'])
+    for sx in (-1, 1):
+        xb = bx + sx * .78
+        box('paint', (xb - .2, .3, -13.6), (xb + .2, .48, -11.78), SEAT); box('paint', (xb + sx * .2 - .07, .3, -13.6), (xb + sx * .2 + .07, 1.15, -11.78), SEAT)
+    col_box((bx - 1.05, 0, -13.6), (bx + 1.05, 1.15, -11.75))
+box('paint', (-57.5, 0, -16.4), (-50.5, 1.0, -15.8), TEAL, col=True); box('paint', (-57.55, 1.0, -16.45), (-50.45, 1.05, -15.75), lin((.85, .85, .82)))
+for k in range(6):
+    x = -57.0 + k * 1.2; rod('paint', (x, 0, -15.2), (x, .7, -15.2), .035, 5, C['steel']); cyl('paint', .19, .19, .08, 10, SEAT, X((x, .7, -15.2)), caps=(False, True))
+kprop('fridge', -56.9, -19.8, -90); kprop('stove', -56.0, -19.93, -90); kprop('counter', -54.25, -19.92, -90); kprop('counter', -52.4, -19.92, -90)
+kprop('cooler', -46.2, -13.6, 180)
+spec_note(-53.0, 1.05, -16.1, 0, 'diner'); SPECIAL_SAFE.append((-57.9, -19.9, -90))
+ceil_lamp(I4, -55, -14, 3.9); ceil_lamp(I4, -49, -16, 3.9)
+# -- the radio shack (-36..-28 x -58..-52) and its mast
+hut(I4, -36, -58, -28, -52, 3.2, {'s': [(2, 1.2, 'door'), (-2, 1.4, 'window')], 'e': [(0, 1.2, 'window')], 'w': [(-1, 1.2, 'window')]}, ('siding', lin((.55, .6, .5)), C['trim']), rb)
+xf, W = face_xf(-36, -58, -28, -52, 's')
+box('paint', (-2.6, 2.45, 0), (2.6, 2.92, .1), C['dark'], xf); text('KFLW RADIO', .3, xf @ X((0, 2.685, .105)), C['cream'], depth=.02)
+box('wood', (-35.2, .74, -57.7), (-31.5, .78, -56.9), lin((.55, .42, .3))); box('wood', (-35.2, 0, -57.7), (-35.0, .74, -56.9), lin((.5, .38, .27)))
+box('wood', (-31.7, 0, -57.7), (-31.5, .74, -56.9), lin((.5, .38, .27))); col_box((-35.2, 0, -57.7), (-31.5, .78, -56.9))
+for x0, x1, h, c in ((-34.9, -34.1, .3, lin((.3, .3, .28))), (-33.9, -33.0, .26, lin((.45, .42, .35))), (-34.8, -33.2, .25, C['dark'])):
+    y0 = .78 if h != .25 else 1.12
+    box('paint', (x0, y0, -57.68), (x1, y0 + h, -57.3), c)
+    for k in range(3): cyl('paint', .03, .03, .02, 8, lin((.85, .82, .7)), X((x0 + .15 + k * .2, y0 + h * .5, -57.29), 0, 90), caps=(True, True))
+box('paint', (-34.9, 1.06, -57.72), (-33.1, 1.1, -57.3), lin((.4, .3, .22)))   # the shelf over the sets
+rod('paint', (-32.6, .78, -57.2), (-32.55, 1.05, -57.15), .012, 4, C['dark']); cyl('paint', .03, .03, .07, 6, C['dark'], X((-32.55, 1.05, -57.15)))   # the microphone
+prop('ochair', -33.3, -56.2, 90, tint_c=lin((.3, .3, .3)))
+spec_note(-32.2, .78, -57.3, 0, 'radio')
+kprop('cot', -35.35, -54.4, 90, tint_c=lin((.4, .42, .28))); kprop('shelf', -28.5, -56.5, 180)
+box('paint', (-37.6, 0, -55.6), (-36.6, .75, -54.6), lin((.7, .55, .15)), col=True); rod('paint', (-36.8, .75, -55.4), (-36.8, 1.3, -55.4), .04, 5, C['dark'])   # the generator
+tube('rubber', [(-36.6, .5, -55.1), (-36.3, .1, -55.1), (-36.05, .3, -55.1), (-36.0, 1.0, -55.1)], .02, 4, C['black'])
+SPECIAL_SAFE.append((-28.6, -57.4, 90))
+ceil_lamp(I4, -32, -55, 3.2)
+MC = lin((.6, .6, .58))
+LEGS = [(-26.2, -56.2), (-23.8, -56.2), (-23.8, -53.8), (-26.2, -53.8)]
+for x, z in LEGS: rod('paint', (x, 0, z), (x, 9.38, z), .07, 6, MC); col_cbox(x, z, .3, 9.38, .3)
+for i in range(4):
+    (ax, az), (bx_, bz) = LEGS[i], LEGS[(i + 1) % 4]
+    for y in (.3, 3.1, 5.9, 8.7): rod('paint', (ax, y, az), (bx_, y, bz), .03, 4, MC)
+    if i == 2: continue   # the south face (the ladder's) has no diagonals
+    for y0, y1 in ((.3, 3.1), (3.1, 5.9), (5.9, 8.7)): rod('paint', (ax, y0, az), (bx_, y1, bz), .025, 4, MC); rod('paint', (bx_, y0, bz), (ax, y1, az), .025, 4, MC)
+box('paint', (-26.5, 9.38, -56.5), (-23.5, 9.5, -53.8), lin((.45, .46, .44)), col=True)
+deck_rail(-26.5, -56.5, -23.5, -53.8, 9.5, gap=('s', -25, .8))
+rod('paint', (-25, 9.5, -56.1), (-25, 20.5, -56.1), .07, 6, MC)
+for x, z in ((-26.3, -56.4), (-23.7, -56.4), (-25, -54.6)): rod('paint', (x, 9.5, z), (-25, 15.5, -56.1), .03, 4, MC)
+for y in (12, 15, 18): rod('paint', (-25.9, y, -56.1), (-24.1, y, -56.1), .025, 4, MC)
+cyl('paint', .05, .65, .35, 12, lin((.85, .85, .82)), X((-25, 14, -56.1), 35, 90), caps=(False, True))
+cyl('lampbulb', .1, .1, .15, 6, lin((1, .12, .06)), X((-25, 20.5, -56.1)), caps=(True, True))
+for x, z in ((-26.2, -56.2), (-23.8, -56.2)): tube('rubber', sag((-25, 19, -56.1), (x, 9.5, z), .15, 6), .01, 3, C['black'])
+tube('rubber', sag((-25, 17, -56.1), (-29, 3.3, -55), .6, 10), .012, 3, C['black'])   # the aerial lead down to the shack
+ladder('mast', -25, -53.8, (0, 1), 9.5)
+vantage('mast', (-25, 9.5, -54.7), (-26.5, -56.5, -23.5, -53.8))
+ROOMS.append((-26.6, -56.6, -23.4, -53.4))
+# -- the clinic (-33.5..-25 x 20..30.5): a desk at the front, three beds behind curtains
+hut(I4, -33.5, 20, -25, 30.5, 3.6, {'e': [(1.75, 1.6, 'door'), (-2.75, 1.6, 'window')], 'w': [(-2, 1.2, 'door')], 'n': [(2, 1.4, 'window'), (-2, 1.4, 'window')],
+    's': [(0, 1.6, 'window')]}, ('plaster', lin((.92, .93, .9)), lin((.6, .15, .12))), rb, floor_mat='tiles')
+xf, W = face_xf(-33.5, 20, -25, 30.5, 'e')
+box('paint', (.35, 2.55, 0), (3.15, 3.22, .1), lin((.95, .95, .93)), xf); text('CLINIC', .5, xf @ X((1.75, 2.885, .105)), C['red'], depth=.02)
+box('paint', (-3.15, 2.75, 0), (-2.35, 2.95, .08), C['red'], xf); box('paint', (-2.85, 2.45, 0), (-2.65, 3.25, .08), C['red'], xf)
+kprop('desk', -30.0, 20.65, -90, tint_c=lin((.85, .86, .84))); prop('ochair', -30.0, 21.55, 90, tint_c=lin((.3, .35, .4)))
+spec_note(-29.9, .76, 20.45, 0, 'clinic')
+kprop('shelf', -25.95, 20.47, -90)
+for bx in (-32.4, -30.4, -28.4):
+    f = X((bx, 0, 29.17), 90); place('bed', f, lin((.82, .86, .88))); col_box((-1.06, 0, -.5), (1.0, .62, .5), f)
+    rod('paint', (bx + .7, 0, 28.6), (bx + .7, 1.85, 28.6), .015, 4, C['steel']); box('paint', (bx + .62, 1.55, 28.57), (bx + .78, 1.8, 28.63), lin((.85, .9, .95)))
+for x in (-31.4, -29.4): box('paint', (x - .02, .15, 28.1), (x + .02, 2.0, 30.2), lin((.72, .84, .8))); rod('paint', (x, 2.05, 28.0), (x, 2.05, 30.25), .012, 4, C['steel'])
+box('paint', (-29.5, .78, 25.2), (-27.6, .85, 25.8), lin((.9, .9, .88)))   # the gurney
+for x, z in ((-29.4, 25.3), (-29.4, 25.7), (-27.7, 25.3), (-27.7, 25.7)): rod('paint', (x, .1, z), (x, .78, z), .015, 4, C['steel'])
+for z in (26.4, 27.1): prop('chair', -33.0, z, 0)
+SPECIAL_SAFE.append((-32.9, 25.2, -90))
+ceil_lamp(I4, -29.25, 22.5, 3.6); ceil_lamp(I4, -29.25, 28.0, 3.6)
+# -- the feed silo at (-21.8, 54.5) with a caged ladder, and its lean-to
+SX, SZ = -21.8, 54.5
+cyl('tin', 2.4, 2.4, 12, 20, lin((.74, .75, .72)), X((SX, 0, SZ)), caps=(False, False))
+for y in (3, 6, 9): cyl('tin', 2.44, 2.44, .1, 20, lin((.55, .55, .52)), X((SX, y, SZ)), caps=(False, False))
+cyl('concrete', 2.4, 2.4, .15, 20, lin((.62, .62, .6)), X((SX, 11.85, SZ)), caps=(False, True))
+cyl('tin', .45, .12, .55, 10, lin((.55, .55, .52)), X((SX + 1.1, 12, SZ + .7)), caps=(False, True))
+box('paint', (SX - .35, 12, SZ - 1.4), (SX + .35, 12.08, SZ - .7), C['dark'])   # the hatch
+text_on_cylinder('FALLOW FEED', .95, (SX, 0, SZ), 2.4, math.atan2(-SX, -SZ), 7.4, C['red'], .04)
+for k in range(12):
+    am = 2 * math.pi * (k + .5) / 12; w = 2 * 2.45 * math.sin(math.pi / 12) + .05
+    col_box((-.175, 0, -w / 2), (.175, 12, w / 2), X((SX + math.cos(am) * 2.275, 0, SZ + math.sin(am) * 2.275), -math.degrees(am)))
+for yw in (0, 45): col_box((-1.5, 11.85, -1.5), (1.5, 12, 1.5), X((SX, 0, SZ), yw))
+for k in range(16):
+    a0, a1 = math.radians(k * 22.5 + 11.25), math.radians(k * 22.5 + 33.75)
+    if abs(math.degrees(a0) - 168.75) < 1: continue   # the gap over the ladder (west)
+    pa, pb = (SX + math.cos(a0) * 2.3, SZ + math.sin(a0) * 2.3), (SX + math.cos(a1) * 2.3, SZ + math.sin(a1) * 2.3)
+    rod('paint', (pa[0], 12, pa[1]), (pa[0], 13.0, pa[1]), .025, 4, RAILC)
+    if abs(math.degrees(a1) - 168.75) < 1: rod('paint', (pb[0], 12, pb[1]), (pb[0], 13.0, pb[1]), .025, 4, RAILC)
+    for yy in (13.0, 12.5): rod('paint', (pa[0], yy, pa[1]), (pb[0], yy, pb[1]), .022, 4, RAILC)
+    col_box((0, 12, -.08), (math.hypot(pb[0] - pa[0], pb[1] - pa[1]), 13.05, .08), X((pa[0], 0, pa[1]), math.degrees(math.atan2(-(pb[1] - pa[1]), pb[0] - pa[0]))))
+ladder('silo', SX - 2.4, SZ, (-1, 0), 12, cage=True)
+vantage('silo', (SX - .6, 12, SZ), (SX - 2.4, SZ - 2.4, SX + 2.4, SZ + 2.4))
+ROOMS.append((SX - 2.9, SZ - 2.9, SX + 2.9, SZ + 2.9))
+for x, z in ((-23.6, 49.6), (-20.0, 49.6), (-23.6, 51.8), (-20.0, 51.8)):
+    rod('wood', (x, 0, z), (x, 2.2 if z < 50 else 2.6, z), .07, 6, lin((.5, .4, .3))); col_cbox(x, z, .14, 2.2, .14)
+poly('tin', [(-23.8, 2.2, 49.4), (-19.8, 2.2, 49.4), (-19.8, 2.62, 52.0), (-23.8, 2.62, 52.0)], lin((.6, .5, .42)), hint=(0, 1, -.15))
+poly('tin', [(-23.8, 2.18, 49.4), (-23.8, 2.6, 52.0), (-19.8, 2.6, 52.0), (-19.8, 2.18, 49.4)], lin((.45, .38, .32)), hint=(0, -1, .15))
+for k, (x, z, yw) in enumerate(((-23.0, 50.4, 10), (-22.4, 50.3, 70), (-22.7, 51.1, 140), (-21.0, 51.2, 30))): prop('sack%d' % (k & 1), x, z, yw)
+prop('sack1', -22.7, 50.4, 40, y=.55)
+ROOMS.append((-24.0, 49.2, -19.6, 52.2))
+# -- the water tower's ladder (its railing gap is on the west), strutted to the legs
+ladder('tower', TX0 - 3.9, TZ0, (-1, 0), 11.03)
+for yb in (3.1, 5.9, 8.7):
+    k = 2.5 - .6 * yb / 11
+    for sz in (-1, 1): rod('paint', (TX0 - 3.9, yb, TZ0 + sz * .25), (TX0 - k, yb, TZ0 + sz * k), .035, 4, lin((.45, .5, .48)))
+vantage('tower', (TX0 - 3.4, 11.03, TZ0), (TX0 - 3.95, TZ0 - 3.95, TX0 + 3.95, TZ0 + 3.95))
+# -- the new buildings against everything placed before them
+_nbo = []
+def _bbx(P): return (min(p[0] for p in P), min(p[2] for p in P), max(p[0] for p in P), max(p[2] for p in P), min(p[1] for p in P), max(p[1] for p in P))
+def _bbq(q, y0, y1): return (min(p[0] for p in q), min(p[1] for p in q), max(p[0] for p in q), max(p[1] for p in q), y0, y1)
+_prev = [b for b in [_bbx(P) for P in COL[TOWNCOL0:NB0]] + [_bbq(q, y0, y1) for _, q, y0, y1 in PLACED[:NBP0]] if b[5] > .3 and b[4] < 2]
+for a in [_bbx(P) for P in COL[NB0:]] + [_bbq(q, y0, y1) for _, q, y0, y1 in PLACED[NBP0:]]:
+    if a[5] < .3 or a[4] >= 2: continue
+    for b in _prev:
+        if a[0] < b[2] - .1 and b[0] < a[2] - .1 and a[1] < b[3] - .1 and b[1] < a[3] - .1: _nbo.append((tuple(round(v, 1) for v in a[:4]), tuple(round(v, 1) for v in b[:4]))); break
+print('NEWBLD overlaps with what was there: %d' % len(_nbo), _nbo[:12])
 
 # =====================================================================================================================
 # the barricade ring: mixed scrap (sheets, pallets, doors, plywood, tyres) on I-beam posts, with gaps
@@ -1808,7 +2130,7 @@ PILES = [
 markers = [('PLAYER_SPAWN', (0, 0, 7), 90)]
 for side, (x, z) in {'n': (0, -124), 's': (0, 124), 'w': (-124, 0), 'e': (124, 0), 'nf': (-66, -124), 'sf': (66, 124), 'wf': (-124, 66), 'ef': (124, -66)}.items():
     markers.append(('ZSPAWN_start_' + side, (x, 0, z), 0, {'walk': True}))
-TOWN = [(37, -24), (-38, -40), (-44, 30), (36, 20), (14, -46), (-12, 50), (41, -14), (-52, 4)] + NTOWN
+TOWN = [(37, -24), (-38, -40), (-44, 30), (35, 26.5), (14, -46), (-12, 50), (41, -14), (-52, 4)] + NTOWN
 for i, (x, z) in enumerate(TOWN): markers.append((f'ZSPAWN_town_{i}', (x, 0, z), 0))
 lights = [(f'LAMP_{i}', (x, 5.2, z), (1, .78, .5), 60) for i, (x, z) in enumerate(LAMPS)]
 lights += [('LAMP_market', (37, 4, -41), (.85, .9, 1), 45), ('LAMP_depot', (38, 5.2, 40), (1, .7, .45), 45), ('LAMP_station', (-38, 4.3, -28), (.85, 1, .9), 40)]
@@ -1953,7 +2275,7 @@ def sandbag_nest(cx, cz, rad=1.9, layers=4):
             prop('sandbag', x, z, -math.degrees(a) + 90 + rng.uniform(-6, 6), y=L * .15, shade=lin((rng.uniform(.9, 1),) * 3))
             if L == 0: col_box((-.31, 0, -.17), (.31, .48, .17), X((x, 0, z), -math.degrees(a) + 90))
 for cx, cz in [(-15, -28), (28, 15), (-28, 15), (15, -28)]:
-    if ok(cx, cz, 2.2): sandbag_nest(cx, cz)
+    if ok(cx, cz, 2.2) and not in_rooms(cx, cz, 2.2): sandbag_nest(cx, cz)
 # propane cage on the side of the gas station shop
 for k in range(5): prop('propane', -40.95, -55.2 + k * .38, rng.uniform(0, 360), tint_c=lin(rng.choice(((.92, .92, .9), (.92, .92, .9), (.75, .2, .14)))))
 for lo, hi in [((-41.25, 0, -55.5), (-40.65, .04, -53.45)), ((-41.25, 1.25, -55.5), (-40.65, 1.29, -53.45))]: box('paint', lo, hi, C['steel'])
@@ -2050,6 +2372,136 @@ def dress_sides():
     if '--debug-sides' in ARGS: json.dump({'rooms': ROOMS, 'skip': SKIPF}, open('/tmp/sides.json', 'w'))
 dress_sides()
 
+# ---- the lived-in dressing (2026-12-13): things left by the front doors, survivors' paint, the back yards -----------
+def door_strip(x, z, r):   # in the way out of any doorway?
+    for c, n, w, kd in DOORS:
+        t = (x - c[0]) * n[0] + (z - c[2]) * n[2]; l = abs(-(x - c[0]) * n[2] + (z - c[2]) * n[0])
+        if -1.6 - r < t < 1.7 + r and l < w / 2 + .45 + r: return True
+    return False
+REJ = {}
+def spot_free(x, z, r, out=True, strip=True, why=''):
+    def no(k): REJ[why + ' ' + k] = REJ.get(why + ' ' + k, 0) + 1; return False
+    if inside_col(x, z, pad=r): return no('col')
+    if strip and door_strip(x, z, r): return no('door')
+    if on_road(x, z, r + .2): return no('road')
+    if max(abs(x), abs(z)) < 23 or not clear(x, z, r): return no('clear')
+    if out and in_rooms(x, z, -.45): return no('room')
+    if any(math.hypot(x - tx, z - tz) < r + .5 for tx, tz in TRUNKS): return no('tree')
+    for _, q, y0, y1 in PLACED:
+        cx, cz = sum(p[0] for p in q) / 4, sum(p[1] for p in q) / 4
+        if abs(cx - x) < r + 1.2 and abs(cz - z) < r + 1.2 and math.hypot(cx - x, cz - z) < r + .5 + .5 * math.hypot(q[0][0] - q[2][0], q[0][1] - q[2][1]): return no('placed')
+    return True
+DR = random.Random(1215); DRESSED = {'shoes': 0, 'mailbox': 0, 'chair': 0, 'bins': 0, 'bike': 0, 'paint': 0, 'laundry': 0, 'bbq': 0, 'garden': 0, 'toys': 0, 'swing': 0}
+PAINT = [('WE\'RE OK',), ('NO BITTEN', 'INSIDE'), ('KNOCK 3 TIMES',), ('STILL HERE',), ('NO FOOD', 'LEFT'), ('GONE TO', 'THE CHURCH')]
+SPRAY = [lin((.92, .9, .86)), lin((.72, .1, .08)), lin((.15, .15, .14))]
+for c, n, al, kind, W, xf, du, wu, ww in HUTDOORS:
+    s = 1 if du > 0 else -1
+    def at(u, o): return xf.p((u, 0, o))
+    opts = ['shoes', 'mailbox', 'chair', 'bins', 'bike']; DR.shuffle(opts)
+    for k in opts[:DR.choice((1, 2, 2, 3))]:
+        if k == 'shoes':
+            u = du - s * .95; p = at(u, .25)
+            if not spot_free(p[0], p[2], .2, strip=False, why='shoes'): continue
+            for j in range(2):
+                f = xf @ X((u + j * .2 - .1, 0, .22 + DR.uniform(-.04, .04)), DR.uniform(-25, 25)); cl = DR.choice((C['dark'], lin((.4, .25, .15)), lin((.6, .6, .65))))
+                for m in (-.045, .045): box('rubber', (m - .04, 0, -.13), (m + .04, .09, .13), cl, f)
+        elif k == 'mailbox':
+            u = du + s * 1.25; p = at(u, .6)
+            if not spot_free(p[0], p[2], .25, strip=False, why='mailbox'): continue
+            rod('wood', p, (p[0], 1.05, p[2]), .04, 5, lin((.45, .35, .25)))
+            f = xf @ X((u, 1.05, .6)); box('paint', (-.13, 0, -.22), (.13, .24, .22), DR.choice((C['blue'], C['dark'], C['red'], lin((.6, .62, .6)))), f)
+        elif k == 'chair':
+            u = du + s * 1.85; p = at(u, .6)
+            if not spot_free(p[0], p[2], .35, why='chair'): continue
+            place('chair', xf @ X((u, 0, .55), 90 + DR.uniform(-25, 25)), DR.choice((WHITE, lin((.7, .5, .35)))))
+        elif k == 'bins':
+            u = wu + DR.uniform(-.4, .4); p = at(u, .45)
+            if not spot_free(p[0], p[2], .4, why='bins'): continue
+            cyl('rubber', .26, .3, .82, 10, DR.choice((lin((.22, .3, .22)), C['dark'], lin((.3, .32, .4)))), xf @ X((u, 0, .45)), caps=(True, True))
+            place('bag%d' % DR.randrange(2), xf @ X((u + .55, 0, .4), DR.uniform(0, 360)))
+        elif k == 'bike':
+            u = wu; p = at(u, .42)
+            if not all(spot_free(*at(u + d2, .42)[::2], .3, why='bike') for d2 in (-.75, 0, .75)): continue
+            place('bike', xf @ X((u, 0, .38), DR.uniform(-6, 6), 0, 8), DR.choice((C['red'], C['blue'], C['teal'], C['mustard'])))
+        DRESSED[k] += 1
+    if kind != 'shop' and DR.random() < .6:   # survivors' paint on the front wall, over the window
+        msg = DR.choice(PAINT + [('TALLY',)] * 2); cl = DR.choice(SPRAY); f = xf @ X((wu, 2.62, .02), 0, 0, DR.uniform(-4, 4))
+        if msg[0] == 'TALLY':
+            for g in range(DR.randint(2, 4)):
+                for j in range(4): box('flat', (g * .5 + j * .09 - .9, -.17, 0), (g * .5 + j * .09 - .87, .17, .005), cl, f)
+                box('flat', (-.2, -.02, 0), (.2, .02, .005), cl, f @ X((g * .5 - .78, 0, .002), 0, 0, 28))   # the stroke across
+        else:
+            for j, line in enumerate(msg): text(line, min(.3, max(ww, 1.4) / (.56 * len(line))), f @ X((0, .15 - j * .34 if len(msg) > 1 else 0, 0)), cl, depth=.02)
+        DRESSED['paint'] += 1
+SWING = [False]
+for (x0, z0, x1, z1, ys) in ALLYARDS:
+    if x1 - x0 < 2.5 or z1 - z0 < 2.5: continue
+    k = DR.choice(('laundry', 'bbq', 'garden', 'toys', 'laundry', 'garden', None))
+    if not SWING[0] and max(x1 - x0, z1 - z0) > 4.2 and min(x1 - x0, z1 - z0) > 2.6 and max(abs(x0), abs(z0)) > 60: k = 'swing'
+    if k is None: continue
+    along = (x1 - x0) >= (z1 - z0)
+    if k == 'laundry' and .38 <= ys < .52: k = 'garden'   # yard_stuff already strung a line here
+    if k == 'laundry':   # a line between two posts along the yard's long side, sheets and shirts pegged on it
+        e = .6
+        a, b = ((x0 + e, (z0 + z1) / 2), (x1 - e, (z0 + z1) / 2)) if along else (((x0 + x1) / 2, z0 + e), ((x0 + x1) / 2, z1 - e))
+        if not (spot_free(*a, .2, False) and spot_free(*b, .2, False)): continue
+        for p in (a, b): rod('wood', (p[0], 0, p[1]), (p[0], 2.0, p[1]), .04, 5, lin((.5, .42, .32)))
+        line = sag((a[0], 1.95, a[1]), (b[0], 1.95, b[1]), .12, 8); tube('rubber', line, .006, 3, lin((.8, .8, .78)))
+        L = math.hypot(b[0] - a[0], b[1] - a[1]); dx, dz = (b[0] - a[0]) / L, (b[1] - a[1]) / L; t = .4
+        while t < L - .7:
+            w = DR.uniform(.4, .9); h = DR.uniform(.5, .9); y = 1.95 - .1 * math.sin(math.pi * (t + w / 2) / L)
+            f = X((a[0] + dx * t, 0, a[1] + dz * t), math.degrees(math.atan2(-dz, dx)), 0, 0)
+            cl = DR.choice((lin((.92, .92, .9)), lin((.6, .7, .85)), lin((.85, .6, .55)), lin((.85, .8, .55)), lin((.55, .7, .55))))
+            for hn in (1, -1): poly('flat', [(0, y - h, 0), (w, y - h, 0), (w, y, 0), (0, y, 0)], cl, f, hint=(0, 0, hn))
+            t += w + DR.uniform(.1, .3)
+    elif k == 'bbq':
+        p = (x0 + .9, z1 - .9) if DR.random() < .5 else (x1 - .9, z0 + .9)
+        if not spot_free(*p, .45, False): continue
+        for j in range(3): a3 = 2 * math.pi * j / 3; rod('paint', (p[0] + .22 * math.cos(a3), 0, p[1] + .22 * math.sin(a3)), (p[0] + .1 * math.cos(a3), .62, p[1] + .1 * math.sin(a3)), .015, 4, C['dark'])
+        cyl('paint', .12, .3, .2, 12, C['dark'], X((p[0], .6, p[1])), caps=(True, False)); cyl('paint', .3, .12, .2, 12, C['dark'], X((p[0], .82, p[1])), caps=(False, True))
+        rod('paint', (p[0], .8, p[1]), (p[0] + .35, .95, p[1]), .012, 4, C['steel'])
+    elif k == 'garden':   # a raised bed along the yard's back edge, rows of greens and stakes
+        e = .5
+        if along: lo, hi = (x0 + 1, z0 + e), (min(x1 - 1, x0 + 4), z0 + e + 1.1)
+        else: lo, hi = (x0 + e, z0 + 1), (x0 + e + 1.1, min(z1 - 1, z0 + 4))
+        cx, cz = (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2
+        if not all(spot_free(lo[0] + (hi[0] - lo[0]) * f2, lo[1] + (hi[1] - lo[1]) * f2, .35, False, why='garden') for f2 in (.1, .5, .9)): continue
+        box('wood', (lo[0], 0, lo[1]), (hi[0], .3, hi[1]), lin((.45, .33, .22))); box('dirt', (lo[0] + .06, .3, lo[1] + .06), (hi[0] - .06, .32, hi[1] - .06), lin((.5, .4, .3)))
+        for j in range(int(max(hi[0] - lo[0], hi[1] - lo[1]) / .45)):
+            px, pz = (lo[0] + .3 + j * .45, cz) if along else (cx, lo[1] + .3 + j * .45)
+            cyl('foliage', .16, .05, .25, 5, lin((.35, .55, .25)), X((px, .32, pz), DR.uniform(0, 90)), caps=(False, False))
+            if j % 2: rod('wood', (px + .1, .3, pz), (px + .1, .9, pz), .012, 3, lin((.6, .5, .35)))
+    elif k == 'toys':
+        p = (DR.uniform(x0 + .8, x1 - .8), DR.uniform(z0 + .8, z1 - .8))
+        if not spot_free(*p, .5, False): continue
+        cyl('paint', .14, .14, .28, 10, DR.choice((C['red'], C['blue'], C['yellow'])), X((p[0], 0, p[1])), caps=(True, True))   # a ball (near enough)
+        box('paint', (-.25, .05, -.15), (.25, .2, .15), DR.choice((C['red'], C['teal'])), X((p[0] + .5, 0, p[1] + .2), DR.uniform(0, 360)))   # a toy truck
+        for j in range(2): rod('rubber', (p[0] + .5 + (j - .5) * .4, .05, p[1] + .05), (p[0] + .5 + (j - .5) * .4, .05, p[1] + .35), .05, 6, C['black'])
+    elif k == 'swing':
+        cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
+        ex, ez = (1.5, 0) if along else (0, 1.5)
+        if not all(spot_free(cx + ex * s2, cz + ez * s2, .45, False, why='swing') for s2 in (-1, 0, 1)): continue
+        yw = 0 if along else 90; f = X((cx, 0, cz), yw)
+        for e in (-1.4, 1.4):
+            for d in (-.7, .7): rod('paint', f.p((e, 0, d)), f.p((e, 2.2, 0)), .04, 5, lin((.3, .45, .6)))
+        rod('paint', f.p((-1.5, 2.2, 0)), f.p((1.5, 2.2, 0)), .05, 6, lin((.3, .45, .6)))
+        for e in (-.6, .6):
+            for o in (-.2, .2): rod('chain', f.p((e + o, 2.2, 0)), f.p((e + o, .5, 0)), .008, 3, C['steel'])
+            box('rubber', (e - .23, .45, -.1), (e + .23, .5, .1), C['black'], f)
+        SWING[0] = True
+    DRESSED[k] += 1
+# the noticeboard by the fire station: MISSING flyers (made-up names) and a few notes
+nbx = X((25.5, 0, 9.5), 180)
+for u in (-.75, .75): box('wood', (u - .05, 0, -.05), (u + .05, 2.1, .05), lin((.45, .35, .25)), nbx)
+box('wood', (-.85, 1.0, -.04), (.85, 2.0, .02), lin((.55, .42, .28)), nbx); box('paint', (-.9, 2.0, -.08), (.9, 2.1, .1), lin((.35, .28, .2)), nbx)
+col_box((-.9, 0, -.08), (.9, 2.1, .1), nbx)
+for j, (nm, u, v, rl) in enumerate((('JUNE ABERLE', -.5, 1.68, -3), ('TOM RIEDEL', 0.05, 1.7, 2), ('ROSA KEMP', .55, 1.62, -1), ('THE OKAFOR KIDS', -.35, 1.25, 4), ('ARTIE (DOG)', .4, 1.25, -5))):
+    f = nbx @ X((u, v, .025), 0, 0, rl)
+    poly('flat', [(-.21, -.15, 0), (.21, -.15, 0), (.21, .15, 0), (-.21, .15, 0)], lin((.93, .91, .84)), f, hint=(0, 0, 1))
+    text('MISSING', .075, f @ X((0, .1, .003)), C['red'], depth=.02); text(nm, .045, f @ X((0, .02, .003)), C['dark'], depth=.02)
+    poly('flat', [(-.12, -.12, .002), (.12, -.12, .002), (.12, -.04, .002), (-.12, -.04, .002)], lin((.55, .55, .52)), f, hint=(0, 0, 1))
+print('DRESSED', DRESSED, 'rejected', REJ)
+
 # ---- checks: no pile or marker inside a collision box ------------------------------------------------------------------
 bad = [(x, z, k) for x, z, k in PILES if inside_col(x, z, pad=(1.2 if k == 'wreck' else .45))]
 bad += [(m[0], m[1]) for m in markers if inside_col(m[1][0], m[1][2], pad=.5)]
@@ -2135,6 +2587,75 @@ print('TIDY props standing in a carriageway: %d' % len(road), ['%s (%.0f,%.0f)' 
 if '--dump' in ARGS: np.savez_compressed(str(ROOT / 'scratch/fallow2/reach.npz'), DIST=DIST, REACH=REACH, WIDE=WIDE, SRC=SRC); (ROOT / 'scratch/fallow2/srcs.json').write_text(json.dumps(SRCS))
 if (blocked or cut) and '--allow-blocked' not in ARGS: raise SystemExit('path check failed: %d blocked doors, %d cut-off gaps' % (len(blocked), len(cut)))
 
+# ---- event markers (2026-12-13): supply drops, the road convoys, house fires, notes, safes, the vantage points ---------
+# All empties with yaw on the node; also copied into piles.json "markers" (metres) for the Shelter mod's events and vantage.
+EV = []
+def gfree(x, z, h, d=.2):   # the DIST grid clear of blockers over a square of half-size h
+    i0, i1, j0, j1 = gi(x - h), gi(x + h) + 1, gi(z - h), gi(z + h) + 1
+    if i0 < 0 or j0 < 0 or i1 > GN or j1 > GN: return False
+    return bool(DIST[i0:i1, j0:j1].min() > d)
+def placed_near(x, z, hx, hz):   # any placed kit or tree in the axis-aligned rect
+    for _, q, y0, y1 in PLACED:
+        if y1 - max(y0, 0) < .3 or y0 > 2.5: continue
+        if min(p[0] for p in q) < x + hx and max(p[0] for p in q) > x - hx and min(p[1] for p in q) < z + hz and max(p[1] for p in q) > z - hz: return True
+    return any(abs(tx - x) < hx + .3 and abs(tz - z) < hz + .3 for tx, tz in TRUNKS)
+def face_sq(x, z): return round(math.degrees(math.atan2(-x, -z)), 1)
+# supply drops: 12 m of open ground, reachable, off the roads and away from the square, spread out
+cand = []
+for x in np.arange(-108, 109, 2.0):
+    for z in np.arange(-108, 109, 2.0):
+        x, z = float(x), float(z)
+        if max(abs(x), abs(z)) <= 29 or math.hypot(x, z) > 110 or on_road(x, z, 1) or in_rooms(x, z, 6) or not clear(x, z, 3): continue
+        if not reached(REACH, x, z, .5) or not gfree(x, z, 6): continue
+        cand.append((x, z))
+drops = []
+while cand and len(drops) < 8:   # farthest point first, so they spread over the town
+    best = max(cand, key=lambda c: min([math.hypot(c[0] - a, c[1] - b) for a, b in drops] or [math.hypot(*c) + (c[0] > 0) * .01]))
+    if drops and min(math.hypot(best[0] - a, best[1] - b) for a, b in drops) < 20: break
+    drops.append(best); cand.remove(best)
+for i, (x, z) in enumerate(drops): EV.append(('EVENT_DROP_%d' % i, (x, 0, z), face_sq(x, z)))
+# road convoys: on each road just outside the barricade, 8 x 3 m clear along the road
+for i, (ax, az) in enumerate(((0, -1), (1, 0), (0, 1), (-1, 0))):
+    for d in (131, 129, 133, 127, 135, 136):
+        lx, lz = -az * 1.8, ax * 1.8   # the lane right of the road's centre line, driving in
+        x, z = ax * d + lx, az * d + lz; hx, hz = (4, 1.5) if ax else (1.5, 4)
+        if any(inside_col(x + u, z + v, pad=.2) for u in (-hx, 0, hx) for v in (-hz, 0, hz)) or placed_near(x, z, hx, hz): continue
+        EV.append(('EVENT_ROAD_%d' % i, (round(x, 2), 0, round(z, 2)), face_sq(x, z))); break
+    else: print('  EVENT_ROAD: no clear spot on road', (ax, az))
+# house fires: the floor centres of walk-in houses, spread out
+fires = []
+for cs in FIREC:
+    for x, z in cs:
+        if 0 <= gi(x) < GN and 0 <= gi(z) < GN and DIST[gi(x), gi(z)] > .6 and reached(REACH, x, z, .5): break
+    else: continue
+    fires.append((x, z))
+pick = [min(fires, key=lambda p: math.hypot(*p))] if fires else []   # the innermost house first, then farthest point
+while fires and len(pick) < 4:
+    pick.append(max(fires, key=lambda c: min(math.hypot(c[0] - a, c[1] - b) for a, b in pick)))
+fires = pick
+for i, (x, z) in enumerate(fires): EV.append(('EVENT_FIRE_%d' % i, (x, 0, z), face_sq(x, z)))
+# notes on tables and desks: the special buildings first, then spread over the houses
+notes = []
+for x, y, z, yw, kind in sorted(NOTEC, key=lambda n: n[4] in ('house', 'kitchen', 'bedroom', 'office', 'camp')):
+    if len(notes) >= 12: break
+    if not reached(REACH, x, z, 1.2): continue
+    if all(math.hypot(x - n[0], z - n[2]) > 15 for n in notes): notes.append((x, y, z, yw))
+for i, (x, y, z, yw) in enumerate(notes): EV.append(('NOTE_%d' % i, (x, y, z), yw))
+# safes: indoor floor spots against a wall with a 0.6 m cube clear
+safes = []
+for x, z, yw in SPECIAL_SAFE + LR.sample(SAFEC, len(SAFEC)):
+    if len(safes) >= 5: break
+    if inside_col(x, z, y=.3, pad=.3) or placed_near(x, z, .3, .3) or not reached(REACH, x, z, 1.0): continue
+    if all(math.hypot(x - a, z - b) > 20 for a, b, _ in safes): safes.append((x, z, yw))
+for i, (x, z, yw) in enumerate(safes): EV.append(('SAFE_%d' % i, (x, 0, z), yw))
+lostv = [m[0] for m in VMARK if m[0].endswith('_FOOT') and (not reached(REACH, m[1][0], m[1][2], .5) or inside_col(m[1][0], m[1][2], pad=.25))]
+print('VANTAGE feet out of reach or in collision:', lostv or 'none')
+if lostv and '--allow-blocked' not in ARGS: raise SystemExit('vantage feet blocked: %s' % lostv)
+markers += VMARK + EV
+for k in ('VANTAGE_', 'EVENT_DROP', 'EVENT_ROAD', 'EVENT_FIRE', 'NOTE_', 'SAFE_'):
+    ms = [m for m in VMARK + EV if m[0].startswith(k)]
+    print('MARKERS %s %d:' % (k, len(ms)), ' '.join('%s(%.1f,%.1f,%.1f %+.0f)' % (m[0].replace(k, ''), m[1][0], m[1][1], m[1][2], m[2]) for m in ms))
+
 # =====================================================================================================================
 # write the GLB
 # =====================================================================================================================
@@ -2214,7 +2735,7 @@ def write_glb():
     js = json.dumps(gltf, separators=(',', ':')).encode(); js += b' ' * (-len(js) % 4)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_bytes(struct.pack('<III', 0x46546C67, 2, 12 + 8 + len(js) + 8 + len(blob)) + struct.pack('<II', len(js), 0x4E4F534A) + js + struct.pack('<II', len(blob), 0x004E4942) + bytes(blob))
-    (OUT.parent / 'piles.json').write_text(json.dumps({'scale': 39.37, 'piles': [[x, z, k] for x, z, k in PILES]}, separators=(',', ':')))
+    (OUT.parent / 'piles.json').write_text(json.dumps({'scale': 39.37, 'piles': [[x, z, k] for x, z, k in PILES], 'markers': [[m[0], *m[1], m[2]] + ([m[3]] if len(m) > 3 else []) for m in VMARK + EV]}, separators=(',', ':')))
     tris = sum(len(b['i']) // 3 for b in B.values())
     print(f'WROTE {OUT} {OUT.stat().st_size / 1e6:.2f} MB: {len(B)} drawn meshes, {verts} vertices, {tris} triangles, {len(COL)} collision boxes, '
           f'{len(images)} images, {len(markers)} markers, {len(lights)} lights, {tufts} grass tufts ({time.time() - T0:.0f} s)')

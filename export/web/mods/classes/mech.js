@@ -19,6 +19,7 @@ import * as THREE from 'three';
 import { zombieHealth } from '../../rules.js';
 import { mechStats, mechWeapon } from './classes.js';
 import { createMech, mechArms, WEAPON_BUILDERS, loadMechModel } from './mech-model.js';
+import { buildWeapon, weaponIds } from './mech-weapons.js';
 import { createCharacter, seatCharacter } from '../../characters.js';
 
 const up=new THREE.Vector3(0,1,0);
@@ -26,6 +27,7 @@ const LIFT=34;            // the cockpit sits this much above a player's eye
 const DROP_TIME=1.1;      // seconds from the sky to the ground
 const VENT_DELAY=2.2;     // an overheated arm sits locked this long before it starts venting (was 1.2, then 'more punishing')
 const SEAT=new THREE.Vector3(0,104,-30);   // the rear gunner's feet on the procedural mech (the Marcy model has its own gunnerSeat)
+const MECH_ACCEL=520;     // ground acceleration while piloting (the game's is 2600): the mech takes about a third of a second to get going and to stop
 
 export async function setupMech(ctx){
   await loadMechModel();   // the Marcy model when built (falls back to the procedural mech)
@@ -49,6 +51,10 @@ export async function setupMech(ctx){
   let rider=null;          // co-op: the teammate on my back (id)
   const world3=createMech({mount:false});world3.root.visible=false;if(pilot)scene.add(world3.root);   // my mech in the world (third person, the drop)
   const fp=mechArms();fp.root.visible=false;if(pilot)viewScene?.add(fp.root);
+  // the weapons only appear when a mech lands: one of each is compiled while loading, in the world and (for a pilot) in the
+  // viewmodel scene, hidden under the cockpit arms
+  host.warmObjects?.push(...weaponIds.map(buildWeapon));
+  if(pilot){const warm=new THREE.Group();warm.visible=false;warm.add(...weaponIds.map(buildWeapon));fp.root.add(warm);}
   const mgView=WEAPON_BUILDERS.mg();mgView.scale.setScalar(.55);mgView.position.set(9,-12,-26);mgView.rotation.y=Math.PI;mgView.visible=false;viewScene?.add(mgView);
 
   // ---- the pilot, seated in the cockpit (a copy of the operator, posed by seatCharacter) -------------------------------
@@ -79,7 +85,7 @@ export async function setupMech(ctx){
     arc:()=>tone({f:2400,f2:900,type:'square',dur:.06,vol:.05,noise:1,lp:8000}),
     vent:()=>tone({dur:.9,vol:.12,noise:1,type:null,lp:3000}),
     overheat:()=>{tone({f:880,f2:880,type:'square',dur:.12,vol:.07});tone({f:660,f2:660,type:'square',dur:.12,vol:.07,at:.16});},
-    step:()=>tone({f:55,f2:35,type:'sine',dur:.22,vol:.22,noise:1,lp:300}),
+    step:(k=1)=>{tone({f:52,f2:24,type:'sine',dur:.4,vol:.3+.2*k});tone({dur:.2,vol:.16*k,noise:1,type:null,lp:320});tone({f:170,f2:95,type:'square',dur:.07,vol:.035,lp:900,at:.03});},   // thump, grit, a clank of the frame
     hit:()=>tone({f:240,f2:140,type:'triangle',dur:.16,vol:.15,noise:1,lp:2400}),
     boot:()=>{for(let i=0;i<4;i++)tone({f:520+i*180,f2:520+i*180,type:'sine',dur:.09,vol:.06,at:i*.11});},
     warn:()=>tone({f:440,f2:440,type:'square',dur:.25,vol:.07}),
@@ -399,7 +405,7 @@ export async function setupMech(ctx){
     if(w.pound){window.kino.fx?.knockback?.(center);sync.boom(center,170);}
     camKick=.6;
   }
-  function recoil(side,k){fp.recoil(side,k);world3.recoil(side,k);}
+  function recoil(side,k){fp.recoil(side,k);world3.recoil(side,k);thudV-=k*9;}   // big shots shake the cockpit
   // Salvo Core: both triggers within 0.15 s, both arms cool
   function core(){
     if(!M.mech.salvoCore||coreUsed||phase!=='piloting')return;
@@ -447,6 +453,9 @@ export async function setupMech(ctx){
     arms.left=newArm(M.left);arms.right=newArm(M.right);fp.setWeapons(M.left.id,M.right.id);
     saved={move:player.moveSpeed,sprint:player.sprintSpeed,jump:player.jumpHeight,crouch:player.crouchSpeed};
     player.moveSpeed=saved.move*.82*M.mech.speed;player.sprintSpeed=saved.move*1.12*M.mech.speed;player.jumpHeight=0;player.crouchSpeed=player.moveSpeed;
+    // weight: the movement mod rewrites groundAcceleration every frame, so it's capped through a property until eject
+    const acc=player.groundAcceleration;Object.defineProperty(player,'groundAcceleration',{configurable:true,get(){return Math.min(this._mechAcc,MECH_ACCEL);},set(v){this._mechAcc=v;}});player._mechAcc=acc;
+    bodyYaw=null;thud=thudV=0;
     // climb in where it landed if the player can reach it, else where the player stands now
     const now=player.getFeetPosition(),reach=world.lineClear(now.clone().addScaledVector(up,45),at.clone().addScaledVector(up,45))&&Math.abs(at.y-now.y)<120;
     player.setPosition(reach?at.clone():now);if(!reach)world3.root.position.copy(now);
@@ -458,6 +467,7 @@ export async function setupMech(ctx){
     phase='idle';document.body.classList.remove('mech-pilot');fp.root.visible=false;
     const tp=window.kino.thirdPersonCamera;if(tp){tp.distance=105;tp.shoulder=38;}
     if(saved){player.moveSpeed=saved.move;player.sprintSpeed=saved.sprint;player.jumpHeight=saved.jump;player.crouchSpeed=saved.crouch;saved=null;}
+    if(Object.getOwnPropertyDescriptor(player,'groundAcceleration')?.get){const v=player._mechAcc;delete player.groundAcceleration;player.groundAcceleration=v;}
     trig.left=trig.right=false;
     const at=player.getFeetPosition(),wreck=world3.root;wreck.position.copy(at);wreck.visible=true;
     // thrown clear: a step back, a moment of safety
@@ -488,7 +498,11 @@ export async function setupMech(ctx){
   });
 
   // ---- per frame ---------------------------------------------------------------------------------------------------
-  let camKick=0,stepT=0,lastFeet=null,speed=0;
+  let camKick=0,lastFeet=null,speed=0;
+  // weight: each footfall of the mech (the model's own foot plants) drops the eye and springs it back (thud), with a
+  // little roll onto the planted leg; the body turns after the camera rather than with it (bodyYaw)
+  let thud=0,thudV=0,roll=0,rollT=0,bodyYaw=null,lastYaw=0,lastPitch=0;
+  world3.onStep=(side,stride)=>{if(phase!=='piloting')return;sfx.step(stride);thudV-=26+42*stride;rollT=(side==='left'?1:-1)*.011*stride;};
   host.on('update',dt=>{
     if(!dt)return;
     for(let i=lines.length-1;i>=0;i--){const o=lines[i];o.t-=dt;o.l.material.opacity=Math.max(0,o.t/o.life)*.95;if(o.t<=0){o.l.removeFromParent();o.l.geometry.dispose();o.l.material.dispose();lines.splice(i,1);}}
@@ -536,15 +550,19 @@ export async function setupMech(ctx){
       if(view?.pivot)view.pivot.visible=false;
       fp.root.visible=!third;
       const ch=window.kino.character?.root;if(ch)ch.visible=false;
-      world3.root.visible=third;world3.root.position.copy(feet);world3.root.rotation.y=camera.rotation.y+Math.PI;
-      const pitch=camera.rotation.x;
+      const face=camera.rotation.y+Math.PI;bodyYaw??=face;bodyYaw+=Math.atan2(Math.sin(face-bodyYaw),Math.cos(face-bodyYaw))*Math.min(1,dt*6);
+      world3.root.visible=third;world3.root.position.copy(feet);world3.root.rotation.y=bodyYaw;
+      const pitch=camera.rotation.x,yawRate=Math.atan2(Math.sin(camera.rotation.y-lastYaw),Math.cos(camera.rotation.y-lastYaw))/dt,pitchRate=(pitch-lastPitch)/dt;lastYaw=camera.rotation.y;lastPitch=pitch;
       if(trig.left&&trig.right)core();
       if(M.mech.stomp&&speed>40&&(stompT-=dt)<=0){stompT=.5;const f=player.getFeetPosition();for(const z of [...enemies.list])if(z.state!=='rising'&&z.root.position.distanceTo(f)<75)hurt(z,M.mech.stomp*.5,null);}   // Crushing Stride
       for(const side of ['left','right'])fireArm(side,dt);
-      const pose={speed,pitch,spin:{left:arms.left.spin,right:arms.right.spin},charge:{left:arms.left.charge,right:arms.right.charge},heat:{left:arms.left.heat,right:arms.right.heat},punch:{left:arms.left.punch,right:arms.right.punch}};
-      fp.update(dt,pose);world3.update(dt,pose);
+      const fire=s=>trig[s]&&!arms[s].over;
+      const pose={speed,pitch,spin:{left:arms.left.spin,right:arms.right.spin},charge:{left:arms.left.charge,right:arms.right.charge},heat:{left:arms.left.heat,right:arms.right.heat},punch:{left:arms.left.punch,right:arms.right.punch},fire:{left:fire('left'),right:fire('right')}};
+      world3.update(dt,pose);   // first: its stride drives the footfalls
+      thudV+=(-thud*130-thudV*15)*Math.min(dt,.05);thud=Math.max(-9,thud+thudV*Math.min(dt,.05));roll+=(rollT-roll)*Math.min(1,dt*9);rollT*=Math.exp(-dt*5);
+      camera.position.y+=thud*(third?.5:1);camera.rotation.z+=roll;   // the movement mod sets the roll afresh every frame
+      fp.update(dt,{...pose,phase:world3.phase,thud,yawRate,pitchRate});
       if(myPilot){myPilot.c.root.visible=third;if(third)myPilot.pose?.update(dt,{pitch,kick:{left:world3.arms.left.kick??0,right:world3.arms.right.kick??0},jolt:camKick*.6});}
-      if(speed>40&&(stepT-=dt*speed/130)<=0){stepT=1;sfx.step();camKick=Math.max(camKick,.15);}
       if(camKick>0){camKick=Math.max(0,camKick-dt*3);camera.position.y+=Math.sin(session.time*55)*camKick*1.2;}
       drawHud();
     }else{
@@ -624,7 +642,7 @@ export async function setupMech(ctx){
     }
   }
 
-  window.kino.mech={mount:()=>tryMount(),dismount:()=>riding&&dismount(),get phase(){return phase;},get integrity(){return integrity;},get arms(){return arms;},deploy,eject:()=>eject(false),stats:()=>M,trig,get riding(){return riding;},get rider(){return rider;},pilots};
+  window.kino.mech={fp,model:world3,mount:()=>tryMount(),dismount:()=>riding&&dismount(),get phase(){return phase;},get integrity(){return integrity;},get arms(){return arms;},deploy,eject:()=>eject(false),stats:()=>M,trig,get riding(){return riding;},get rider(){return rider;},pilots};
   return {
     deploy,
     up:()=>phase!=='idle',

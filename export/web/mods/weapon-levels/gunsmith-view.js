@@ -582,6 +582,11 @@ export async function openGunsmith({cat,weapons,profile,id,ids,onChange,onClose,
         return `<button class="opt${on.has(a.id)?' on':''}${locked?' locked':''}" data-att="${a.id}"><span class="tag">${on.has(a.id)?'EQUIPPED':locked?'WEAPON LV '+lv:''}</span>
           <strong>${esc(a.name)}</strong><div class="pc">${prosCons(a)}</div></button>`;}).join('');
   }
+  // A melee weapon (def.meleeStats, melee/mod.js) has its own rows: [key, label, bar max, format, lower is better]
+  const MSTATS=[['light','SWING',600,v=>Math.round(v)],['heavy','HEAVY',1200,v=>Math.round(v)],['reach','REACH',200,v=>Math.round(v)],
+    ['speed','SWING TIME',1,v=>v.toFixed(2)+'s',true],['radius','RING RADIUS',500,v=>Math.round(v)],['stun','STUN',2.5,v=>v.toFixed(1)+'s'],
+    ['tolls','TOLLS TO KNELL',6,v=>Math.round(v),true],['knell','DEATH KNELL',1500,v=>Math.round(v)]];
+  const meleeOf=ids=>{const s={...def.meleeStats};for(const a of ids)for(const [k,v] of Object.entries(def.meleeMods?.[a]??{}))if(k in s)s[k]=typeof v==='string'?+v.slice(1):s[k]*v;return s;};
   function prosCons(a){
     const s=a.stats??{},out=[];
     const pct=(k,label,m)=>{if(!m)return;const v=Math.round((m-1)*100);out.push([v>=0?'pro':'con',`${label} ${v>=0?'+':'−'}${Math.abs(v)}%`]);};
@@ -599,6 +604,10 @@ export async function openGunsmith({cat,weapons,profile,id,ids,onChange,onClose,
     if(s.headMul)out.push(['pro',`Headshots +${Math.round((s.headMul-1)*100)}%`]);
     if(s.hipSpreadMul)out.push(['pro',`Hip spread −${Math.round((1-s.hipSpreadMul)*100)}%`]);
     if(a.underbarrel)out.push(['neu','Press 5 to switch']);
+    const mm=def?.meleeMods?.[a.id];   // a melee attachment: what it does to the swing and the ring
+    if(mm)for(const [k,v] of Object.entries(mm)){const m=MSTATS.find(r=>r[0]===k);if(!m)continue;
+      if(typeof v==='string'){out.push(['neu',`${m[1][0]+m[1].slice(1).toLowerCase()} ${v.slice(1)}`]);continue;}
+      const better=m[4]?v<1:v>1,pc=Math.round(Math.abs(v-1)*100);out.push([better?'pro':'con',`${m[1][0]+m[1].slice(1).toLowerCase()} ${v>1?'+':'−'}${pc}%`]);}
     if(!out.length)out.push(['neu',a.desc??'']);
     return out.map(([k,t])=>`<span class="${k}">${k==='pro'?'▲ ':k==='con'?'▼ ':''}${esc(t)}</span>`).join('');
   }
@@ -613,6 +622,12 @@ export async function openGunsmith({cat,weapons,profile,id,ids,onChange,onClose,
     const cur=equipped(cat,def,id,profile);
     let next=cur;
     if(hover!==null&&slot){const others=cur.filter(a=>cat.attachments.find(x=>x.id===a)?.slot!==slot);next=hover?[...others,hover]:others;}
+    if(def?.meleeStats){const a=meleeOf(cur),b=meleeOf(next);
+      $('.stats').innerHTML='<h3>STATS'+(next!==cur?' · PREVIEW':'')+'</h3>'+MSTATS.filter(r=>r[0] in a).map(([k,label,max,fmt,low])=>{
+        max=Math.max(max,a[k]*1.1,b[k]*1.1);const f=v=>low?max-v:v;   // lower is better: the bar fills as it drops
+        const va=Math.max(0,Math.min(1,f(a[k])/max)),vb=Math.max(0,Math.min(1,f(b[k])/max)),lo=Math.min(va,vb),hi=Math.max(va,vb),up=vb>va+1e-4,down=vb<va-1e-4;
+        return `<div class="stat"><span>${label}</span><span class="tr"><i style="width:${(lo*100).toFixed(1)}%"></i>${up||down?`<u style="left:${(lo*100).toFixed(1)}%;width:${((hi-lo)*100).toFixed(1)}%;background:${up?'#7fd48a':'#e46b5a'}"></u>`:''}</span><b class="${up?'pro':down?'con':''}">${fmt(b[k])}</b></div>`;}).join('');
+      return;}
     const a=previewDef(cat,def,id,cur),b=previewDef(cat,def,id,next);
     $('.stats').innerHTML='<h3>STATS'+(next!==cur?' · PREVIEW':'')+'</h3>'+STATS.map(([label,f,max,fmt])=>{
       max=Math.max(max,f(a)*1.1,f(b)*1.1);

@@ -2029,6 +2029,14 @@
       "desc": "Custom: a buddy drone slaved to the gun. While you hold it, the drone shoots the nearest zombie in sight every 0.8 s for half of a hit."
     },
     {
+      "id": "aw_ugl",
+      "name": "Energy Launcher",
+      "slot": "under",
+      "tags": [],
+      "underbarrel": "awgl",
+      "desc": "Underbarrel (AK-12, AK-47, AMR9, HBRa3, M16A4): a 40 mm launcher under the handguard. Press 5 to twist it forward and fire grenades (one in the tube, 6 spare); press 5 again to go back to the rifle."
+    },
+    {
       "id": "aw_rhythm",
       "name": "Rhythm Trigger",
       "slot": "grip",

@@ -569,7 +569,7 @@ function setupKino(api,fixtures=[],volume=null,baking=false,cage=null,bulbNormal
       {const step=(target-l.intensity)*Math.min(1,dt*2.5),limit=Math.max(1,dt*2500);l.intensity+=THREE.MathUtils.clamp(step,-limit,limit);}}   // never toggle .visible: that recompiles every lit shader
     // Shadows: the world is static, so refresh at 30 Hz on High and every frame on Ultra.
     if(q>=2&&frame%(q>=3?2:3)===0)for(const l of spots)l.shadow.needsUpdate=true;
-    if((tagTimer-=dt)<=0){tagTimer=1;tagShadows(scene);singlePass(scene);}
+    if((tagTimer-=dt)<=0){tagTimer=1;singlePass(scene);}
     for(const b of beams){
       const on=q>=1?level(b.s):0,u=b.mesh.material.uniforms,real=b.s.kind==='sun'&&q>=2&&shafts.covers(sun);b.live=on>0;   // real: the sun's own shafts are drawn (shafts.js), so its baked cones stay dark
       u.time.value=t;u.strength.value+=((real?0:on)*b.strength*.45-u.strength.value)*Math.min(1,dt*4);b.mesh.visible=u.strength.value>.002;

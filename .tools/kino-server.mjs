@@ -50,19 +50,39 @@ const saveSessions = () => writeJson(SESSIONS, Object.fromEntries(sessions));
 const userFile = sub => join(DATA, 'profiles', createHash('sha256').update(String(sub)).digest('hex').slice(0, 32) + '.json');
 
 // ---- Discord OAuth2 ------------------------------------------------------------
+const discordToken = body => fetch('https://discord.com/api/oauth2/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+  body: new URLSearchParams({ client_id: DISCORD_ID, client_secret: DISCORD_SECRET, ...body }) });
 async function discordUser(code) {
-  const token = await fetch('https://discord.com/api/oauth2/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ client_id: DISCORD_ID, client_secret: DISCORD_SECRET, grant_type: 'authorization_code', code, redirect_uri: REDIRECT }) });
+  const token = await discordToken({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT });
   if (!token.ok) throw new Error('token exchange HTTP ' + token.status);
-  const { access_token } = await token.json();
+  return profileFrom(await token.json());
+}
+async function profileFrom({ access_token, refresh_token }) {
   const me = await fetch('https://discord.com/api/users/@me', { headers: { Authorization: 'Bearer ' + access_token } });
   if (!me.ok) throw new Error('user lookup HTTP ' + me.status);
   const u = await me.json();
-  return { sub: 'discord:' + u.id, name: u.global_name || u.username, username: u.username,
+  return { sub: 'discord:' + u.id, name: u.global_name || u.username, username: u.username, refresh: refresh_token || null,
     picture: u.avatar ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=64` : `https://cdn.discordapp.com/embed/avatars/${(BigInt(u.id) >> 22n) % 6n}.png` };
+}
+// A saved Discord avatar link dies when its owner changes their picture (and so does a renamed account's name), so every
+// session keeps Discord's refresh token and re-reads the profile at most once per PROFILE_REFRESH_HOURS, in the background.
+// Sessions made before this have no token: one fresh sign-in gives them one.
+const PROFILE_REFRESH_HOURS = 6, refreshing = new Set();
+async function refreshProfile(id) {
+  const s = sessions.get(id);
+  if (!s?.refresh || refreshing.has(id) || Date.now() - (s.checked || 0) < PROFILE_REFRESH_HOURS * 36e5) return;
+  refreshing.add(id); s.checked = Date.now();
+  try {
+    const t = await discordToken({ grant_type: 'refresh_token', refresh_token: s.refresh });
+    if (!t.ok) { if (t.status === 400 || t.status === 401) s.refresh = null; throw new Error('HTTP ' + t.status); }   // revoked: stop retrying
+    const u = await profileFrom(await t.json());
+    if (u.sub === s.sub) { Object.assign(s, { name: u.name, username: u.username, picture: u.picture, refresh: u.refresh || s.refresh }); remember(s); }
+  } catch (e) { console.error('profile refresh:', e.message); }
+  finally { refreshing.delete(id); saveSessions(); }
 }
 
 // ---- HTTP helpers ------------------------------------------------------------
+const redirect = (res, to) => { res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' }); res.end(); };
 const send = (res, status, body, headers = {}) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers }); res.end(JSON.stringify(body)); };
 const cookies = req => Object.fromEntries((req.headers.cookie || '').split(';').map(c => c.trim().split('=')).filter(([k]) => k).map(([k, ...v]) => [k, decodeURIComponent(v.join('='))]));
 const secure = req => req.headers['x-forwarded-proto'] === 'https' || /"scheme":"https"/.test(req.headers['cf-visitor'] || '');
@@ -78,6 +98,7 @@ function session(req) {
   const id = cookies(req).kino_session, s = id && sessions.get(id);
   if (!s) return null;
   if (s.expires < Date.now()) { sessions.delete(id); saveSessions(); return null; }
+  refreshProfile(id);
   return { id, ...s };
 }
 
@@ -95,7 +116,9 @@ async function api(req, res, url) {
   // Step 1: send the player to Discord with a one-time state value.
   if (url === '/api/auth/discord' && req.method === 'GET') {
     if (!ENABLED) return send(res, 503, { error: 'Discord sign-in is not configured on this server' });
-    const state = randomBytes(18).toString('base64url');
+    // `next` (only an /api/sso? URL on this server) rides inside the state value, so the callback can continue the SSO hop.
+    const nx = new URL(req.url, 'http://x').searchParams.get('next') || '';
+    const state = randomBytes(18).toString('base64url') + (nx.startsWith('/api/sso?') && nx.length < 400 ? '.' + Buffer.from(nx).toString('base64url') : '');
     const to = 'https://discord.com/oauth2/authorize?' + new URLSearchParams({ client_id: DISCORD_ID, response_type: 'code', redirect_uri: REDIRECT, scope: 'identify', state, prompt: 'none' });
     res.writeHead(302, { Location: to, 'Set-Cookie': `kino_oauth=${state}; Path=/api/auth; HttpOnly; SameSite=Lax; Max-Age=600${secure(req) ? '; Secure' : ''}`, 'Cache-Control': 'no-store' });
     return res.end();
@@ -107,8 +130,9 @@ async function api(req, res, url) {
     if (!q.get('code') || !q.get('state') || q.get('state') !== cookies(req).kino_oauth) return back('expired');
     let user; try { user = await discordUser(q.get('code')); } catch (e) { console.error('discord sign-in:', e.message); return back('failed'); }
     const id = randomBytes(32).toString('base64url');
-    sessions.set(id, { ...user, expires: Date.now() + SESSION_DAYS * 864e5 }); saveSessions();
-    res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store', 'Set-Cookie': [
+    sessions.set(id, { ...user, expires: Date.now() + SESSION_DAYS * 864e5 }); saveSessions(); remember(user);
+    let land = '/'; try { const n = Buffer.from(String(q.get('state')).split('.')[1] || '', 'base64url').toString(); if (n.startsWith('/api/sso?')) land = n; } catch {}
+    res.writeHead(302, { Location: land, 'Cache-Control': 'no-store', 'Set-Cookie': [
       `kino_session=${id}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${secure(req) ? '; Secure' : ''}`, 'kino_oauth=; Path=/api/auth; Max-Age=0'] });
     return res.end();
   }
@@ -122,6 +146,30 @@ async function api(req, res, url) {
     const game = new URL(req.url, 'http://x').searchParams.get('game') || '';
     if (!/^[a-z0-9-]{1,40}$/.test(game)) return send(res, 400, { error: 'bad game id' });
     remember(s); return send(res, 200, gameToken(s, game));
+  }
+  // Current public profile (name, avatar) for a friend id, so sibling sites don't keep a stale copy from sign-in time.
+  // `remember()` and the refresh above keep social.users current; the id is the unguessable `pid` hash, not a Discord id.
+  if (url === '/api/sso/profile' && req.method === 'GET') {
+    const pid = new URL(req.url, 'http://x').searchParams.get('u') || '';
+    const ok = /^[A-Za-z0-9_-]{6,40}$/.test(pid);
+    // the newest live session of that account is the freshest copy; the friends table is the fallback
+    const live = ok && [...sessions.values()].filter(x => pubId(x.sub) === pid && x.expires > Date.now()).sort((a, b) => b.expires - a.expires)[0];
+    const u = live || (ok && Object.values(social.users).find(x => x.pid === pid));
+    return u ? send(res, 200, { name: u.name, picture: u.picture ?? null }) : send(res, 404, { error: 'unknown' });
+  }
+  // Single sign-on for sibling sites (Spy Check at spycheck.terminallysleepy.com): a top-level visit here carries the
+  // kino_session cookie, so a signed-in player is bounced back to the allowed site with a game token in the URL
+  // FRAGMENT (never sent to servers or logs); the site verifies it with the shared key file (game-token.key).
+  if (url === '/api/sso' && req.method === 'GET') {
+    const q = new URL(req.url, 'http://x').searchParams, game = q.get('game') || '', back = q.get('back') || '';
+    let to; try { to = new URL(back); } catch { return send(res, 400, { error: 'bad back url' }); }
+    if (!/^[a-z0-9-]{1,40}$/.test(game) || !SSO_SITES.get(game)?.includes(to.origin)) return send(res, 400, { error: 'site not allowed' });
+    const s = session(req); to.hash = '';
+    // A session from before profile refresh was added has no Discord refresh token (so its avatar can go stale):
+    // send it through Discord once (prompt=none, no click) to get one, then come back here.
+    if (s && ENABLED && !s.refresh && q.get('re') !== '1') return redirect(res, '/api/auth/discord?next=' + encodeURIComponent(`/api/sso?${new URLSearchParams({ game, back, re: '1' })}`));
+    if (s) { remember(s); to.hash = 't=' + gameToken(s, game).token; } else to.searchParams.set('sso', 'signedout');
+    res.writeHead(302, { Location: to.href, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }); return res.end();
   }
   // Helm (~/projects/helm, a program in Rind): a Helm server hosts a room (page /helm/) as its owner so friends can watch
   // its Claude Code sessions peer to peer. This lists the Helm rooms hosted by the caller's friends (and the caller).
@@ -612,6 +660,8 @@ function onSocket(req, sock) {
 // Rind fetches GET /api/game-token?game=<id> with the account's cookie and hands the token to the native game it starts.
 // Token = b64url(JSON {v:1, g: game, u: pubId, n: name, p: picture, e: expiry ms}) + '.' + b64url(HMAC-SHA256), with the
 // key in DATA/game-token.key (made on first use, kept across restarts).
+// Sites allowed to receive an SSO token, per game id: KINO_SSO="spycheck=https://a.example,https://b.example;other=..."
+const SSO_SITES = new Map((process.env.KINO_SSO || 'spycheck=https://spycheck.terminallysleepy.com').split(';').map(x => x.split('=')).filter(x => x[1]).map(([g, o]) => [g.trim(), o.split(',').map(v => v.trim())]));
 const GAME_TOKEN_HOURS = 24, TOKEN_KEY_FILE = join(DATA, 'game-token.key');
 let tokenKey = null;
 function gameKey() {

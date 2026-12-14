@@ -661,6 +661,9 @@ for w in MODW:
     fill(A2)
     if w.get('lockdown'):   # the XMG's lockdown: its fold-in and fold-out clips, posed while aiming (mods/bo3-weapons/aw.js)
         for key, suf in zip(('lockdownInAnim', 'lockdownOutAnim'), w['lockdown']): A2[key], _ = animation(w['pre']+'_'+suf, {})
+    if all((SRC/'xanims'/(w['pre']+'_'+s+'.seanim')).exists() for s in ('to_charge', 'out_charge')):   # the M160's foregrip fold-out/in: posed while Charge Chamber charges (aw.js)
+        for key, suf in (('chargeInAnim', 'to_charge'), ('chargeOutAnim', 'out_charge')): A2[key], _ = animation(w['pre']+'_'+suf, {})
+        notes |= clip_notes([w['pre']+'_to_charge', w['pre']+'_out_charge'])
     t = tpl_fields(w['tpl'])
     t.update(w['stats'])
     t.update(raiseTime=T2['raise'], dropTime=T2['drop'], sprintInTime=T2['sprintIn'], sprintLoopTime=T2['sprintLoop'], sprintOutTime=T2['sprintOut'],
@@ -681,6 +684,32 @@ for w in MODW:
         mounts['grip'] = {'model': model(w['grip']['model'], 'attach_'+w['grip']['model'])[0], 'tag': w['grip']['tag']}
         GA, GT = clipset(w, w['grip']['roles'], notes)
         attach_anims['grip'] = {'animations': fill(GA), **times(GT)}
+    # the rifles' underbarrel Energy Launcher (Gunsmith aw_ugl, gunsmith.js underbarrel 'awgl'; our own part on the mount):
+    # fitted, the gun takes its gl_* clips (the left hand on the launcher); its second form (key 5) takes in_gl_*, entered
+    # through to_gl and left through out_gl, like the OHM's shotgun
+    def gl_roles(p):   # a prefixed clip set (gl_, in_gl_, grip_): only the clips the gun has
+        hv = lambda c: (SRC/'xanims'/f"{w['pre']}_{p}{c}.seanim").exists()
+        r = {k: p+c for k, c in (('idle', 'idle'), ('fire', 'fire'), ('reload', 'reload'), ('rais', 'pullout'), ('drop', 'putaway')) if hv(c)}
+        if 'fire' in r: r['adsFire'] = p+'ads_fire' if hv('ads_fire') else r['fire']
+        if 'rais' in r: r['firstRaise'] = p+'first_raise' if hv('first_raise') else r['rais']
+        for k, c in (('reloadEmpty', 'reload_empty'), ('sprintIn', 'sprint_in'), ('sprintLoop', 'sprint_loop'), ('sprintOut', 'sprint_out'), ('inspect', 'inspect')):
+            if hv(c): r[k] = p+c
+        return r
+    def some_times(T):   # times() for a partial set: only what it has
+        t = dict(raiseTime=T.get('raise'), dropTime=T.get('drop'), sprintInTime=T.get('sprintIn'), sprintLoopTime=T.get('sprintLoop'), sprintOutTime=T.get('sprintOut'),
+                 reloadTime=T.get('reload'), reloadEmptyTime=T.get('reloadEmpty', T.get('reload')), inspectTime=T.get('inspect'))
+        return {k: v for k, v in t.items() if v is not None}
+    # the AW guns that have their own foregrip clip set (grip_*: the left hand on a vertical grip, its own inspect) take
+    # it with the Foregrip fitted, like the Tac-19. Sten and STG44 left out: their foregrip part is vetoed (no model to hold)
+    if w['id'].startswith('aw_') and w['id'] not in ('aw_tac19', 'aw_sten', 'aw_stg44') and (SRC/'xanims'/(w['pre']+'_grip_idle.seanim')).exists():
+        GA, GT = clipset(w, gl_roles('grip_'), notes)
+        if 'idleAnim' in GA: attach_anims['aws_foregrip'] = {'animations': GA, **some_times(GT)}
+    if (SRC/'xanims'/(w['pre']+'_to_gl.seanim')).exists():
+        GA, GT = clipset(w, gl_roles('gl_'), notes); fill(GA)
+        LA, LT = clipset(w, gl_roles('in_gl_'), notes); fill(LA)
+        GA['attachOutAnim'], _ = animation(w['pre']+'_out_gl', {}); LA['attachInAnim'], _ = animation(w['pre']+'_to_gl', {})
+        notes |= clip_notes([w['pre']+'_to_gl', w['pre']+'_out_gl'])
+        attach_anims['aw_ugl'] = {'animations': GA, **some_times(GT), 'alt': {'animations': LA, **some_times(LT)}}
     common2 = {**t, 'hideTags': PARTS.get(w['id'], []), 'mounts': mounts, 'statAttachments': ['extmag', *AW_CUSTOM.get(w['id'], [])], 'sounds': {}, 'notetrackSounds': {}, 'handsModel': hands, 'animations': A2, 'model': view, 'worldModel': world_url, 'lazyWorld': True,
                'bo3': True, 'modWeapon': True, **({'noBox': True} if w.get('noBox') else {}), **({'scope': 'reflex'} if w['id'] in BUILT_IN_SIGHT else {}), 'glow': w['glow'], 'arc': w.get('arc', False), **({'element': w['element']} if w.get('element') else {}), 'viewOffset': w.get('offset', [3, -4, 0]), 'weaponClass': w['cls'],
                # parts that are always on (the AS50's scope is its own model): mounted like attachments (mods/weapon-levels/mounts.js)
@@ -722,6 +751,12 @@ for w in MODW:
     if w.get('leftShots'): modsounds[w['id']]['leftShots'] = [k for k in map(snd, w['leftShots']) if k]   # a dual pair's left gun (the Mk3's GKZ-45)
     if w.get('extra'): modsounds[w['id']]['extra'] = {k: v for k in w['extra'] if (v := snd(k))}   # sounds a mod plays itself (the Mk3's vortex)
     print(w['id'], 'anims', len(A2), 'sounds', len(modsounds[w['id']]['shots']), '+', len(modsounds[w['id']]['notes']), 'notes of', len(notes))
+# the rifles' Energy Launcher (their underbarrel's second form, def id aw_energy_launcher): its own shot and blast
+EL = sorted({n for g in ('ak12', 'ak47', 'amr9', 'hbra3', 'm16') for c in ('to_gl', 'out_gl', 'in_gl_reload', 'in_gl_pullout', 'in_gl_fire')
+             if (SRC/'xanims'/f'am_s1_{g}_{c}.seanim').exists() for n in clip_notes([f'am_s1_{g}_{c}'])})
+modsounds['aw_energy_launcher'] = {'shots': [k for k in [snd('wpn_s1_energy_launcher_shot')] if k], 'last': [], 'boom': snd('wpn_s1_energy_launcher_explosion'),
+                                   'notes': {n: k for n in EL if (k := snd(n))}}
+print('aw_energy_launcher', modsounds['aw_energy_launcher'])
 # ---- operator weapons (mods/operator-weapons), not guns: the Ragnarok DG-4 (BO3's talon spikes, exported from
 # zm_castle with its vm_talon_spike_* clips) on the same arms, as a def for its own ViewWeapon, plus the planted prop
 operator = {}

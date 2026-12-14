@@ -189,7 +189,8 @@ function applyStats(obj,list,cat,show){
 // weapon definition on def.attachment. Templates come from the M16's Pack-a-
 // Punch grenade launcher and the AUG's Masterkey; guns without their own
 // underbarrel animations keep their normal ones.
-function underbarrel(kind,def,weapons,id,shownTags){
+function underbarrel(kind,def,weapons,id,shownTags,att,upgraded){
+  if(kind==='awgl')return energyLauncher(def,weapons,att,upgraded);
   if(kind==='ft'){const f=flamerDef(def);f.hideTags=(def.hideTags??[]).filter(t=>!shownTags.has(t));return f;}
   const src=kind==='gl'?weapons.m16_zm?.upgrade?.attachment:weapons.aug_acog_zm?.upgrade?.attachment;
   if(!src)return undefined;
@@ -199,6 +200,24 @@ function underbarrel(kind,def,weapons,id,shownTags){
   if(kind==='gl'){Object.assign(u,{name:'Grenade Launcher',damage:450,clipSize:1,maxAmmo:6,startAmmo:6});}
   else{Object.assign(u,{name:'Masterkey',damage:150,clipSize:4,maxAmmo:20,startAmmo:20});}
   for(const k of ['sprintOffset','sprintRotation','adsInTime','adsOutTime'])if(u[k]===undefined&&def[k]!==undefined)u[k]=def[k];
+  return u;
+}
+
+// The AW rifles' Energy Launcher (aw_ugl, underbarrel 'awgl'): a second form on the same model, like the OHM's shotgun,
+// with the gun's own in_gl_* clips (def.attachAnims.aw_ugl.alt, mods/bo3-weapons build) and our launcher part on the
+// mount. It fires the BO1 M203's grenade (Pack-a-Punched: the upgraded one's blast), under its own id for the AW sounds.
+const GL_FIELDS=['damage','minDamage','range','fireTime','automatic','fireType','pellets','headMultiplier','explosionRadius','explosionInnerDamage',
+  'explosionOuterDamage','projectileSpeed','projectileSpeedUp','projectileLifetime','projectileType','projectileModel','fuseTime','reloadAmmoAdd','reloadStartAdd'];
+const GL_DROP=new Set(['attachment','attachAnims','statAttachments','upgrade','animations','akimbo','akimboOf','price','id','baseId','name','gunsmith','segmentedReload']);
+function energyLauncher(def,weapons,att,upgraded){
+  const x=def.attachAnims?.[att?.id]?.alt,src=weapons.m16_zm?.upgrade?.attachment;if(!x||!src)return undefined;
+  const {animations,upgrade:up,...t}=x,u={};   // the BO7 launchers (mods/bo7-rips) name themselves and carry their own blast and Pack-a-Punch figures
+  for(const [k,v] of Object.entries(def))if(!GL_DROP.has(k))u[k]=v;
+  for(const k of GL_FIELDS)if(src[k]!==undefined)u[k]=structuredClone(src[k]);
+  Object.assign(u,t,{id:t.id??'aw_energy_launcher',name:t.name??'Energy Launcher',altForm:true,segmentedReload:false,clipSize:1,
+    maxAmmo:upgraded?8:6,startAmmo:upgraded?8:6,...(upgraded||t.damage!=null?{}:{damage:450,explosionInnerDamage:300}),
+    hideTags:[...(def.hideTags??[])],mounted:[...(def.mounted??[])],
+    animations:{...structuredClone(animations),adsUpAnim:def.animations?.adsUpAnim,adsDownAnim:def.animations?.adsDownAnim}},upgraded&&up?up:{});
   return u;
 }
 
@@ -224,7 +243,7 @@ export function previewDef(cat,def,id,ids){
 // Tac-19's foregrip swaps in its grip clip set, the red dot its own aim clips). A second form on the same model
 // (def.attachment.altForm, the OHM's shotgun) keeps the fitted parts and takes the aim clips it shares.
 function attachClips(obj,list){
-  for(const a of list){const x=obj.attachAnims?.[a.id];if(!x)continue;const {animations,...times}=x;
+  for(const a of list){const x=obj.attachAnims?.[a.id];if(!x)continue;const {animations,alt,...times}=x;
     obj.animations={...obj.animations,...animations};Object.assign(obj,times);}
   const alt=obj.attachment;
   if(alt?.altForm){Object.assign(alt,{mounts:obj.mounts,mounted:obj.mounted,hideTags:obj.hideTags,scope:obj.scope,adsFov:obj.adsFov});
@@ -244,7 +263,10 @@ export function applyAttachments(cat,weapons,profile){
     applyStats(def,list,cat,shown);foldIronSights(def,list,cat,id);attachClips(def,list);
     if(def.upgrade){const keep=def.upgrade.attachment;applyStats(def.upgrade,list.filter(a=>!a.underbarrel),cat,shown);foldIronSights(def.upgrade,list,cat,id);attachClips(def.upgrade,list);if(keep)def.upgrade.attachment=keep;}
     const ub=list.find(a=>a.underbarrel);
-    if(ub)def.attachment=underbarrel(ub.underbarrel,def,weapons,id,shown);
+    if(ub)def.attachment=underbarrel(ub.underbarrel,def,weapons,id,shown,ub);
+    if(ub?.underbarrel==='awgl'&&def.upgrade){   // the Pack-a-Punched gun keeps the launcher (applyStats left underbarrels off it)
+      const u=def.upgrade;if(u.mounts?.[ub.id]&&!u.mounted?.includes(ub.id))u.mounted=[...(u.mounted??[]),ub.id];
+      u.attachment=underbarrel('awgl',u,weapons,id,shown,ub,true);}
   }
 }
 

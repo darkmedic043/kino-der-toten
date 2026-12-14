@@ -236,7 +236,15 @@ export default function graveBell({api,E,D,id,isOn,damage,power,play,has}){
       pending.push({at:t+at,heavy});
       return heavy?{keys:HEAVY.map(([k,p])=>[k*sp,p])}:{keys:RING.map(([k,p])=>[k*sp,p]),lunge:false};
     },
-    clip(heavy){return heavy&&fit('chain')?'meleeAnim':null;},   // the flail spin: the arm swings the chain round, no stab
+    clip(heavy){return heavy&&fit('chain')?'spinAnim':null;},   // the flail spin: the arm swings the chain round, no stab
+    // The spin turns the whole view about the knife shoulder, which swept the free arm across the left of the screen: it drops out of the
+    // frame for the spin (its shoulder moved down and back, in the bone's parent space: down = -z, back = -y, measured on the rig)
+    clips({pose}){
+      const FPS=60,T=SPIN.at(-1)[0],n=Math.round(T*FPS),frames=Array.from({length:n+1},(_,i)=>i),TUCK=[0,-6,-18];
+      const k=t=>{const u=t<.1?t/.1:t>T-.15?(T-t)/.15:1,c=Math.max(0,Math.min(1,u));return c*c*(3-2*c);};
+      const bones=pose.bones.map(b=>b.name!=='j_shoulder_ri'||!b.pos?b:{...b,pos:{frames,values:frames.flatMap(f=>{const u=k(f/FPS);return b.pos.values.map((v,i)=>v+TUCK[i]*u);})}});
+      return {spinAnim:{...pose,name:pose.name+'-spin',fps:FPS,duration:T,bones}};
+    },
     update(dt){
       t+=dt;
       for(let i=pending.length;i--;){const p=pending[i];if(t<p.at)continue;pending.splice(i,1);

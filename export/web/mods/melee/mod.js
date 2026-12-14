@@ -48,7 +48,11 @@ export const soon=m=>!devSoon()&&(!!m?.soon||(!!m?.unlock&&!owns(m.unlock)));
 const ownDef=(key,E,base)=>({...structuredClone(base),id:'melee_'+key,baseId:base.baseId??base.id,name:E.name,model:E.model??base.model,worldModel:E.worldModel??base.worldModel,worldScale:E.worldScale??1,
   hideTags:[...(E.hideTags??base.hideTags??[])],weaponClass:'Melee',meleeSlot:key,meleeXp:true,gunsmith:true,noBox:true,soon:!!E.soon,unlock:E.unlock,slotNames:E.slotNames,killCauses:E.killCauses??[],
   price:0,clipSize:1,startAmmo:0,maxAmmo:0,damage:0,minDamage:0,projectileType:'none',projectileSpeed:0,noAmmo:true,noAds:true,ownPackName:true,automatic:false,
-  upgrade:{name:E.upgradeName}});
+  upgrade:{name:E.upgradeName},
+  // the melee Gunsmith's STATS (gunsmith-view.js): the swing's numbers, the bell's ring, and what each attachment does to them
+  // (statMods {attId: {stat: multiplier, or "=value"}}, kept in step with the script's own numbers by hand)
+  meleeStats:{light:E.damage*(E.lightMul??1),heavy:E.damage*(E.heavyMul??1),reach:E.reach,speed:E.swing,
+    ...(E.bell&&{radius:E.bell.radius,stun:E.bell.stun,tolls:E.bell.tolls,knell:E.damage*E.bell.knellMul})},meleeMods:E.statMods??{}});
 export async function prepare(data,mod){
   const C=await fetch(new URL('melee.json',mod.url)).then(r=>r.json());
   for(const [key,E] of Object.entries(C.melees)){const base=data.weapons?.[E.base];if((E.model||E.ownClips)&&base)data.weapons['melee_'+key]=ownDef(key,E,base);}
@@ -103,6 +107,9 @@ export default async function setup(api){
   // may return {keys} (a pivot pose, motion.js) and {lunge:false}; clip(heavy): a clip key to play in place of the swing's;
   // update(dt) every frame; reset() on a new game. has(tag): an attachment's tag is shown (fitted).
   const hooks=E.script?(await import(new URL(E.script,mod.url).href)).default({api,E,C,D,id,isOn:()=>on,damage,power,play:keys=>play(keys,true),has:t=>!D.hideTags?.includes(t)}):null;
+  // clips({pose,swingClip}): extra clips of the script's own, by key (the Chained Bell's spin, which tucks the free arm away)
+  if(hooks?.clips)for(const [k,c] of Object.entries(hooks.clips({pose,swingClip})))D.animations[k]=asUrl(c);
+  if(GRIP)window.kino.meleeGrip=deg=>{GRIP.makeRotationFromEuler(new THREE.Euler(...deg.map(THREE.MathUtils.degToRad)));grip();};   // (debug: try a grip live)
 
   const free=()=>session.phase!=='reviving'&&session.phase!=='gameover'&&view.ready&&!session.drinking&&!session.meleeLeft&&!session.equipmentLeft&&!host.gunBlocked&&!window.kino?.operator?.active;
   // The pivot pose running now, added by the motion layer after its own (fp.js). keys: motion.js; knife: about the knife arm's shoulder, else about the camera
