@@ -14,7 +14,7 @@
 // HEAP=out.heapprofile samples the PLAY step's allocations, collected ones included (node .tools/heap-summary.mjs out.heapprofile): where the garbage comes from. QS=a&b adds query switches to the game's URL.
 import { chromium } from '../node_modules/playwright-core/index.mjs'; import { execSync } from 'node:child_process'; import fs from 'node:fs'; import path from 'node:path'; import http from 'node:http';
 const MAP = process.env.MAP || 'sandbox', LIMIT = +(process.env.LIMIT || (process.env.FIRST ? 2600 : 2300)), ALL = +(process.env.ALL || 4500), SECS = +(process.env.SECS || 20), Q = +(process.env.Q || 1);
-const lite = `scratch/lite/${MAP}/tex`, useLite = !process.env.REAL && fs.existsSync(lite);
+const lite = `scratch/lite/${MAP}/tex`, useLite = (!process.env.REAL || !!process.env.LITETEX) && fs.existsSync(lite);   // LITETEX=1 with REAL=1: the real model with the light textures (LOD and triangle work)
 const mem = () => { try { const r = execSync("ps -C chrome -o rss=,args=").toString().split('\n').filter(Boolean).map(l => [parseInt(l) / 1024, / --type=renderer/.test(l)]);
   return [Math.round(Math.max(0, ...r.filter(x => x[1]).map(x => x[0]))), Math.round(r.reduce((a, x) => a + x[0], 0))]; } catch { return [0, 0]; } };
 // A profile kept between runs (scratch/lite/profile): the map's navmesh stays in its IndexedDB, so only a map's first run

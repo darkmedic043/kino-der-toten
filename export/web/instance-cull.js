@@ -40,16 +40,23 @@ const MARGIN=.18;   // radians of slack around the view (about 10°): culling re
 
 // Distance LODs: each prop model over LOD_MIN triangles gets simplified copies (meshoptimizer, vendored, MIT) at these
 // index fractions and relative errors; an instance uses LOD0 while it covers at least LOD_PX[0] pixels, LOD1 down to
-// LOD_PX[1], then LOD2. Only the vertices a LOD uses are kept.
-const LOD_MIN=200,LODS=[[.25,.02],[.08,.06]],LOD_PX=[110,40];
+// LOD_PX[1], and so on. Only the vertices a LOD uses are kept. A third value is a relative error for meshoptimizer's
+// sloppy simplifier (vertex clustering, ignores seams and topology), used when the careful one keeps over twice the
+// target: on Gorod Krovi 239 of 1,305 prop models (brick piles, barbed wire, crates) kept their full detail at LOD2, so
+// tens of thousands of props a few pixels tall were drawn whole (2026-12-17, user: "frames are extremely low"; offline on
+// the real map, scratch/gpu/sim2.mjs: 18.4 M -> 10.5 M triangles in view). LOD3 is sloppy only, below 20 px.
+// ?oldLods: the two LODs before that, for an A/B.
+const OLD_LODS=/[?&]oldLods/.test(globalThis.location?.search??'');
+const LOD_MIN=200,LODS=OLD_LODS?[[.25,.02],[.08,.06]]:[[.25,.02],[.08,.06,.08],[.03,null,.2]],LOD_PX=OLD_LODS?[110,40]:[110,40,20],LOD_PX2=LOD_PX.map(x=>x*x);
 function lodsOf(g){
   if(!g.index||g.index.count/3<LOD_MIN)return [];
   const pos=g.attributes.position,n=pos.count,P=new Float32Array(n*3);for(let i=0;i<n;i++){P[i*3]=pos.getX(i);P[i*3+1]=pos.getY(i);P[i*3+2]=pos.getZ(i);}
   const src=new Uint32Array(g.index.array),out=[];let prev=src.length;
-  for(const [frac,err] of LODS){
+  for(const [frac,err,sloppy] of LODS){
     const target=Math.max(3,Math.floor(src.length*frac/3)*3);
-    let [idx]=MeshoptSimplifier.simplify(src,P,3,target,err,[]);
-    if(idx.length<3||idx.length>prev*.8)break;   // no real saving
+    let idx=err!=null?MeshoptSimplifier.simplify(src,P,3,target,err,[])[0]:null;
+    if(sloppy!=null&&(!idx||idx.length>target*2)){const [b]=MeshoptSimplifier.simplifySloppy(src,P,3,null,target,sloppy);if(b.length>=3&&(!idx||b.length<idx.length))idx=b;}
+    if(!idx||idx.length<3||idx.length>prev*.8){out.push(null);continue;}   // no real saving: this level draws the one before it
     prev=idx.length;
     // compact: keep only the vertices this LOD uses
     const map=new Int32Array(n).fill(-1),order=[];for(let i=0;i<idx.length;i++){const v=idx[i];if(map[v]<0){map[v]=order.length;order.push(v);}idx[i]=map[v];}
@@ -59,6 +66,7 @@ function lodsOf(g){
       lg.setAttribute(name,new THREE.BufferAttribute(arr,a.itemSize,a.normalized));}
     lg.setIndex(new THREE.BufferAttribute(order.length>65535?idx:new Uint16Array(idx),1));out.push(lg);
   }
+  while(out.length&&!out[out.length-1])out.pop();
   return out;
 }
 
@@ -184,7 +192,7 @@ export async function createInstanceCuller(root,{exclude=o=>o.userData.noCull,ta
   for(const e of groups.values()){
     if(performance.now()-lastYield>40){await new Promise(r=>setTimeout(r,0));lastYield=performance.now();}   // keep the page painting
     const lods=new Map();for(const g of e.geos.keys())lods.set(g,e.single?.has(g)?[]:lodsOf(g));   // walls don't get LODs
-    let verts=0,index=0;for(const g of e.geos.keys())for(const x of [g,...lods.get(g)]){verts+=x.attributes.position.count;index+=x.index?x.index.count:0;}
+    let verts=0,index=0;for(const g of e.geos.keys())for(const x of [g,...lods.get(g)])if(x){verts+=x.attributes.position.count;index+=x.index?x.index.count:0;}
     const first=e.sources[0];let mat,layerOf=null,layerTex=null;
     if(e.arr){   // texture-array batch: layers per map source, a layer pair per instance
       const maps=new Map(),normals=new Map();for(const o of e.sources){const m=o.material;if(m.map&&!maps.has(m.map.source))maps.set(m.map.source,maps.size);if(m.normalMap&&!normals.has(m.normalMap.source))normals.set(m.normalMap.source,normals.size);}
@@ -212,7 +220,7 @@ export async function createInstanceCuller(root,{exclude=o=>o.userData.noCull,ta
     if(e.follow){batch.frustumCulled=false;batch.perObjectFrustumCulled=first.castShadow;}
     for(const p of ['castShadow','receiveShadow','renderOrder'])batch[p]=first[p];batch.layers.mask=first.layers.mask;
     if(e.arr&&first.material.transparent)batch.renderOrder=Math.min(...e.sources.map(o=>o.renderOrder));
-    for(const g of e.geos.keys())e.geos.set(g,[batch.addGeometry(g),...lods.get(g).map(l=>{const id=batch.addGeometry(l);l.dispose();return id;})]);   // [LOD0, LOD1, LOD2]
+    for(const g of e.geos.keys()){const gids=[batch.addGeometry(g)];for(const l of lods.get(g)){if(!l){gids.push(gids[gids.length-1]);continue;}gids.push(batch.addGeometry(l));l.dispose();}e.geos.set(g,gids);}   // [LOD0, LOD1, ...]; a level that saved nothing reuses the one before
     const n=e.n,pos=new Float32Array(n*3),rad=new Float32Array(n),ids=new Int32Array(n),geo=[],lod=new Uint8Array(n),fl=[];let k=0;
     for(const o of e.sources){
       const gids=e.geos.get(o.geometry),gid=gids[0],bs=o.geometry.boundingSphere,count=o.isInstancedMesh?o.count:1;
@@ -296,8 +304,8 @@ export async function createInstanceCuller(root,{exclude=o=>o.userData.noCull,ta
           if(on&&e.frustum){const m=r+Math.sqrt(d2)*slack;for(let j=0;j<6;j++){const pl=planes[j];if(pl.normal.x*x+pl.normal.y*y+pl.normal.z*z+pl.constant<-m){on=0;break;}}}
           if(on!==mask[i]){mask[i]=on;mesh.setVisibleAt(ids[i],!!on);}
           if(on&&geo[i].length>1){   // distance LOD by on-screen size (px = radius*k/d)
-            const px2=r*r*k*k/(d2||1),want=px2>=LOD_PX[0]*LOD_PX[0]?0:px2>=LOD_PX[1]*LOD_PX[1]?1:2,l=Math.min(want,geo[i].length-1);
-            if(l!==lod[i]){lod[i]=l;mesh.setGeometryIdAt(ids[i],geo[i][l]);}}
+            const px2=r*r*k*k/(d2||1),G=geo[i];let l=0;while(l<G.length-1&&px2<LOD_PX2[l])l++;
+            if(l!==lod[i]){if(G[l]!==G[lod[i]])mesh.setGeometryIdAt(ids[i],G[l]);lod[i]=l;}}
           kept+=on;
         }
         e.kept=kept;drawn+=kept;mesh.visible=kept>0;   // an empty batch still costs a trip through the renderer (~10 µs; Der Eisendrache has ~2,900)
