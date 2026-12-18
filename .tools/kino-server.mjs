@@ -412,7 +412,7 @@ const parties = new Map(), partyOf = new Map(), PARTY_GRACE = 90000, PARTY_COUNT
 const partyGet = sub => parties.get(partyOf.get(sub));
 const memberInfo = (m, x) => { if (!x || typeof x !== 'object') return; if (x.character) m.character = String(x.character).slice(0, 64); if (x.variants) m.variants = cleanVariants(x.variants); if (Number.isFinite(x.level)) m.level = Math.max(0, Math.min(9999, Math.round(x.level))); if (Number.isFinite(x.prestige)) m.prestige = Math.max(0, Math.min(99, Math.round(x.prestige))); };
 function partyView(P) {
-  return { id: P.id, leader: social.users[P.leader]?.pid, map: P.map, mapName: P.mapName, opts: P.opts,
+  return { id: P.id, key: P.key, leader: social.users[P.leader]?.pid, map: P.map, mapName: P.mapName, opts: P.opts,
     countdown: P.countdown ? Math.max(0, P.countdown.at - Date.now()) : null, launch: P.launch && { ...P.launch, age: Date.now() - P.launch.at }, game: P.game,   // age: a page that joins later doesn't follow an old launch
     members: [...P.members].map(([sub, m]) => { const u = social.users[sub] ?? {}; return { id: u.pid, name: u.name, picture: u.picture ?? null, character: m.character ?? null, variants: m.variants ?? null, level: m.level ?? null, prestige: m.prestige ?? 0, away: !presence.get(sub)?.size }; }) };
 }
@@ -435,7 +435,7 @@ function partyJoin(sub, P, me) {
   partyPush(P); for (const x of P.members.keys()) notifyFriends(x);
 }
 function partyNew(sub, me) {
-  const P = { id: randomBytes(6).toString('base64url'), leader: sub, members: new Map(), invited: new Set(), grace: new Map(), map: null, mapName: null, opts: '', countdown: null, launch: null, game: null, n: 0 };
+  const P = { id: randomBytes(6).toString('base64url'), key: randomBytes(9).toString('base64url'), leader: sub, members: new Map(), invited: new Set(), grace: new Map(), map: null, mapName: null, opts: '', countdown: null, launch: null, game: null, n: 0 };
   parties.set(P.id, P); partyJoin(sub, P, me); return P;
 }
 function partyMsg(sub, msg) {
@@ -452,14 +452,16 @@ function partyMsg(sub, msg) {
     }
     case 'party:join': {
       const Q = parties.get(String(msg.id || '')); if (!Q) return 'That party has ended';
-      if (!Q.invited.has(sub) && ![...Q.members.keys()].some(m => friendsOf(m).includes(sub))) return 'You need an invite to that party';
+      const byLink = typeof msg.key === 'string' && msg.key === Q.key;   // the party's invite link (2026-12-17): anyone signed in who has it, friend or not
+      if (!byLink && !Q.invited.has(sub) && ![...Q.members.keys()].some(m => friendsOf(m).includes(sub))) return 'You need an invite to that party';
       return partyJoin(sub, Q, msg.me);
     }
+    case 'party:new': if (!P) partyNew(sub, msg.me); return;   // a party of one, so its invite link can be copied before anyone has joined
     case 'party:leave': return partyLeave(sub);
     case 'party:me': if (P) { memberInfo(P.members.get(sub), msg); partyPush(P); } return;
     case 'party:kick': {
       if (!lead) return 'Only the party leader can do that';
-      const who = subOf(String(msg.id || '')); if (who && who !== sub && P.members.has(who)) partyLeave(who, 'kicked'); return;
+      const who = subOf(String(msg.id || '')); if (who && who !== sub && P.members.has(who)) { P.key = randomBytes(9).toString('base64url'); partyLeave(who, 'kicked'); } return;   // a new link key: the old link no longer lets them back in
     }
     case 'party:map': if (!lead) return 'Only the party leader picks the map';
       P.map = String(msg.map || '').slice(0, 64) || null; P.mapName = String(msg.mapName || '').slice(0, 64) || null; partyCancel(P); partyPush(P); for (const m of P.members.keys()) notifyFriends(m); return;

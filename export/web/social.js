@@ -29,8 +29,7 @@ export const invite=(id,room,map)=>call('/invite',{id,room,map});
 function connect(){
   ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/api/social/ws`);
   ws.onopen=()=>{retry=0;ws.send(JSON.stringify({t:'status',...status}));
-    // /?joinParty=ID: a party invite accepted on a game page brings you to the menu, then joins
-    const jp=new URLSearchParams(location.search).get('joinParty');if(jp){partyJoin(jp);history.replaceState(null,'',location.pathname+location.search.replace(/[?&]joinParty=[^&]*/,'').replace(/^&/,'?')+location.hash);}
+    const j=pendingJoin();if(j){sessionStorage.removeItem(JOIN);partyJoin(j.id,j.k);}   // a party link or an invite accepted on a game page
   };
   ws.onclose=()=>{ws=null;if(state.signedIn)setTimeout(connect,Math.min(30000,1500*2**retry++));};
   ws.onmessage=e=>{
@@ -45,11 +44,21 @@ function connect(){
     else if(m.t==='invite')notify({who:m.from,text:`invited you to ${m.map?esc(m.map)+' ':''}co-op`,actions:[['JOIN',()=>{location.href=m.page+(m.page.includes('?')?'&':'?')+'room='+m.room;}],['LATER',()=>{}]],life:30});
   };
 }
+// /?joinParty=ID[&k=KEY]: a party invite accepted on a game page, or the party's invite link (k, home.js COPY INVITE LINK).
+// Kept in the tab's sessionStorage so it survives the Discord sign-in round trip; joined once the friends socket is open.
+const JOIN='kino.party.join';
+function takeJoinLink(){
+  const q=new URLSearchParams(location.search),id=q.get('joinParty');if(!id)return;
+  try{sessionStorage.setItem(JOIN,JSON.stringify({id,k:q.get('k')||'',at:Date.now()}));}catch{}
+  q.delete('joinParty');q.delete('k');const s=q.toString();history.replaceState(null,'',location.pathname+(s?'?'+s:'')+location.hash);
+}
+function pendingJoin(){try{const j=JSON.parse(sessionStorage.getItem(JOIN)||'null');if(j&&j.id&&Date.now()-j.at<15*60000)return j;sessionStorage.removeItem(JOIN);}catch{}return null;}
 export async function startSocial(initial){
   if(initial)status={...status,...initial};
-  if(started)return state;started=true;
+  if(started)return state;started=true;takeJoinLink();
   try{const me=await fetch('/api/me',{credentials:'same-origin'}).then(r=>r.json());state.signedIn=!!me.signedIn;}catch{state.signedIn=false;}
   emit();if(state.signedIn)connect();
+  else if(pendingJoin())notify({who:null,text:'Sign in with Discord to join the party you were invited to',actions:[['SIGN IN',()=>{location.href='/api/auth/discord';}],['LATER',()=>{sessionStorage.removeItem(JOIN);}]],life:120});
   return state;
 }
 // ---- party (menu revamp phase 2): the server keeps it; every member's pages get {t:'party'} updates in state.party -------
@@ -59,7 +68,8 @@ const psend=m=>{if(ws?.readyState===1){ws.send(JSON.stringify(m));return true;}r
 export const inParty=()=>!!state.party,partyLeader=()=>!!state.party&&state.party.leader===state.me?.id;
 export function setPartyMe(info){partyMeInfo=info;if(state.party)psend({t:'party:me',...info});}
 export const partyInvite=id=>psend({t:'party:invite',to:id,me:partyMeInfo});
-export const partyJoin=id=>psend({t:'party:join',id,me:partyMeInfo});
+export const partyJoin=(id,key)=>psend({t:'party:join',id,key:key||undefined,me:partyMeInfo});
+export const partyNew=()=>psend({t:'party:new',me:partyMeInfo});   // a party of one, to have an invite link (party.key) before anyone joins
 export const partyLeave=()=>psend({t:'party:leave'});
 export const partyKick=id=>psend({t:'party:kick',id});
 export const partyMap=(map,mapName)=>psend({t:'party:map',map,mapName});

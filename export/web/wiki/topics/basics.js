@@ -223,6 +223,7 @@ On phones the classic layout is used, arranged around the touch buttons.`)));
 - **Host**: on the main menu pick a map and press **HOST CO-OP GAME**. You get a room with a **four-letter code**.
 - **Join**: type the code into **JOIN CO-OP** on the Play tab, or use an invite link.
 - In the lobby, **COPY INVITE** copies a link for your friends, and **INVITE FRIENDS** sends an invite to friends who are online (needs Discord sign-in). The host presses **START GAME** once everyone has loaded.
+- On the main menu, **COPY INVITE LINK** under your party copies a link that puts whoever opens it into your party, friend or not (they sign in with Discord first). Kicking someone makes a new link.
 
 ## In the game
 

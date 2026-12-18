@@ -8,7 +8,7 @@ import { loadModel, ViewWeapon } from './animation.js';
 import { applyGlow, tickGlow } from './mods/bo3-weapons/glow.js';
 import { poseIdle } from './mods/bo3-weapons/pose.js';
 import { renderSettings } from './settings.js';
-import { startSocial, onSocial, request, accept, decline, cancel, remove, statusText, setPartyMe, partyInvite, partyJoin, partyLeave, partyKick, partyMap, partyOpts, partyStart, partyCancel } from './social.js';
+import { startSocial, onSocial, request, accept, decline, cancel, remove, statusText, setPartyMe, partyInvite, partyJoin, partyNew, partyLeave, partyKick, partyMap, partyOpts, partyStart, partyCancel } from './social.js';
 import { OPTIONS, MUTATORS, EXCLUSIVE, POWERUPS, STD_DROPS, GOOD_DROPS, powerupIcon, defaults, encodeOpts, decodeOpts, describe, rewards, shown, MODES, MODE_INFO, GG_PACKS, GG_CUSTOM, GG_KEY, ladderOf, ggPoints, SH_KIT_MAX, readKit, saveKit } from './game-options.js';   // the Play screen's GAME OPTIONS (menu revamp phase 3)
 import { mergePatch, resolveWeapons, withCore, isCoreMod } from './mod-loader.js';
 import { loadProfile, saveProfile, loadProgression, soonLocked, packLocked, passLocked, ownsItem, xpToNext, levelNeed, unlocks, validLoadout, cloudReady, unlockLevel, unlockLvl, gunsmithLevel, rarityOf, isPistol, isRelic, relicLocked, noBox, boxItems, setBoxItem, boxMin } from './profile.js';
@@ -420,6 +420,7 @@ function renderParty(){
   for(const b of ol.querySelectorAll('[data-inv]'))b.onclick=()=>st?.signedIn?pickInvite():launch('host');
   for(const b of ol.querySelectorAll('[data-kick]'))b.onclick=()=>partyKick(b.dataset.kick);
   $('party-count').textContent=(1+others.length)+'/4';$('party-leave').hidden=!P;
+  const lk=$('party-link');lk.hidden=others.length>=3;lk.title=st?.signedIn?'Copy a link that lets anyone who opens it join your party':'Open a co-op lobby and copy its invite link there';lk.onclick=()=>copyPartyLink(lk);
   $('play-party-n').textContent=others.length?`PARTY ${1+others.length}/4`:'SOLO';
   const g=P?.game&&others.length&&!lead;$('party-game').hidden=!g;if(g)$('party-game').onclick=()=>{location.href=withQ(P.game.page,'room='+P.game.room);};
   seatParty();partySync();renderStart();renderCountdown();followLaunch();
@@ -439,6 +440,16 @@ function renderParty(){
   for(const b of box.querySelectorAll('[data-jp]'))b.onclick=()=>{partyJoin(b.dataset.jp);toast('Joining the party…');};
   for(const b of box.querySelectorAll('[data-pinv]'))b.onclick=()=>{b.disabled=true;b.textContent='SENT';partyInvite(b.dataset.pinv);};
   box.querySelector('[data-soc]')?.addEventListener('click',()=>showTab('social'));
+}
+// The party's invite link (2026-12-17, user: "make sure the ui still lets me invite ppl via link to my party"): /?joinParty=ID&k=KEY.
+// Whoever opens it signed in joins, friend or not; a party of one is made first if there is none yet. Signed out, the menu has
+// no party: the button opens a co-op lobby, whose COPY INVITE is the room's link.
+async function copyPartyLink(b){
+  if(!lastSoc?.signedIn)return launch('host');
+  if(!partyNow()){if(!partyNew())return toast('Not connected: try again in a moment');for(let i=0;i<40&&!partyNow();i++)await new Promise(r=>setTimeout(r,75));}
+  const P=partyNow();if(!P?.key)return toast('Could not make an invite link: try again in a moment');
+  const link=`${location.origin}/?joinParty=${encodeURIComponent(P.id)}&k=${encodeURIComponent(P.key)}`;
+  try{await navigator.clipboard.writeText(link);b.textContent='LINK COPIED';setTimeout(()=>{b.textContent='COPY INVITE LINK';},1800);}catch{prompt('Party invite link',link);}
 }
 function pickInvite(){const b=$('party-friends').querySelector('[data-pinv]');if(b){b.focus();b.closest('.pfriend').classList.add('flash');setTimeout(()=>b.closest('.pfriend')?.classList.remove('flash'),900);}else toast(lastSoc?.friends?.length?'None of your friends are free to invite right now':'Add friends on the Social tab to invite them');}
 $('party-leave').addEventListener('click',()=>{partyLeave();seatKeys=[];});

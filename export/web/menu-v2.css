@@ -122,6 +122,8 @@ button.pslot.open:hover,button.pslot.open:focus-visible{outline:0;color:var(--te
 .party-leave{background:none;border:1px solid #ffffff22;color:var(--muted);font-size:9px;letter-spacing:2px;padding:2px 6px;margin-right:8px;cursor:pointer}.party-leave:hover,.party-leave:focus-visible{color:#fff;border-color:var(--red-hi);outline:0}
 .party-game{display:flex;justify-content:space-between;padding:9px 12px;background:#f3a33a22;border:1px solid #f3a33a88;color:#f3c27a;font-size:10px;font-weight:700;letter-spacing:2px;cursor:pointer}.party-game:hover,.party-game:focus-visible{background:#f3a33a3a;outline:0}
 .party-game[hidden]{display:none}
+.party-link{display:block;width:100%;padding:8px 12px;background:none;border:1px solid #ffffff22;color:var(--muted);font-size:10px;font-weight:700;letter-spacing:2px;cursor:pointer}.party-link:hover,.party-link:focus-visible{color:#fff;border-color:var(--red-hi);outline:0}
+.party-link[hidden]{display:none}
 .pfriend .pin{font-size:8px;letter-spacing:2px;color:#7fb069}
 .pfriend.flash{animation:pflash .9s}@keyframes pflash{30%{background:#f3a33a33}}
 .play-actions .pa-start.waiting{background:linear-gradient(90deg,#ffffff14,#0000);border-left-color:#ffffff40;color:var(--muted);font-size:24px}
